@@ -40,6 +40,22 @@ ESP32-S3 watch (Waveshare ESP32-S3-Touch-AMOLED-2.06). Begun April 2026.
   source carried inside. cJSON, MuJS (JavaScript), musl's libm and a QR
   generator come in this way, checked against the native C.
 
+## Road map
+
+- **Kernel out.** Move the big C parts (network, TLS, drawing, storage,
+  USB, the NB toolchain) out of the kernel into modules, one at a time,
+  each tested before the next. The kernel ends small and never changes;
+  NEos grows by modules only.
+- **PineTab2 (RK3566).** Boot NEos as a UEFI app through U-Boot's UEFI:
+  the firmware's screen, disk and keyboard first (a UEFI probe already
+  runs in QEMU: `tools/uefi/run.sh`). Then its own drivers one at a time,
+  each a module: touch, eMMC/SD, USB, battery, wifi last.
+- **NEos on an FPGA.** NB run by hardware: a small CPU whose instructions
+  are NB's, the kernel's call table as logic, each module's memory
+  checked by the hardware (the domains as gates). Checked in a simulator
+  against the interpreter call by call, then on a board (ULX3S, ECP5,
+  open tools). The kernel's C shrinks to what the FPGA cannot do.
+
 ## Rules
 
 - Modules before kernel changes. What a module can do is done in a
