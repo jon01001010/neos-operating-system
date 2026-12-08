@@ -3,7 +3,6 @@ __pycache__/
 build/
 tools/pipeline/pipeline/nbparse_native
 tools/pipeline/pipeline/node_modules/
-CLAUDE.md
 attic/*
 !attic/.gitkeep
 dist/*
