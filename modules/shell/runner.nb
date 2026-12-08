@@ -1,0 +1,755 @@
+// cas9: 1
+// name: runner
+// version: 2
+// category: service
+// description: parses and dispatches "<fn> [args]" lines from IDE
+// format: nb
+// decoder: kernel
+// public: run_init run_focused_line run_last_ret run_last_ok
+// memory: 1
+// init: run_init
+// host:
+// extern i32  host_call(i32, i32, i32, i32)
+// extern i32  host_call_ok()
+// extern i32  host_providers(i32)
+// extern void host_print(i32)
+// extern i32  ide_cursor_line() 
+// extern i32  ide_char_at(i32, i32)
+// extern void ide_newline()
+// extern void ide_insert_char(i32)
+//
+// Ctrl-T in the IDE: the line under the cursor is `function arg arg ...`
+// (or `call function args`), called through the kernel, which finds the
+// module that provides the function; `= result` is written below it. A
+// word that is not a number is passed as a string. The older form
+// `module function args` is still read: when the first word is no
+// function's name and the second is, the first is skipped (the module
+// word is not used).
+
+const MOD_NAME    64
+const FN_NAME     96
+const ARGS_BUF   128
+const INPUT_LINE 256
+const INPUT_MAX  255
+const TMP        512
+const TMP_LEN     64
+const STR_POOL  1024
+const STR_POOL_END 4096
+
+export func run_init
+  push 16
+  push 0
+  store
+  push 20
+  push 0
+  store
+end
+
+export func run_last_ret -> i32
+  push 16
+  load
+end
+
+export func run_last_ok -> i32
+  push 20
+  load
+end
+
+func read_ide_line -> i32
+  local line
+  local col
+  local b
+  local n
+
+  call ide_cursor_line
+  set line
+  push 0
+  set col
+  push 0
+  set n
+  block
+  loop
+    get n
+  push INPUT_MAX
+  ge
+  branch 1
+    get line
+  get col
+  call ide_char_at
+  set b
+    get b
+  push 0
+  le
+  branch 1
+    push INPUT_LINE
+  get n
+  add
+  get b
+  store8
+    get n
+  push 1
+  add
+  set n
+    get col
+  push 1
+  add
+  set col
+    jump 0
+  end
+  end
+  push INPUT_LINE
+  get n
+  add
+  push 0
+  store8
+  get n
+end
+
+func copy_token -> i32
+  param i
+  param dst
+  local ch
+  local d
+
+  push 0
+  set d
+  block
+  loop
+    push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 32
+  ne
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  block
+  loop
+    push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  push 32
+  eq
+  branch 1
+    get d
+  push 31
+  ge
+  branch 1
+    get dst
+  get d
+  add
+  get ch
+  store8
+    get d
+  push 1
+  add
+  set d
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get dst
+  get d
+  add
+  push 0
+  store8
+  get i
+end
+
+func parse_int -> i32
+  param i
+  local v
+  local sign
+  local ch
+
+  push 0
+  set v
+  push 1
+  set sign
+  block
+  loop
+    push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 32
+  ne
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+  get ch
+  push 45
+  eq
+  if
+    push -1
+  set sign
+    get i
+  push 1
+  add
+  set i
+  end
+  block
+  loop
+    push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 48
+  lt
+  branch 1
+    get ch
+  push 57
+  gt
+  branch 1
+    get v
+  push 10
+  mul
+  get ch
+  add
+  push 48
+  sub
+  set v
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 4
+  get i
+  store
+  get v
+  get sign
+  mul
+end
+
+func skip_token -> i32
+  param i
+  local ch
+
+  block
+  loop
+    push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  push 32
+  eq
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get i
+end
+
+func itoa -> i32
+  param v
+  local n
+  local neg
+  local i
+  local j
+  local d
+  local b
+
+  push 0
+  set neg
+  get v
+  push 0
+  lt
+  if
+    push 1
+  set neg
+    push 0
+  get v
+  sub
+  set v
+  end
+  get v
+  eqz
+  if
+    push TMP
+              push 48
+  store8
+    push TMP
+  push 1
+ add
+  push 0
+   store8
+    push 1
+  return
+  end
+  push 0
+  set n
+  block
+  loop
+    get v
+  eqz
+  branch 1
+    get v
+  push 10
+  div
+  set d
+    get v
+  get d
+  push 10
+  mul
+  sub
+  set b
+    push TMP
+  get n
+  add
+  get b
+  push 48
+  add
+  store8
+    get n
+  push 1
+  add
+  set n
+    get d
+  set v
+    jump 0
+  end
+  end
+  get neg
+  if
+    push TMP
+  get n
+  add
+  push 45
+  store8
+    get n
+  push 1
+  add
+  set n
+  end
+  push 0
+  set i
+  get n
+  push 1
+  sub
+  set j
+  block
+  loop
+    get i
+  get j
+  ge
+  branch 1
+    push TMP
+  get i
+  add
+  load8
+  set b
+    push TMP
+  get i
+  add
+      push TMP
+  get j
+  add
+  load8
+  store8
+    push TMP
+  get j
+  add
+  get b
+  store8
+    get i
+  push 1
+  add
+  set i
+    get j
+  push 1
+  sub
+  set j
+    jump 0
+  end
+  end
+  push TMP
+  get n
+  add
+  push 0
+  store8
+  get n
+end
+
+func ide_write_str
+  param addr
+  local i
+  local ch
+
+  push 0
+  set i
+  block
+  loop
+    get addr
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  call ide_insert_char
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+end
+
+export func run_focused_line
+  local n
+  local i
+  local argc
+  local v
+  local ret
+  local len
+  local str_mask
+  local pool
+  local is_num
+  local ch
+
+  call read_ide_line
+  set n
+  get n
+  eqz
+  if
+  return
+  end
+  push 0
+  push FN_NAME
+  call copy_token
+  set i
+  push FN_NAME
+  load8
+  eqz
+  if
+  call ide_newline
+    push TMP
+         push 61
+  store8
+    push TMP
+ push 1
+ add
+ push 32
+ store8
+    push TMP
+ push 2
+ add
+ push 63
+ store8
+    push TMP
+ push 3
+ add
+ push 0
+  store8
+    push TMP
+  call ide_write_str
+    call ide_newline
+    return
+  end
+  // the older `module function ...`: when the first word is no
+  // function's name and the second is, the second is the function
+  push FN_NAME
+  call host_providers
+  eqz
+  if
+    get i
+    push MOD_NAME
+    call copy_token
+    drop
+    push MOD_NAME
+    load8
+    if
+      push MOD_NAME
+      call host_providers
+      if
+        get i
+        push FN_NAME
+        call copy_token
+        set i
+      end
+    end
+  end
+  push 0
+  set argc
+  push 0
+  set str_mask
+  push STR_POOL
+  set pool
+  block
+  loop
+    block
+    loop
+      push INPUT_LINE
+  get i
+  add
+  load8
+  push 32
+  ne
+  branch 1
+      get i
+  push 1
+  add
+  set i
+  jump 0
+    end
+    end
+    push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get argc
+  push 16
+  ge
+  branch 1
+    push 0
+  set is_num
+    get ch
+  push 48
+  ge
+    if
+      get ch
+  push 57
+  le
+      if
+        push 1
+  set is_num
+      end
+    end
+    get ch
+  push 45
+  eq
+    if
+      push INPUT_LINE
+  get i
+  push 1
+  add
+  add
+  load8
+  set v
+      get v
+  push 48
+  ge
+      if
+        get v
+  push 57
+  le
+        if
+          push 1
+  set is_num
+        end
+      end
+    end
+    get is_num
+    if
+      get i
+  call parse_int
+  set v
+      push 4
+  load
+  set i
+      push ARGS_BUF
+  get argc
+  push 4
+  mul
+  add
+  get v
+  store
+    else
+      get pool
+  set v
+      block
+      loop
+        push INPUT_LINE
+  get i
+  add
+  load8
+  set ch
+        get ch
+  eqz
+  branch 1
+        get ch
+  push 32
+  eq
+  branch 1
+        get pool
+  get ch
+  store8
+        get pool
+  push 1
+  add
+  set pool
+        get i
+  push 1
+  add
+  set i
+        jump 0
+      end
+      end
+      get pool
+  push 0
+  store8
+      get pool
+  push 1
+  add
+  set pool
+      push ARGS_BUF
+  get argc
+  push 4
+  mul
+  add
+  get v
+  store
+      push 1
+  get argc
+  shl
+  get str_mask
+  or
+  set str_mask
+    end
+    get argc
+  push 1
+  add
+  set argc
+    jump 0
+  end
+  end
+  push FN_NAME
+  push ARGS_BUF
+  get argc
+  get str_mask
+  call host_call
+  set ret
+  push 16
+  get ret
+  store
+  push 20
+  call host_call_ok
+  store
+  call ide_newline
+  push 61
+  call ide_insert_char
+  push 32
+  call ide_insert_char
+  get ret
+  call itoa
+  set len
+  push TMP
+  call ide_write_str
+  call ide_newline
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

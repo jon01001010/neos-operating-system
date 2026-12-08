@@ -1,0 +1,148 @@
+// cas9: 1
+// name: zlib
+// version: 2
+// category: data
+// description: unpacks a zlib stream (RFC 1950): header, DEFLATE data, Adler-32 check
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: zlib_inflate zlib_inflate_block
+// host:
+// extern void bits_init(i32)
+// extern i32 bits_read(i32)
+// extern void bits_align()
+// extern i32 bits_left()
+// extern i32 df_inflate()
+// extern i32 df_adler()
+//
+// A zlib stream is two header bytes, DEFLATE data, and the Adler-32
+// checksum of the unpacked bytes (four bytes, highest first).
+//
+//   zlib_inflate_block(n)  unpack the n bytes the caller has put into
+//                          the bitstream with bits_put
+//   zlib_inflate(count)    unpack the stream that was given a byte at a
+//                          time with df_set_in_byte and df_init_in
+//
+// Both return the number of unpacked bytes, which stay in the deflate
+// module (df_out_byte, df_out_block), or a negative number: -10 not a
+// zlib stream, -11 it needs a preset dictionary, -12 the checksum does
+// not match, and the deflate module's own errors (-1 to -6).
+
+func unpack -> i32
+  local cmf
+  local flg
+  local n
+  local sum
+  push 8  call bits_read  set cmf
+  push 8  call bits_read  set flg
+  // method 8, and the two bytes read as one number divide by 31
+  get cmf  push 15  and  push 8  ne
+  get cmf  push 8  shl  get flg  or  push 31  mod  push 0  ne  or
+  if
+    push -10
+    return
+  end
+  get flg  push 32  and
+  if
+    push -11
+    return
+  end
+  call df_inflate  set n
+  get n  push 0  lt
+  if
+    get n
+    return
+  end
+  call bits_align
+  call bits_left  push 4  ge
+  if
+    push 8  call bits_read  push 24  shl
+    push 8  call bits_read  push 16  shl  or
+    push 8  call bits_read  push 8  shl  or
+    push 8  call bits_read  or  set sum
+    get sum  call df_adler  ne
+    if
+      push -12
+      return
+    end
+  end
+  get n
+end
+
+export func zlib_inflate_block -> i32
+  param n
+  get n  call bits_init
+  call unpack
+end
+
+export func zlib_inflate -> i32
+  param count
+  call unpack
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

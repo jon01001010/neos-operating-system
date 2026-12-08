@@ -1,0 +1,51 @@
+// cas9: 1
+// name: hoob
+// version: 1
+// category: test
+// description: hostile (FOREIGN): loads and stores at the edge of and past its memory, native code
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+//
+// Each oob_N must trap (a bounds check), and the edge ones must work.
+// Called from the terminal: `call oob_1` ... (native code on the Pi).
+
+// control: the last 4 bytes of the 64 KB page
+export func oob_edge -> i32
+  push 65532  push 1234  store
+  push 65532  load
+end
+// a 4-byte load that starts 3 bytes before the end
+export func oob_1 -> i32
+  push 65533  load
+end
+// the top of the 32-bit space
+export func oob_2 -> i32
+  push -1  load8
+end
+export func oob_3 -> i32
+  push -4  push 7  store
+  push 0
+end
+export func oob_4 -> i32
+  push 2147483647  push 7  store8
+  push 0
+end
+// grow, then the old end is inside; the new end + 1 is not
+export func oob_grow -> i32
+  push 1  mem_grow  drop
+  push 131068  push 99  store
+  push 131068  load
+end
+export func oob_5 -> i32
+  mem_size  push 65536  mul  push 7  store16
+  push 0
+end
+// a computed address that wraps: 0xFFFFFFF0 + 0x20
+export func oob_6 -> i32
+  push -16  push 32  add  load
+end
+export func oob_7 -> i32
+  push 65535  push 1  add  push 65536  mul  load
+end

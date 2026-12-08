@@ -1,0 +1,7 @@
+{
+  "name": "parser-cross-check-detects-broken-nbasm",
+  "description": "Negative test: when using nbasm_broken.js (pre-v1.19 single-op-per-line parser), the cross-check should report divergence between nbasm_broken output and the kernel's native parser. Confirms the cross-check can actually fail when there IS drift.",
+  "pipeline": [],
+  "run": "node -e \"const { execFileSync } = require('child_process'); const path = require('path'); function out(cmd, args) { return JSON.parse(execFileSync(cmd, args, { encoding:'utf8' })); } const nbasm = out('node', ['nbasm_broken.js', 'examples-module-cpu/cpu_mem.nb']); const native = out('./nbparse_native', ['examples-module-cpu/cpu_mem.nb']); const a = nbasm.cpu_mem_init.bytecode; const n = native.cpu_mem_init.bytecode; if (a === n) { console.error('UNEXPECTED MATCH: broken nbasm produced same bytecode as kernel'); process.exit(2); } console.log('cross-check-correctly-diverged'); console.log('nbasm bytes: ' + a.length/2); console.log('native bytes: ' + n.length/2);\"",
+  "expect_stdout": "cross-check-correctly-diverged"
+}

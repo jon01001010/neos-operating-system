@@ -1,0 +1,10 @@
+{
+  "name": "html-structural-fields",
+  "description": "Parse sample.html and verify key structural fields: the outer div has class='card' and id='main'; the link has href='https://example.com'; there are 3 list items. Catches regressions in html2json's attribute or tree handling.",
+  "pipeline": [
+    "cp sample.html $WORK/",
+    "node html2json.js $WORK/sample.html > $WORK/sample.json"
+  ],
+  "run": "node -e \"const fs = require('fs'); const d = JSON.parse(fs.readFileSync('$WORK/sample.json', 'utf8')); function find(node, pred) { if (pred(node)) return node; for (const c of (node.children || [])) { const r = find(c, pred); if (r) return r; } return null; } function findAll(node, pred, out) { out = out || []; if (pred(node)) out.push(node); for (const c of (node.children || [])) findAll(c, pred, out); return out; } const div = find(d, n => n.tag === 'div'); if (!div) { console.error('FAIL no div'); process.exit(1); } if (div.attrs.class !== 'card') { console.error('FAIL div.class=' + div.attrs.class); process.exit(1); } if (div.attrs.id !== 'main') { console.error('FAIL div.id=' + div.attrs.id); process.exit(1); } const link = find(d, n => n.tag === 'a'); if (!link || link.attrs.href !== 'https://example.com') { console.error('FAIL link.href=' + (link && link.attrs.href)); process.exit(1); } const lis = findAll(d, n => n.tag === 'li'); if (lis.length !== 3) { console.error('FAIL li count=' + lis.length); process.exit(1); } console.log('html-struct-ok class=' + div.attrs.class + ' li=' + lis.length);\"",
+  "expect_stdout": "html-struct-ok class=card li=3"
+}

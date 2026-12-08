@@ -1,0 +1,301 @@
+// cas9: 1
+// name: timesync
+// version: 1
+// category: service
+// description: the time and date from the network (a web server's Date line), for the clock on the Pi
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: timesync_init
+// public: timesync_init timesync_background timesync_now host_time_unix host_time_ok
+// host:
+// extern i32 host_time_ms()
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_print_str(i32)
+// extern i32 http_ready()
+// extern i32 http_begin(str, str, i32)
+// extern i32 http_status(i32)
+// extern i32 http_get_header(i32, str, out, i32)
+// extern i32 http_close(i32)
+//
+// The Pi has no clock of its own and no time server client; the watch
+// gets the time from ESP-IDF's SNTP (its port answers host_time_unix).
+// This module answers the same two calls on the Pi, so clock.nb (and
+// the faces, the bar) show the time and date with no change of theirs:
+//   host_time_unix()  UTC seconds since 1970, 0 until known
+//   host_time_ok()    1 once the time is known
+// How: a HEAD request through http.nb to the footer's `url` (plain HTTP,
+// default http://example.com/); every web server's answer carries a
+// Date line ("Mon, 07 Dec 2026 20:31:05 GMT"), to the second. The time
+// then runs on from host_time_ms. Asked again every `every` seconds
+// (3600, as the watch's SNTP), every `retry` s (30) while wifi has no
+// address or the ask failed. The background job (desktop) does it, `auto: 0`
+// turns it off. Not on the watch: its port answers these two already.
+// timesync_now(): ask at once; 1 known, 0 not.
+
+const S_UNIX 0
+const S_MS 4
+const S_OK 8
+const DATEB 64
+const URLB 256
+
+string SELF "timesync"
+string K_AUTO "auto"
+string K_BG "background"
+string K_URL "url"
+string K_EVERY "every"
+string K_LAST "last"
+string K_RETRY "retry"
+string M_HEAD "HEAD"
+string H_DATE "date"
+string D_URL "http://example.com/"
+string MONTHS "JanFebMarAprMayJunJulAugSepOctNovDec"
+string L_SET "[time] set from the network"
+string L_FAIL "[time] no Date line from the server"
+
+// two digits at a
+func dig2 -> i32
+  param a
+  get a  load8  push 48  sub  push 10  mul
+  get a  push 1  add  load8  push 48  sub  add
+end
+
+// the month (1-12) of the three letters at a, 0 if none
+func month -> i32
+  param a
+  local i
+  local m
+  push 0  set i
+  block loop
+    get i  push 12  ge  branch 1
+    push MONTHS  get i  push 3  mul  add  set m
+    get m  load8  get a  load8  eq
+    get m  push 1  add  load8  get a  push 1  add  load8  eq  and
+    get m  push 2  add  load8  get a  push 2  add  load8  eq  and
+    if
+      get i  push 1  add  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// "Mon, 07 Dec 2026 20:31:05 GMT" at a (n bytes) -> UTC seconds, 0 if
+// it does not read
+func parse_date -> i32
+  param a
+  param n
+  local d
+  local m
+  local y
+  local era
+  local yoe
+  local doy
+  local days
+  get n  push 25  lt
+  if
+    push 0  return
+  end
+  get a  push 5  add  call dig2  set d
+  get a  push 8  add  call month  set m
+  get a  push 12  add  call dig2  push 100  mul
+  get a  push 14  add  call dig2  add  set y
+  get m  eqz  get y  push 2000  lt  or  get d  push 1  lt  or
+  if
+    push 0  return
+  end
+  // days from 1970-01-01 (H. Hinnant's days_from_civil, years >= 0)
+  get m  push 2  le
+  if
+    get y  push 1  sub  set y
+  end
+  get y  push 400  div  set era
+  get y  get era  push 400  mul  sub  set yoe
+  get m  push 2  gt
+  if
+    get m  push 3  sub  set m
+  else
+    get m  push 9  add  set m
+  end
+  get m  push 153  mul  push 2  add  push 5  div  get d  add  push 1  sub  set doy
+  get yoe  push 365  mul  get yoe  push 4  div  add  get yoe  push 100  div  sub  get doy  add  set days
+  get era  push 146097  mul  get days  add  push 719468  sub  set days
+  get days  push 86400  mul
+  get a  push 17  add  call dig2  push 3600  mul  add
+  get a  push 20  add  call dig2  push 60  mul  add
+  get a  push 23  add  call dig2  add
+end
+
+// ask the server once: 1 the time is set, 0 not
+export func timesync_now -> i32
+  local h
+  local r
+  local n
+  local t
+  call http_ready  eqz
+  if
+    push 0  return
+  end
+  push SELF  push K_URL  push URLB  push 200  call host_cas10_str  push 8  lt
+  if
+    push URLB  push D_URL  push 20  call copyn
+  end
+  push M_HEAD  push URLB  push -1  call http_begin  set h
+  get h  push 0  lt
+  if
+    push 0  return
+  end
+  get h  call http_status  set r
+  push 0  set t
+  get r  push 0  gt
+  if
+    get h  push H_DATE  push DATEB  push 64  call http_get_header  set n
+    get n  push 0  gt
+    if
+      push DATEB  get n  call parse_date  set t
+    end
+  end
+  get h  call http_close  drop
+  get t  eqz
+  if
+    get r  push 0  gt
+    if
+      push L_FAIL  call host_print_str
+    end
+    push 0  return
+  end
+  push S_UNIX  get t  store
+  push S_MS  call host_time_ms  store
+  push S_OK  load  eqz
+  if
+    push L_SET  call host_print_str
+  end
+  push S_OK  push 1  store
+  push SELF  push K_LAST  get t  call host_cas10_set
+  push 1
+end
+
+// copy n bytes from s to d
+func copyn
+  param d
+  param s
+  param n
+  local i
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func retry_ms -> i32
+  push SELF  push K_RETRY  push 30  call host_cas10_get  push 1000  mul
+end
+
+export func timesync_init
+  push SELF  push K_AUTO  push 1  call host_cas10_get  eqz
+  if
+    return
+  end
+  push SELF  push K_BG  call retry_ms  call host_cas10_set
+end
+
+// the desktop's background job: ask, then wait `every` s (10 s while
+// it does not work yet)
+export func timesync_background
+  call timesync_now
+  if
+    push SELF  push K_BG  push SELF  push K_EVERY  push 3600  call host_cas10_get  push 1000  mul  call host_cas10_set
+  else
+    push SELF  push K_BG  call retry_ms  call host_cas10_set
+  end
+end
+
+export func host_time_ok -> i32
+  push S_OK  load
+end
+
+export func host_time_unix -> i32
+  push S_OK  load  eqz
+  if
+    push 0  return
+  end
+  push S_UNIX  load  call host_time_ms  push S_MS  load  sub  push 1000  div  add
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// auto: 1                              
+// background: 0                        
+// url: http://example.com/             
+// every: 3600                          
+// retry: 30                            
+// last: 0                              

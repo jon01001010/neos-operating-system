@@ -1,0 +1,57 @@
+// name: cpu_zzz_demo
+// version: 1
+// category: cpu
+// description: drives the module-CPU via cpu_ctl — runs the program and dumps state
+// public: cpu_zzz_demo_init
+// memory: 1
+// requires: cpu_ctl cpu_debug
+// init: cpu_zzz_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose drives the module-CPU via cpu_ctl — runs the program and dumps state
+//
+// extern void cpu_ctl_reset()
+// extern i32  cpu_ctl_run()
+// extern void cpu_debug_dump_trace()
+// extern void cpu_debug_dump_regs()
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_zzz_demo — demonstration of reentrant CPU usage
+// ══════════════════════════════════════════════════════════════════════
+//
+// Round 4 separated the CPU itself from the thing that drives it.
+// This module is "the thing that drives it" — equivalent to the old
+// cpu_zzz, but now using the cpu_ctl API surface. Any other module
+// could do the same.
+//
+// Name 'cpu_zzz_demo' sorts last alphabetically so it init-runs after
+// every other CPU module has initialized.
+//
+// Sequence:
+//   1. reset (already done by inits but explicit is clearer)
+//   2. run until HALT or BP
+//   3. print the run's return code (0=HALT, 1=BP)
+//   4. dump trace and registers
+
+export func cpu_zzz_demo_init
+  local rc
+  // Marker: 0xDD00 = 56576 (run start)
+  push 56576
+  call host_print
+  // Drive the CPU
+  call cpu_ctl_reset
+  call cpu_ctl_run
+  set rc
+  // Print the return code (0 = HALT, 1 = breakpoint)
+  push 56577
+  call host_print     // 0xDD01 marker
+  get rc
+  call host_print
+  // Dump observability
+  call cpu_debug_dump_trace
+  call cpu_debug_dump_regs
+end

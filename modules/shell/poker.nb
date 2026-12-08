@@ -1,0 +1,567 @@
+// cas9: 1
+// name: poker
+// version: 1
+// category: app
+// description: tiny video poker, jacks or better: Deal, tap cards to hold, Draw
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: poker_tick
+// key: poker_key
+// click: poker_click
+// public: poker_tick poker_key poker_click
+// host:
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_time_ms()
+//
+// Tiny video poker (jacks or better, bet 1). [ Deal ] takes a credit
+// and deals five cards; tap a card (or keys 1-5) to hold it; [ Draw ]
+// (or space/Enter) replaces the rest and pays: royal 250, straight
+// flush 50, four 25, full house 9, flush 6, straight 4, three 3, two
+// pair 2, jacks or better 1. Credits stay in the footer (credits);
+// at 0 the next Deal gives 100 again. Cards: rank 23456789TJQKA and
+// suit S H D C. It draws nothing itself: it writes ~screen.
+
+const ST 16
+const CRED 20
+const SEED 24
+const RES 28
+const WON 32
+const SHOWN 36
+const LOADED 40
+const POS 44
+const HAND 64
+const HOLD 72
+const CNT 96
+const DECK 128
+const SCREEN 2048
+
+string SELF "poker"
+string BLOCK "~screen"
+string K_CRED "credits"
+string RANKS "23456789TJQKA"
+string SUITS "SHDC"
+string T_CRED "Credits "
+string T_DEAL "[ Deal ]"
+string T_DRAW "[ Draw ]"
+string T_HOLD "HOLD"
+string T_HINT1 "Tap Deal to play"
+string T_HINT2 "Tap cards to hold"
+string T_WON ": won "
+string T_BROKE "Broke: Deal for 100"
+string NAMES "No win,Jacks or better,Two pair,Three of a kind,Straight,Flush,Full house,Four of a kind,Straight flush,Royal flush"
+
+func ready
+  push LOADED  load
+  if
+    return
+  end
+  push LOADED  push 1  store
+  push CRED  push SELF  push K_CRED  push 100  call host_cas10_get  store
+  push RES  push -1  store
+  push SEED  call host_time_ms  store
+end
+
+func save_cred
+  push SELF  push K_CRED  push CRED  load  call host_cas10_set
+end
+
+func rnd -> i32
+  param n
+  local s
+  push SEED  load  push 1103515245  mul  push 12345  add  set s
+  push SEED  get s  store
+  get s  push 16  shr_u  push 32767  and  get n  mod
+end
+
+func deal
+  local i
+  local j
+  local t
+  push CRED  load  push 1  lt
+  if
+    push CRED  push 100  store
+  end
+  push CRED  push CRED  load  push 1  sub  store
+  call save_cred
+  push SEED  push SEED  load  call host_time_ms  xor  store
+  push 0  set i
+  block loop
+    get i  push 52  ge  branch 1
+    push DECK  get i  add  get i  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 51  set i
+  block loop
+    get i  push 1  lt  branch 1
+    get i  push 1  add  call rnd  set j
+    push DECK  get i  add  load8  set t
+    push DECK  get i  add  push DECK  get j  add  load8  store8
+    push DECK  get j  add  get t  store8
+    get i  push 1  sub  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 5  ge  branch 1
+    push HAND  get i  add  push DECK  get i  add  load8  store8
+    push HOLD  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push POS  push 5  store
+  push ST  push 1  store
+  push RES  push -1  store
+  push WON  push 0  store
+end
+
+func pay -> i32
+  param k
+  get k  push 9  eq
+  if
+    push 250  return
+  end
+  get k  push 8  eq
+  if
+    push 50  return
+  end
+  get k  push 7  eq
+  if
+    push 25  return
+  end
+  get k  push 6  eq
+  if
+    push 9  return
+  end
+  get k  push 5  eq
+  if
+    push 6  return
+  end
+  get k
+end
+
+// 0 no win .. 9 royal flush (the order of NAMES)
+func judge -> i32
+  local i
+  local c
+  local r
+  local n
+  local fl
+  local mn
+  local mx
+  local pairs
+  local trips
+  local quads
+  local hi
+  local st
+  push 0  set i
+  block loop
+    get i  push 13  ge  branch 1
+    push CNT  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1  set fl
+  push 99  set mn
+  push -1  set mx
+  push 0  set i
+  block loop
+    get i  push 5  ge  branch 1
+    push HAND  get i  add  load8  set c
+    get c  push 13  mod  set r
+    push CNT  get r  add  push CNT  get r  add  load8  push 1  add  store8
+    get r  get mn  lt
+    if
+      get r  set mn
+    end
+    get r  get mx  gt
+    if
+      get r  set mx
+    end
+    get c  push 13  div  push HAND  load8  push 13  div  ne
+    if
+      push 0  set fl
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 13  ge  branch 1
+    push CNT  get i  add  load8  set n
+    get n  push 2  eq
+    if
+      get pairs  push 1  add  set pairs
+      get i  push 9  ge
+      if
+        push 1  set hi
+      end
+    end
+    get n  push 3  eq
+    if
+      push 1  set trips
+    end
+    get n  push 4  eq
+    if
+      push 1  set quads
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get pairs  get trips  or  get quads  or  eqz
+  if
+    get mx  get mn  sub  push 4  eq
+    if
+      push 1  set st
+    end
+    push CNT  load8  push CNT  push 1  add  load8  and  push CNT  push 2  add  load8  and  push CNT  push 3  add  load8  and  push CNT  push 12  add  load8  and
+    if
+      push 1  set st
+    end
+  end
+  get st  get fl  and
+  if
+    get mn  push 8  eq
+    if
+      push 9  return
+    end
+    push 8  return
+  end
+  get quads
+  if
+    push 7  return
+  end
+  get trips  get pairs  and
+  if
+    push 6  return
+  end
+  get fl
+  if
+    push 5  return
+  end
+  get st
+  if
+    push 4  return
+  end
+  get trips
+  if
+    push 3  return
+  end
+  get pairs  push 2  eq
+  if
+    push 2  return
+  end
+  get hi
+end
+
+func draw
+  local i
+  local k
+  push 0  set i
+  block loop
+    get i  push 5  ge  branch 1
+    push HOLD  get i  add  load8  eqz
+    if
+      push HAND  get i  add  push DECK  push POS  load  add  load8  store8
+      push POS  push POS  load  push 1  add  store
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call judge  set k
+  push RES  get k  store
+  push WON  get k  call pay  store
+  push CRED  push CRED  load  push WON  load  add  store
+  call save_cred
+  push ST  push 0  store
+end
+
+func act
+  push ST  load
+  if
+    call draw
+  else
+    call deal
+  end
+end
+
+// copy a zero-terminated string; returns the address after the copy
+func put -> i32
+  param dst
+  param src
+  local c
+  block loop
+    get src  load8  set c
+    get c  eqz  branch 1
+    get dst  get c  store8
+    get dst  push 1  add  set dst
+    get src  push 1  add  set src
+    jump 0
+  end end
+  get dst
+end
+
+func num -> i32
+  param p
+  param v
+  get v  push 10  ge
+  if
+    get p  get v  push 10  div  call num  set p
+  end
+  get p  get v  push 10  mod  push 48  add  store8
+  get p  push 1  add
+end
+
+func nl -> i32
+  param p
+  get p  push 10  store8
+  get p  push 1  add
+end
+
+// the k-th name of NAMES (comma separated)
+func put_name -> i32
+  param p
+  param k
+  local s
+  local c
+  push NAMES  set s
+  block loop
+    get k  eqz  branch 1
+    get s  load8  push 44  eq
+    if
+      get k  push 1  sub  set k
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  push 44  eq  branch 1
+    get p  get c  store8
+    get p  push 1  add  set p
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get p
+end
+
+func render
+  local p
+  local i
+  local c
+  local has
+  call ready
+  push SCREEN  push T_CRED  call put  set p
+  get p  push CRED  load  call num  set p
+  get p  call nl  set p
+  get p  call nl  set p
+  push ST  load  push RES  load  push -1  ne  or  set has
+  push 0  set i
+  block loop
+    get i  push 5  ge  branch 1
+    get i
+    if
+      get p  push 32  store8
+      get p  push 1  add  set p
+    end
+    get p  push 91  store8
+    get has
+    if
+      push HAND  get i  add  load8  set c
+      get p  push 1  add  push RANKS  get c  push 13  mod  add  load8  store8
+      get p  push 2  add  push SUITS  get c  push 13  div  add  load8  store8
+    else
+      get p  push 1  add  push 45  store8
+      get p  push 2  add  push 45  store8
+    end
+    get p  push 3  add  push 93  store8
+    get p  push 4  add  set p
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  call nl  set p
+  push ST  load
+  if
+    push 0  set i
+    block loop
+      get i  push 5  ge  branch 1
+      get i
+      if
+        get p  push 32  store8
+        get p  push 1  add  set p
+      end
+      push HOLD  get i  add  load8
+      if
+        get p  push T_HOLD  call put  set p
+      else
+        get p  push 32  store8
+        get p  push 1  add  push 32  store8
+        get p  push 2  add  push 32  store8
+        get p  push 3  add  push 32  store8
+        get p  push 4  add  set p
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get p  call nl  set p
+  get p  call nl  set p
+  push ST  load
+  if
+    get p  push T_DRAW  call put  set p
+  else
+    get p  push T_DEAL  call put  set p
+  end
+  get p  call nl  set p
+  get p  call nl  set p
+  push ST  load
+  if
+    get p  push T_HINT2  call put  set p
+  else
+    push RES  load  push 0  lt
+    if
+      get p  push T_HINT1  call put  set p
+    else
+      get p  push RES  load  call put_name  set p
+      push WON  load
+      if
+        get p  push T_WON  call put  set p
+        get p  push WON  load  call num  set p
+      end
+    end
+    push CRED  load  push 1  lt
+    if
+      get p  call nl  set p
+      get p  push T_BROKE  call put  set p
+    end
+  end
+  push SELF  push BLOCK  push SCREEN  get p  push SCREEN  sub  call host_data_write  drop
+  push SHOWN  push 1  store
+end
+
+export func poker_tick
+  push SHOWN  load
+  if
+    return
+  end
+  call render
+end
+
+// keys: 1-5 hold a card, space or Enter deals or draws
+export func poker_key -> i32
+  param ch
+  local i
+  call ready
+  get ch  push 49  ge  get ch  push 53  le  and
+  if
+    push ST  load
+    if
+      get ch  push 49  sub  set i
+      push HOLD  get i  add  push HOLD  get i  add  load8  eqz  store8
+      call render
+    end
+    push 1  return
+  end
+  get ch  push 32  eq  get ch  push 10  eq  or  get ch  push 13  eq  or
+  if
+    call act
+    call render
+    push 1  return
+  end
+  push 0
+end
+
+// a tap: row 2 or 3 holds the card under it, row 5 is Deal / Draw
+export func poker_click
+  param col
+  param row
+  call ready
+  get row  push 2  eq  get row  push 3  eq  or  push ST  load  and
+  if
+    get col  push 5  mod  push 4  lt  get col  push 25  lt  and
+    if
+      push HOLD  get col  push 5  div  add  push HOLD  get col  push 5  div  add  load8  eqz  store8
+    end
+    call render
+    return
+  end
+  get row  push 5  eq
+  if
+    call act
+    call render
+  end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 380                               
+// h: 260                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 10 60 30                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 16                        
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 0                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 1                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// keyboard: 0                          
+// park: 1                              
+// credits: 100                         

@@ -1,0 +1,128 @@
+// cas9: 1
+// name: appgroup
+// version: 0
+// category: stub
+// description: the files an app makes go into that app's folder by themselves
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Files go into their app's folder (asked for 2026-11-26)
+//| 
+//| A word app: every document it makes lands in a folder "word". A
+//| spreadsheet app: its sheets in "spreadsheet". The same for any app
+//| that makes files, with nothing for the person to sort.
+//| 
+//| What is already there: every file is a module, and folder.nb shows
+//| the modules whose footer says `group: NAME` in the folder NAME; a
+//| folder is made by itself the first time a group is named
+//| (folder_sync). So only the stamping is missing.
+//| 
+//| The plan: an app says in its header which folder its files go to,
+//| `// files: word` (none: its own name). Where the shell makes a new
+//| module for a caller (host_load_source, the forge's SAVE, an app's
+//| "new"), it writes `group: word` into the new module's footer when
+//| the caller has a `files:` line. The person can still drag a file
+//| elsewhere (the desktop sets group as it does now); the app only
+//| sets it once, when the file is made.
+//| 
+//| Also: a file remembers its app (`app: word` in the footer), so
+//| opening it opens the app, as the decoder line does for pictures.
+//|
+//| FLAT, GROUPS ONLY (the person, 2026-12-06: "all a group not folders,
+//| that's the main thing, a flat space that only groups"; "imagine a
+//| word.nb created a word.nb not saved in the word.nb cas10"):
+//| - The card has ONE place for modules, MODULES, no folders under it.
+//|   Folders are only groups (`group:` in a footer), seen on the desktop.
+//| - What an app makes is its own module (category document, picture,
+//|   data ...; `made_by: word`), never kept in the maker's footer. It
+//|   can be opened, sent or grouped without its maker.
+//| - Grouped by type as well as by maker: about 7 types of made things
+//|   today (document, picture, data, font, slice, program, face), the
+//|   category line; the type table is filetypes.nb.
+//| - Names: one flat space, so a name is unique on the device (the
+//|   instances stub's rule 1); a taken name gets a number (wrap.nb's
+//|   NAME0.NB), the tag from the password later.
+//| - The pipeline (2026-12-06): a translated program's file by a bare
+//|   name becomes a module in MODULES with category and made_by; no
+//|   card folders.
+//| - Left: the card code still has folders (DROP, UPDATE, SWAP,
+//|   FOREIGN are its own working places, not the person's); a rule that
+//|   an app may write only modules it made (made_by its name).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Flat: what an app makes is its own module, grouped by type and maker, no card folders

@@ -1,0 +1,19 @@
+# p45: recursion past NEos's 256 NB calls (c2nb.sh --flat)
+i depth 0
+i depth 300
+i depth 10000
+i depth 20000
+i is_even 10001
+i is_odd 7777
+i sum_sq 5000
+i parens 5
+i parens 1000
+i parens 5000
+i ack 2 3
+i ack 2 300
+i ack 3 5
+i jump_out 3
+i jump_out 5000
+i pointer_rec 3000
+i tree_sum 4000
+i chain_sum 3000

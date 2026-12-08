@@ -1,0 +1,98 @@
+// cas9: 1
+// name: program_math
+// version: 1
+// category: program
+// description: a program: whole-number arithmetic with abs_i and clamp_i, an if, and two mistakes
+// format: plan
+// decoder: cortex
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A program. This file has no code: its steps are the data block
+// `program`, one per line, and the header names the cortex as the module
+// that runs and shows it. Open it and press r (or Enter) to run it; each
+// step's result is written into the block `last` and shown beside it.
+// The step syntax is in docs/MODULES.md ("Programs").
+
+// data program
+//| # whole-number arithmetic with abs_i and clamp_i
+//| call abs_i -42
+//| call clamp_i $ 0 10
+//| # the last result is 10 now, so this step runs
+//| if 10 call abs_i -7
+//| # and this one does not
+//| if 99 call abs_i -1
+//| set 1000
+//| call clamp_i $ 0 500
+//| # two mistakes, to see what is reported
+//| call no_such_function 1
+//| call abs_i 1 2
+// end program
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 560                               
+// h: 300                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 0                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~run                      
+// data: program                        
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

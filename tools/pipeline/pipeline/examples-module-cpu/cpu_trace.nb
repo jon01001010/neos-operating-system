@@ -1,0 +1,218 @@
+// name: cpu_trace
+// version: 1
+// category: cpu
+// description: ring buffer recording (pc, opcode) per executed instruction
+// public: cpu_trace_init cpu_trace_record cpu_trace_len cpu_trace_get_pc cpu_trace_get_op cpu_trace_clear cpu_trace_enable cpu_trace_disable
+// memory: 1
+// requires:
+// init: cpu_trace_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose ring buffer recording (pc, opcode) per executed instruction
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_trace — ring buffer of executed instructions
+// ══════════════════════════════════════════════════════════════════════
+//
+// Records (pc, opcode) on every cpu_exec_step call. cpu_debug reads
+// these back and disassembles them.
+//
+// Layout:
+//   [0..3]    head (next write index, mod CAPACITY)
+//   [4..7]    count (number of valid entries, saturates at CAPACITY)
+//   [8..11]   enabled flag (1=record, 0=skip)
+//   [16..]    buffer: CAPACITY × 8 bytes (pc i32, op i32)
+//
+// CAPACITY = 256 entries = 2KB.
+//
+// Even when disabled, cpu_trace_record is safe to call — it just
+// returns immediately. cpu_exec can call it unconditionally.
+
+const HEAD_ADDR     0
+const COUNT_ADDR    4
+const ENABLED_ADDR  8
+const BUF_BASE     16
+const CAPACITY    256
+const ENTRY_SIZE    8
+
+export func cpu_trace_init
+  push HEAD_ADDR
+  push 0
+  store
+  push COUNT_ADDR
+  push 0
+  store
+  push ENABLED_ADDR
+  push 1
+  store
+end
+
+export func cpu_trace_enable
+  push ENABLED_ADDR
+  push 1
+  store
+end
+
+export func cpu_trace_disable
+  push ENABLED_ADDR
+  push 0
+  store
+end
+
+export func cpu_trace_clear
+  push HEAD_ADDR
+  push 0
+  store
+  push COUNT_ADDR
+  push 0
+  store
+end
+
+export func cpu_trace_record
+  param pc
+  param op
+  local head
+  local addr
+  local cnt
+  // if not enabled, return
+  push ENABLED_ADDR
+  load
+  eqz
+  if
+    return
+  end
+  // head = mem[HEAD_ADDR]
+  push HEAD_ADDR
+  load
+  set head
+  // addr = BUF_BASE + head * ENTRY_SIZE
+  get head
+  push ENTRY_SIZE
+  mul
+  push BUF_BASE
+  add
+  set addr
+  // mem[addr] = pc
+  get addr
+  get pc
+  store
+  // mem[addr+4] = op
+  get addr
+  push 4
+  add
+  get op
+  store
+  // head = (head + 1) mod CAPACITY
+  get head
+  push 1
+  add
+  push CAPACITY
+  mod
+  set head
+  push HEAD_ADDR
+  get head
+  store
+  // count = min(count + 1, CAPACITY)
+  push COUNT_ADDR
+  load
+  set cnt
+  get cnt
+  push CAPACITY
+  lt
+  if
+    push COUNT_ADDR
+    get cnt
+    push 1
+    add
+    store
+  end
+end
+
+export func cpu_trace_len -> i32
+  push COUNT_ADDR
+  load
+end
+
+// Get the i-th entry counting from oldest. i=0 is oldest, i=len-1 is newest.
+// If the buffer hasn't wrapped, oldest entry is at slot 0; if it has,
+// oldest is at HEAD (the slot we'd overwrite next).
+export func cpu_trace_get_pc -> i32
+  param i
+  local cnt
+  local head
+  local start
+  local slot
+  push COUNT_ADDR
+  load
+  set cnt
+  push HEAD_ADDR
+  load
+  set head
+  // If count < CAPACITY, buffer hasn't wrapped, start at 0
+  // Else start at head
+  get cnt
+  push CAPACITY
+  lt
+  if
+    push 0
+    set start
+  else
+    get head
+    set start
+  end
+  // slot = (start + i) mod CAPACITY
+  get start
+  get i
+  add
+  push CAPACITY
+  mod
+  set slot
+  // addr = BUF_BASE + slot * ENTRY_SIZE
+  get slot
+  push ENTRY_SIZE
+  mul
+  push BUF_BASE
+  add
+  load
+end
+
+export func cpu_trace_get_op -> i32
+  param i
+  local cnt
+  local head
+  local start
+  local slot
+  push COUNT_ADDR
+  load
+  set cnt
+  push HEAD_ADDR
+  load
+  set head
+  get cnt
+  push CAPACITY
+  lt
+  if
+    push 0
+    set start
+  else
+    get head
+    set start
+  end
+  get start
+  get i
+  add
+  push CAPACITY
+  mod
+  set slot
+  get slot
+  push ENTRY_SIZE
+  mul
+  push BUF_BASE
+  add
+  push 4
+  add
+  load
+end

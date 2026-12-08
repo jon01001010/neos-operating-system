@@ -1,0 +1,277 @@
+// cas9: 1
+// name: json
+// version: 1
+// category: data
+// description: JSON token parser from byte buffer
+// format: nb
+// decoder: kernel
+// public: json_parse json_type json_int json_count json_key json_val json_reset
+// memory: 2
+// init: json_init
+// host:
+const J_TBL 64
+const J_ENT 12
+const J_MAX 128
+export func json_init
+  push 0
+  push 0
+  store
+end
+func _skip_ws -> i32
+  param addr
+  param end_addr
+  block
+  loop
+    get addr
+    get end_addr
+    ge
+    branch 1
+    get addr
+    load8
+    push 32
+    le
+    eqz
+    branch 1
+    get addr
+    push 1
+    add
+    set addr
+    jump 0
+  end
+  end
+  get addr
+end
+export func json_parse
+  param addr
+  param length
+  local pos
+  local end_pos
+  local ch
+  local cnt
+  local off
+  local val
+  push 0
+  set cnt
+  get addr
+  set pos
+  get addr
+  get length
+  add
+  set end_pos
+  block
+  loop
+    get pos
+    get end_pos
+    ge
+    branch 1
+    get pos
+    get end_pos
+    call _skip_ws
+    set pos
+    get pos
+    get end_pos
+    ge
+    branch 1
+    get pos
+    load8
+    set ch
+    get cnt
+    push J_MAX
+    ge
+    branch 1
+    push J_TBL
+    get cnt
+    push J_ENT
+    mul
+    add
+    set off
+    get ch
+    push 48
+    ge
+    if
+      get ch
+      push 57
+      le
+      if
+        push 0
+        set val
+        block
+        loop
+          get pos
+          get end_pos
+          ge
+          branch 1
+          get pos
+          load8
+          set ch
+          get ch
+          push 48
+          lt
+          branch 1
+          get ch
+          push 57
+          gt
+          branch 1
+          get val
+          push 10
+          mul
+          get ch
+          push 48
+          sub
+          add
+          set val
+          get pos
+          push 1
+          add
+          set pos
+          jump 0
+        end
+        end
+        get off
+        push 1
+        store
+        get off
+        push 4
+        add
+        get val
+        store
+        get off
+        push 8
+        add
+        push 0
+        store
+        get cnt
+        push 1
+        add
+        set cnt
+        jump 0
+      end
+    end
+    get pos
+    push 1
+    add
+    set pos
+    jump 0
+  end
+  end
+  push 0
+  get cnt
+  store
+end
+export func json_type -> i32
+  param idx
+  push J_TBL
+  get idx
+  push J_ENT
+  mul
+  add
+  load
+end
+export func json_int -> i32
+  param idx
+  push J_TBL
+  get idx
+  push J_ENT
+  mul
+  add
+  push 4
+  add
+  load
+end
+export func json_count -> i32
+  push 0
+  load
+end
+export func json_key -> i32
+  param idx
+  push J_TBL
+  get idx
+  push J_ENT
+  mul
+  add
+  push 8
+  add
+  load
+end
+export func json_val -> i32
+  param idx
+  push J_TBL
+  get idx
+  push J_ENT
+  mul
+  add
+  push 4
+  add
+  load
+end
+export func json_reset
+  push 0
+  push 0
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

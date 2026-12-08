@@ -1,0 +1,401 @@
+// cas9: 1
+// name: sys_watchdog
+// version: 1
+// category: system
+// description: second watch, behind the guard: calls that stopped, and whether the guard and the canary are there
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: watchdog_init
+// tick:
+// public: watchdog_init watchdog_step
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kstat_row(i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 host_on_change(i32, i32)
+// extern i32 host_hw_watchdog(i32)
+// extern i32 host_time_ms()
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// The guard is the first watch; this one and the canary are the second,
+// and a redundancy: each keeps its own record, so one that is gone,
+// broken or wrong does not leave nothing watching. They decide nothing
+// and clamp nothing; they write down what they see, in their own block
+// `log`, which their window shows.
+//
+// Like the guard it runs only when something has changed
+// (host_on_change: a module registered or left, a call was refused or
+// stopped, a clamp changed, a module saved a change, or the user moved,
+// clicked or typed: at most once a second). An idle system stays idle. Each time it looks at
+//
+//   calls that stopped   the kernel counts, for each module, its calls
+//                        that ended in a trap or ran out of their
+//                        instruction budget (a module stuck in a loop is
+//                        stopped there); a new one is written down
+//   the guard            is something providing guard_step?
+//   the canary           is something providing canary_step?
+//
+// Both are found by the function's name only, as every module finds any
+// other. A watch that went is written down, and so is one that came
+// back.
+//
+// The hardware watchdog: with `hardware_seconds: N` (1 to 15) in the
+// footer the Pi restarts by itself if the boot loop on core 0 stops for N
+// seconds (a full freeze). The loop feeds it where it wakes anyway, so it
+// adds nothing while idle. 0, as now, leaves it off: loading a very
+// large module can hold the loop that long.
+
+// state
+const OUTP 0
+const DIRTY 4
+const BOOTED 8
+const GUARD_UP 12
+const CANARY_UP 16
+const LOGLEN 20
+
+const NAME 1024
+const ROW 1280
+// per module entry number (KS_ID): the second it was registered + 1,
+// and the stopped calls already written down
+const LASTB 2048
+const LASTF 10240
+const MAXID 2048
+const LOG 18432
+const LOG_MAX 12000
+const LINE 34816
+
+string SELF "sys_watchdog"
+string B_LOG "log"
+string F_STEP "watchdog_step"
+string F_GUARD "guard_step"
+string F_CANARY "canary_step"
+string K_HW "hardware_seconds"
+string S_BOOT "-- started --"
+string S_SEC "s  "
+string S_STOP1 ": "
+string S_STOP2 " more calls stopped (a trap or out of budget), "
+string S_STOP3 " in all"
+string S_GUARD "the guard (guard_step)"
+string S_CANARY "the canary (canary_step)"
+string S_GONE " is not there"
+string S_BACK " is there again"
+string S_HW "hardware watchdog armed, seconds: "
+
+// ── output into LINE, then onto the log ──────────────────────────────
+
+func out_ch
+  param c
+  push OUTP  load  get c  store8
+  push OUTP  push OUTP  load  push 1  add  store
+end
+
+func out_str
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  call out_ch
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func out_num
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    push 45  call out_ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get d  push 48  add  call out_ch
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+end
+
+// Drop the oldest entry (the line after the first, the heading). The
+// log keeps no newline at its end. 0 if there was none to drop.
+func log_drop_one -> i32
+  local i
+  local j
+  local n
+  push LOGLEN  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    push LOG  get i  add  load8  push 10  eq  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  get n  ge
+  if
+    push 0  return
+  end
+  get i  push 1  add  set j
+  block loop
+    get j  get n  ge  branch 1
+    push LOG  get j  add  load8  push 10  eq  branch 1
+    get j  push 1  add  set j
+    jump 0
+  end end
+  // the oldest entry was the last line: cut it with its newline
+  get j  get n  ge
+  if
+    push LOGLEN  get i  store
+    push 1  return
+  end
+  // else move what follows its newline down over it
+  get i  push 1  add  set i
+  get j  push 1  add  set j
+  block loop
+    get j  get n  ge  branch 1
+    push LOG  get i  add  push LOG  get j  add  load8  store8
+    get i  push 1  add  set i
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push LOGLEN  get i  store
+  push 1
+end
+
+// Start a log entry: "<seconds>s  " (and, the first time since the
+// system started, a line saying so).
+func entry_start
+  push BOOTED  load  eqz
+  if
+    push BOOTED  push 1  store
+    push OUTP  push LINE  store
+    push S_BOOT  call out_str
+    call entry_add
+  end
+  push OUTP  push LINE  store
+  call host_time_ms  push 1000  div  call out_num
+  push S_SEC  call out_str
+end
+
+// End the entry in LINE and put it on the log.
+func entry_add
+  local n
+  local i
+  push OUTP  load  push LINE  sub  set n
+  block loop
+    push LOGLEN  load  get n  add  push 1  add  push LOG_MAX  le  branch 1
+    call log_drop_one  eqz  branch 1
+    jump 0
+  end end
+  push LOGLEN  load  push LOG_MAX  get n  sub  push 1  sub  gt
+  if
+    return
+  end
+  push LOGLEN  load
+  if
+    push LOG  push LOGLEN  load  add  push 10  store8
+    push LOGLEN  push LOGLEN  load  push 1  add  store
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push LOG  push LOGLEN  load  add  get i  add  push LINE  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LOGLEN  push LOGLEN  load  get n  add  store
+  push DIRTY  push 1  store
+end
+
+// ── the checks ───────────────────────────────────────────────────────
+
+// Is the function f provided? Write down a change against *flag.
+func partner
+  param f
+  param flag
+  param what
+  local up
+  get f  call host_providers  push 0  gt  set up
+  get up  get flag  load  ne
+  if
+    call entry_start
+    get what  call out_str
+    get up
+    if
+      push S_BACK  call out_str
+    else
+      push S_GONE  call out_str
+    end
+    call entry_add
+    get flag  get up  store
+  end
+end
+
+// Module i: new calls that stopped since last looked?
+func look_one
+  param i
+  local id
+  local born
+  local f
+  local was
+  get i  push ROW  push 19  call host_kstat_row  push 19  lt
+  if
+    return
+  end
+  push ROW  push 64  add  load  set id
+  push ROW  push 68  add  load  push 1  add  set born
+  push ROW  push 72  add  load  set f
+  get id  push 0  lt  get id  push MAXID  ge  or
+  if
+    return
+  end
+  push LASTB  get id  push 4  mul  add  load  get born  ne
+  if
+    push LASTB  get id  push 4  mul  add  get born  store
+    push LASTF  get id  push 4  mul  add  push 0  store
+  end
+  push LASTF  get id  push 4  mul  add  load  set was
+  get f  get was  gt
+  if
+    get i  push NAME  push 64  call host_kmod_name  drop
+    call entry_start
+    push NAME  call out_str
+    push S_STOP1  call out_str
+    get f  get was  sub  call out_num
+    push S_STOP2  call out_str
+    get f  call out_num
+    push S_STOP3  call out_str
+    call entry_add
+    push LASTF  get id  push 4  mul  add  get f  store
+  end
+end
+
+// Called when something has changed (host_on_change).
+export func watchdog_step
+  local n
+  local i
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call look_one
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push F_GUARD  push GUARD_UP  push S_GUARD  call partner
+  push F_CANARY  push CANARY_UP  push S_CANARY  call partner
+  push DIRTY  load
+  if
+    push DIRTY  push 0  store
+    push SELF  push B_LOG  push LOG  push LOGLEN  load  call host_data_write  drop
+  end
+end
+
+export func watchdog_init
+  local s
+  push SELF  push B_LOG  push LOG  push LOG_MAX  call host_data_read  set s
+  get s  push 0  lt
+  if
+    push 0  set s
+  end
+  block loop
+    get s  eqz  branch 1
+    push LOG  get s  add  push 1  sub  load8  push 10  ne  branch 1
+    get s  push 1  sub  set s
+    jump 0
+  end end
+  push LOGLEN  get s  store
+  // until seen otherwise, both are there
+  push GUARD_UP  push 1  store
+  push CANARY_UP  push 1  store
+  push SELF  push K_HW  push 0  call host_cas10_get  set s
+  get s  push 0  gt
+  if
+    get s  call host_hw_watchdog  set s
+    call entry_start
+    push S_HW  call out_str
+    get s  call out_num
+    call entry_add
+  end
+  push F_STEP  push 1  call host_on_change  drop
+end
+
+// data log
+//| # sys_watchdog: seconds since start, then what it saw
+// end log
+
+// cas10: 1
+// open: 0                              
+// x: 160                               
+// y: 90                                
+// w: 640                               
+// h: 320                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show log                       
+// data: log                            
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: 1                        
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// hardware_seconds: 0                  

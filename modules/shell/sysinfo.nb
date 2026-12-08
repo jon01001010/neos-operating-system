@@ -1,0 +1,537 @@
+// cas9: 1
+// name: sysinfo
+// version: 9
+// category: system
+// description: system summary (modules, functions, uptime)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: sysinfo_tick
+// public: sysinfo_tick
+// host:
+// extern i32 host_time_ms()
+// extern i32 host_input_stat(i32)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kfn_count(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern i32 host_screen_stat(i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_card_status(i32, i32)
+// extern i32 host_load_failed(i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 host_mem_stat(i32)
+// extern i32 host_restart_note(i32, i32)
+//
+// Everything shown is read through host calls; nothing is pushed in
+// from outside. The function total is counted once and again whenever
+// the module count changes. The result is written as "label<tab>value"
+// lines into the working block ~screen, which the footer asks to be
+// shown and repainted every second. This module draws nothing itself.
+//
+// Its parameters (footer keys):
+//   hide: NAME ...   rows left out: a word hides the row of that name
+//                    and the rows whose name starts with it and a space
+//                    ("usb" hides every usb row; "usb_keys" just that one,
+//                    _ for a space). Empty: every row is shown.
+//
+// Memory (where the device's port gives host_mem_stat: the watch):
+// "psram free", "psram block" (its largest free block) and "ram free"
+// (internal), in KB ("psram" hides both PSRAM rows). A module's memory
+// is one block, so a module asking for N pages (64 KB each) wakes only
+// if the block is at least N x 64 KB (the Opcode compiler: 4 pages,
+// 256 KB).
+//
+// "restart": why the device last restarted (where the port gives
+// host_restart_note: the watch): a crash says what NEos was running
+// (module.function > ...) and the code addresses, kept until the next.
+
+const S_MODS 0
+const S_FNS 4
+const S_HOST 8
+const NAME 64
+const OUT 1024
+const HIDEB 3072
+const HIDEMAX 200
+const SHOWN 4096
+
+string SELF "sysinfo"
+string K_HIDE "hide"
+string BLOCK "~screen"
+string L_MODS "modules"
+string L_HOST "services"
+string L_SCREEN "screen"
+string L_PHYS "sent"
+string L_BUF "buffer"
+string L_EDID "edid"
+string L_FNS "functions"
+string L_UP "uptime"
+string L_USB "usb keys"
+string L_SER "serial"
+string L_MOUSE "usb mouse"
+string L_UERR "usb errors"
+string L_UHW "usb faults"
+string L_URST "usb resets"
+string L_UBITS "usb bits"
+string L_POWER "power"
+string L_CARD "card"
+string L_NOTL "not loaded"
+string M_NOTL " (SD inspector says why)"
+string F_MEM "host_mem_stat"
+string L_MEMP "psram free"
+string L_MEMB "psram block"
+string L_MEMI "ram free"
+string F_RN "host_restart_note"
+string L_RST "restart"
+string M_KB " KB"
+string P_OK "ok"
+string P_NOW "LOW NOW"
+string P_WAS "was low"
+string P_UNK "?"
+string U_OK "ok "
+string U_LOOK "looking"
+string U_NONE "no usb"
+string U_WAIT "starting"
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// write n in decimal at addr; returns the address after the last digit
+func putnum -> i32
+  param addr
+  param n
+  local div
+  local started
+  local d
+  // a negative number: its sign, then the number without it
+  get n  push 0  lt
+  if
+    get addr  push 45  store8
+    get addr  push 1  add  set addr
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get addr  get d  push 48  add  store8
+      get addr  push 1  add  set addr
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+  get addr
+end
+
+func put2 -> i32
+  param addr
+  param n
+  get addr  get n  push 10  div  push 10  mod  push 48  add  store8
+  get addr  push 1  add  get n  push 10  mod  push 48  add  store8
+  get addr  push 2  add
+end
+
+func count_fns
+  local n
+  local i
+  local l
+  local c
+  local total
+  local host
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push NAME  push 60  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAME  get l  add  push 0  store8
+      // services built into the kernel image are named host_...;
+      // everything else is a module file from the card
+      push NAME  load8  push 104  eq
+      push NAME  push 1  add  load8  push 111  eq  and
+      push NAME  push 2  add  load8  push 115  eq  and
+      push NAME  push 3  add  load8  push 116  eq  and
+      push NAME  push 4  add  load8  push 95  eq  and
+      if
+        get host  push 1  add  set host
+      end
+      push NAME  call host_kfn_count  set c
+      get c  push 0  gt
+      if
+        get total  get c  add  set total
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_MODS  get n  store
+  push S_FNS  get total  store
+  push S_HOST  get host  store
+end
+
+// write "label<tab>" at addr; returns the address after the tab
+func label -> i32
+  param addr
+  param text
+  get addr  get text  call scpy  get addr  add  set addr
+  get addr  push 9  store8
+  get addr  push 1  add
+end
+
+// Called before each paint.
+export func sysinfo_tick
+  local p
+  local s
+  call host_kmod_count  push S_MODS  load  ne
+  if
+    call count_fns
+  end
+
+  push OUT  push L_MODS  call label  push S_MODS  load  push S_HOST  load  sub  call putnum  set p
+  get p  push 10  store8
+  get p  push 1  add  push L_HOST  call label  push S_HOST  load  call putnum  set p
+  get p  push 10  store8
+  get p  push 1  add  push L_FNS  call label  push S_FNS  load  call putnum  set p
+  get p  push 10  store8
+
+  call host_time_ms  push 1000  div  set s
+  get p  push 1  add  push L_UP  call label  get s  push 3600  div  call put2  set p
+  get p  push 58  store8
+  get p  push 1  add  get s  push 60  div  push 60  mod  call put2  set p
+  get p  push 58  store8
+  get p  push 1  add  get s  push 60  mod  call put2  set p
+
+  get p  push 10  store8
+  get p  push 1  add  push L_SCREEN  call label  call host_draw_width  call putnum  set p
+  get p  push 120  store8
+  get p  push 1  add  call host_draw_height  call putnum  set p
+  // what the firmware set: the picture sent to the screen, the buffer
+  // in memory (and the rows it really holds), the screen's own size
+  get p  push 10  store8
+  get p  push 1  add  push L_PHYS  call label  push 2  call host_screen_stat  call putnum  set p
+  get p  push 120  store8
+  get p  push 1  add  push 3  call host_screen_stat  call putnum  set p
+  get p  push 10  store8
+  get p  push 1  add  push L_BUF  call label  push 4  call host_screen_stat  call putnum  set p
+  get p  push 120  store8
+  get p  push 1  add  push 5  call host_screen_stat  call putnum  set p
+  get p  push 32  store8
+  get p  push 1  add  push 7  call host_screen_stat  call putnum  set p
+  get p  push 10  store8
+  get p  push 1  add  push L_EDID  call label  push 8  call host_screen_stat  call putnum  set p
+  get p  push 120  store8
+  get p  push 1  add  push 9  call host_screen_stat  call putnum  set p
+  // keyboard paths: USB state with keys delivered, serial good/noise
+  get p  push 10  store8
+  get p  push 1  add  push L_USB  call label  set p
+  push 0  call host_input_stat  set s
+  get s  push 0  eq
+  if
+    get p  push U_OK  call scpy  get p  add  set p
+    get p  push 3  call host_input_stat  call putnum  set p
+  else
+    get s  push -2  eq
+    if
+      get p  push U_LOOK  call scpy  get p  add  set p
+    else
+      get s  push -1  eq
+      if
+        get p  push U_NONE  call scpy  get p  add  set p
+      else
+        get p  push U_WAIT  call scpy  get p  add  set p
+      end
+    end
+  end
+  get p  push 10  store8
+  get p  push 1  add  push L_MOUSE  call label  set p
+  push 6  call host_input_stat  set s
+  get s  push 0  eq
+  if
+    get p  push U_OK  call scpy  get p  add  set p
+    get p  push 7  call host_input_stat  call putnum  set p
+  else
+    get s  push -2  eq
+    if
+      get p  push U_LOOK  call scpy  get p  add  set p
+    else
+      get p  push U_WAIT  call scpy  get p  add  set p
+    end
+  end
+  // USB trouble: report errors keyboard/mouse; timeouts/hard failures/
+  // channels taken back; restarts by the recovery, then the last error
+  get p  push 10  store8
+  get p  push 1  add  push L_UERR  call label  push 2  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 8  call host_input_stat  call putnum  set p
+  get p  push 10  store8
+  get p  push 1  add  push L_UHW  call label  push 9  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 10  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 12  call host_input_stat  call putnum  set p
+  get p  push 10  store8
+  get p  push 1  add  push L_URST  call label  push 13  call host_input_stat  call putnum  set p
+  get p  push 32  store8
+  get p  push 1  add  push 14  call host_input_stat  call putnum  set p
+  // the hard failures by bit: no answer / stall / babble / data toggle
+  get p  push 10  store8
+  get p  push 1  add  push L_UBITS  call label  push 16  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 17  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 18  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 19  call host_input_stat  call putnum  set p
+  // the firmware's power flags: under-voltage now (bit 0), since boot (16)
+  get p  push 10  store8
+  get p  push 1  add  push L_POWER  call label  set p
+  push 15  call host_input_stat  set s
+  get s  push -1  eq
+  if
+    get p  push P_UNK  call scpy  get p  add  set p
+  else
+    get s  push 1  and
+    if
+      get p  push P_NOW  call scpy  get p  add  set p
+    else
+      get s  push 65536  and
+      if
+        get p  push P_WAS  call scpy  get p  add  set p
+      else
+        get p  push P_OK  call scpy  get p  add  set p
+      end
+    end
+  end
+  get p  push 10  store8
+  get p  push 1  add  push L_SER  call label  push 4  call host_input_stat  call putnum  set p
+  get p  push 47  store8
+  get p  push 1  add  push 5  call host_input_stat  call putnum  set p
+  // the memory, where the port says (the watch)
+  push F_MEM  call host_providers  push 1  eq
+  if
+    get p  push 10  store8
+    get p  push 1  add  push L_MEMP  call label  push 1  call host_mem_stat  call putnum  set p
+    get p  push M_KB  call scpy  get p  add  set p
+    get p  push 10  store8
+    get p  push 1  add  push L_MEMB  call label  push 2  call host_mem_stat  call putnum  set p
+    get p  push M_KB  call scpy  get p  add  set p
+    get p  push 10  store8
+    get p  push 1  add  push L_MEMI  call label  push 0  call host_mem_stat  call putnum  set p
+    get p  push M_KB  call scpy  get p  add  set p
+  end
+  // what the device found when it looked for its card at boot
+  get p  push 10  store8
+  get p  push 1  add  push L_CARD  call label  set p
+  get p  push 250  call host_card_status  set s
+  get s  push 0  gt
+  if
+    get p  get s  add  set p
+  end
+  // why the last restart (the watch: a crash's calls and addresses)
+  push F_RN  call host_providers  push 1  eq
+  if
+    get p  push 10  store8
+    get p  push 1  add  push L_RST  call label  set p
+    get p  push 400  call host_restart_note  set s
+    get s  push 0  gt
+    if
+      get p  get s  add  set p
+    end
+  end
+  // card files that did not become modules (no room, refused...)
+  push -1  push 0  push 0  call host_load_failed  set s
+  get s  push 0  gt
+  if
+    get p  push 10  store8
+    get p  push 1  add  push L_NOTL  call label  get s  call putnum  set p
+    get p  push M_NOTL  call scpy  get p  add  set p
+  end
+
+  push SELF  push BLOCK  push SHOWN  push SHOWN  get p  call keep  call host_data_write  drop
+end
+
+// 1 if the hide word at w (ending at a space or NUL) names the row whose
+// label is at r (ending at a tab): the whole label, or its first words
+func hides -> i32
+  param w
+  param r
+  local i
+  local a
+  local b
+  block loop
+    get w  get i  add  load8  set a
+    get r  get i  add  load8  set b
+    get a  eqz  get a  push 32  eq  or
+    if
+      get b  push 9  eq  get b  push 32  eq  or  return
+    end
+    get a  push 95  eq
+    if
+      push 32  set a
+    end
+    get a  get b  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// 1 if the row at r is in the hide list (HIDEB)
+func hidden -> i32
+  param r
+  local i
+  local c
+  block loop
+    push HIDEB  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 32  eq
+    if
+      get i  push 1  add  set i
+    else
+      push HIDEB  get i  add  get r  call hides
+      if
+        push 1  return
+      end
+      block loop
+        push HIDEB  get i  add  load8  set c
+        get c  eqz  branch 1
+        get c  push 32  eq  branch 1
+        get i  push 1  add  set i
+        jump 0
+      end end
+    end
+    jump 0
+  end end
+  push 0
+end
+
+// copy the rows OUT..e to dst, leaving out the hidden ones; the length
+func keep -> i32
+  param dst
+  param e
+  local s
+  local i
+  local d
+  local any
+  push HIDEB  push 0  store8
+  push SELF  push K_HIDE  push HIDEB  push HIDEMAX  call host_cas10_str  drop
+  push OUT  set s
+  block loop
+    get s  get e  ge  branch 1
+    get s  set i
+    block loop
+      get i  get e  ge  branch 1
+      get i  load8  push 10  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get s  call hidden  eqz
+    if
+      get any
+      if
+        get dst  get d  add  push 10  store8
+        get d  push 1  add  set d
+      end
+      push 1  set any
+      block loop
+        get s  get i  ge  branch 1
+        get dst  get d  add  get s  load8  store8
+        get d  push 1  add  set d
+        get s  push 1  add  set s
+        jump 0
+      end end
+    end
+    get i  push 1  add  set s
+    jump 0
+  end end
+  get d
+end
+
+// cas10: 1
+// open: 1                              
+// x: 592                               
+// y: 136                               
+// w: 200                               
+// h: 304                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 2                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 1000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// hide:                                
+// park: 1                              

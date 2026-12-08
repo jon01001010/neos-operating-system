@@ -1,0 +1,424 @@
+// cas9: 1
+// name: openlist
+// version: 1
+// category: system
+// description: the open windows: each one brought to the front, its parameters, or closed
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: openlist_tick
+// key: openlist_key
+// click: openlist_click
+// public: openlist_tick openlist_key openlist_click
+// host:
+// extern i32 desktop_win(i32, out, i32)
+// extern i32 desktop_win_front(i32)
+// extern i32 desktop_win_close(i32)
+// extern i32 desktop_open_editor(str)
+// extern i32 desktop_close(str)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 list_tap(i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// THE OPEN WINDOWS LIST (the person, 2026-12-03: "a long press on neos
+// button for list of what's open and x to close them"; the bar's small
+// marks "are much too small for fingers"). ONE PLACE PER BEHAVIOUR:
+// which windows are open is the desktop's own table, asked here window
+// by window (desktop_win); this module keeps no list of its own, only
+// which row is chosen. It opens from a hold on the NEos badge (the
+// desktop's hold_ms), a right click on the badge, or Ctrl-K.
+//
+// One row per open window (this list's own left out):
+//   [ name ]  [ ... ]  [ x ]
+// written as winedit button rows (drawn and hit by the button module,
+// finger-sized on touch: touch_min). The name is the main target: with
+// `button_fill: 1` (winedit's, in this footer) it takes the room the two
+// short buttons leave, so a whole name is read (the person, 2026-12-03:
+// "with the open apps, click to go to the app"); the short ones are as
+// wide as their labels, at least touch_min. With `name_row: 1` the name
+// is a row of its own, its two buttons under it. A parameter page shows
+// `param_text` after its name.
+//   name   that window to the front, and the list closes
+//   more   that module's parameter page (as the bar's more mark and a
+//          right click on the Pi), and the list closes
+//   close  that window closes, as its close mark or Ctrl-W: never an
+//          unload (it may be a system module; its own park key decides
+//          its memory). The list stays open for the next.
+// Keys are the list module's (Up/Down, Home/End, pages; Enter brings the
+// chosen one to the front, Esc closes the list); x or Delete closes the
+// chosen window, p opens its parameter page. The window scrolls (the
+// scroller); the chosen one is `[> name]` and winedit keeps it in view.
+//
+// Footer keys (the look; the window's own keys as every window's):
+//   heading     the first line (Open windows)
+//   none_text   the line when nothing else is open
+//   more_text   the more button's label (...: the screen font has no
+//               vertical ellipsis)
+//   close_text  the close button's label (x)
+//   param_text  after a parameter page's name (parameters)
+//   name_row    0 one row a window; 1 the name on a row of its own
+//
+// Parked between uses (park: 1): it keeps nothing but the chosen row.
+//
+// State: 0 the chosen row   4 how many rows   ROWS: each row's window
+// number in the desktop's order
+
+const SEL 0
+const NROW 4
+const NAME 64
+const LBL 160
+const ROWS 256
+const ROW_MAX 64
+const OUT 1024
+const OUT_MAX 30000
+
+string SELF "openlist"
+string BLOCK "~list"
+string K_HEAD "heading"
+string K_NONE "none_text"
+string K_MORE "more_text"
+string K_CLOSE "close_text"
+string K_PARAM "param_text"
+string K_NROW "name_row"
+string D_HEAD "Open windows"
+string D_NONE "Nothing else is open."
+string D_MORE "..."
+string D_CLOSE "x"
+string D_PARAM "parameters"
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// footer text key k (or the default d) at p; the address after it
+func put_key -> i32
+  param p
+  param k
+  param d
+  local n
+  push LBL  push 0  store8
+  push SELF  get k  push LBL  push 60  call host_cas10_str  set n
+  get n  push 0  lt
+  if
+    get p  get d  call scpy  get p  add  return
+  end
+  get p  push LBL  call scpy  get p  add
+end
+
+// how many lines one window takes: 1, or 2 with name_row
+func per -> i32
+  push SELF  push K_NROW  push 0  push 0  call host_cas10_num
+  if
+    push 2  return
+  end
+  push 1
+end
+
+// the open windows, this list's own left out: their numbers into ROWS
+func gather -> i32
+  local i
+  local n
+  local k
+  block loop
+    get i  push 12  ge  branch 1
+    get n  push ROW_MAX  ge  branch 1
+    get i  push NAME  push 64  call desktop_win  set k
+    get k  push 0  lt  branch 1
+    push NAME  push SELF  call seq  eqz
+    if
+      push ROWS  get n  push 4  mul  add  get i  store
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NROW  get n  store
+  push SEL  load  get n  ge
+  if
+    push SEL  get n  push 1  sub  store
+  end
+  push SEL  load  push 0  lt
+  if
+    push SEL  push 0  store
+  end
+  get n
+end
+
+// Called before each paint: the rows, written whole (the window scrolls)
+export func openlist_tick
+  local n
+  local i
+  local p
+  local k
+  local two
+  call gather  set n
+  call per  push 2  eq  set two
+  push OUT  push K_HEAD  push D_HEAD  call put_key  set p
+  get n  eqz
+  if
+    get p  push 10  store8
+    get p  push 1  add  push K_NONE  push D_NONE  call put_key  set p
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get p  push OUT  sub  push OUT_MAX  ge  branch 1
+    push ROWS  get i  push 4  mul  add  load  push NAME  push 64  call desktop_win  set k
+    get p  push 10  store8
+    get p  push 1  add  set p
+    // [ name ] (the chosen one [> name ]), a parameter page marked
+    get p  push 91  store8
+    get p  push 1  add  set p
+    get i  push SEL  load  eq
+    if
+      get p  push 62  store8
+      get p  push 1  add  set p
+    end
+    get p  push 32  store8
+    get p  push 1  add  push NAME  call scpy  get p  add  push 1  add  set p
+    get k  push 2  eq
+    if
+      get p  push 32  store8
+      get p  push 1  add  push K_PARAM  push D_PARAM  call put_key  set p
+    end
+    get p  push 32  store8
+    get p  push 1  add  push 93  store8
+    get p  push 2  add  set p
+    get two
+    if
+      get p  push 10  store8
+      get p  push 1  add  set p
+    else
+      get p  push 32  store8
+      get p  push 1  add  push 32  store8
+      get p  push 2  add  set p
+    end
+    // [ more ]  [ close ]
+    get p  push 91  store8
+    get p  push 1  add  push 32  store8
+    get p  push 2  add  push K_MORE  push D_MORE  call put_key  set p
+    get p  push 32  store8
+    get p  push 1  add  push 93  store8
+    get p  push 2  add  push 32  store8
+    get p  push 3  add  push 32  store8
+    get p  push 4  add  push 91  store8
+    get p  push 5  add  push 32  store8
+    get p  push 6  add  push K_CLOSE  push D_CLOSE  call put_key  set p
+    get p  push 32  store8
+    get p  push 1  add  push 93  store8
+    get p  push 2  add  set p
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+end
+
+// what is done to row r: 0 to the front, 1 its parameters, 2 closed
+func act
+  param r
+  param what
+  local n
+  get r  push 0  lt  get r  push NROW  load  ge  or
+  if
+    return
+  end
+  push ROWS  get r  push 4  mul  add  load  set n
+  push SEL  get r  store
+  get what  eqz
+  if
+    get n  call desktop_win_front  drop
+    push SELF  call desktop_close  drop
+    return
+  end
+  get what  push 1  eq
+  if
+    get n  push NAME  push 64  call desktop_win  push 0  lt
+    if
+      return
+    end
+    push NAME  call desktop_open_editor  drop
+    push SELF  call desktop_close  drop
+    return
+  end
+  get n  call desktop_win_close  drop
+  call gather  drop
+end
+
+// A click: (which button, 0 first; the line). Line 0 is the heading; a
+// window's row is its name (button 0), more (1) and close (2); with
+// name_row the name is a line of its own and more, close the next.
+export func openlist_click
+  param col
+  param row
+  local pl
+  local r
+  local part
+  call gather  drop
+  get row  push 1  lt
+  if
+    return
+  end
+  call per  set pl
+  get row  push 1  sub  get pl  mod  set part
+  get row  push 1  sub  get pl  div  push 1  add  push 1  push NROW  load  call list_tap  set r
+  get r  push 0  lt
+  if
+    return
+  end
+  get pl  push 2  eq
+  if
+    get part  eqz
+    if
+      get r  push 0  call act
+      return
+    end
+    get r  get col  push 1  add  call act
+    return
+  end
+  get r  get col  call act
+end
+
+// The list's keys (the list module's) move the choice; Enter brings the
+// chosen window to the front, Esc closes the list, x or Delete closes
+// the chosen window, p opens its parameter page
+export func openlist_key -> i32
+  param ch
+  local r
+  call gather  drop
+  push SEL  load  push NROW  load  get ch  call list_key  set r
+  get r  push 0  ge
+  if
+    push SEL  get r  store
+    push 1  return
+  end
+  get r  push -2  eq
+  if
+    push SEL  load  push 0  call act
+    push 1  return
+  end
+  get r  push -3  eq
+  if
+    push SELF  call desktop_close  drop
+    push 1  return
+  end
+  get ch  push 120  eq  get ch  push 88  eq  or  get ch  push 262  eq  or
+  if
+    push SEL  load  push 2  call act
+    push 1  return
+  end
+  get ch  push 112  eq  get ch  push 80  eq  or
+  if
+    push SEL  load  push 1  call act
+    push 1  return
+  end
+  push 0
+end
+
+// cas10: 1
+// open: 0                              
+// x: 200                               
+// y: 60                                
+// w: 440                               
+// h: 320                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 0                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~list                     
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              
+// button_rows: 2                       
+// button_fill: 1                       
+// heading: Open windows                
+// none_text: Nothing else is open.     
+// more_text: ...                       
+// close_text: x                        
+// param_text: parameters               
+// name_row: 0                          

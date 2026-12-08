@@ -1,0 +1,142 @@
+// cas9: 1
+// name: gguf
+// version: 0
+// category: stub
+// description: a GGUF model runner written in NB: loads a small quantized language model from the card and generates text on the Pi
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| GGUF inference engine in NB
+//| (After claudeapi: the API first, a model on the Pi later.)
+//|
+//| GGUF is llama.cpp's model file: a header, key/value metadata (the
+//| architecture, sizes, the tokenizer's vocabulary and merges), a
+//| table of tensors (name, shape, type, offset), then the tensor
+//| data, aligned (32 bytes by default). The whole public format is
+//| in ggml's gguf.md.
+//|
+//| What fits a Pi 3B+ (1 GB, 4 Cortex-A53 cores): small models only.
+//| TinyStories-style (15M-110M parameters) or SmolLM-135M at Q8_0 or
+//| Q4_0: about 70-150 MB, a few tokens a second at best.
+//|
+//| Parts, each a module (calls by name, as everything in NEos):
+//|   gguf_file    parse the header, metadata and tensor table; read
+//|                a tensor's bytes from the card by offset, a piece
+//|                at a time (the file is far larger than a module's
+//|                memory)
+//|   gguf_quant   dequantize Q8_0 and Q4_0 first (blocks of 32: a
+//|                scale and the values); K-quants (Q4_K, Q6_K) later
+//|   gguf_ops     f32 math: matrix x vector, RMSNorm, RoPE, softmax,
+//|                SiLU / GELU, the attention with its KV cache
+//|   gguf_tok     the tokenizer from the metadata (BPE merges or
+//|                SentencePiece scores): text to tokens and back
+//|   gguf_run     the model's layers in order (llama layout first),
+//|                sampling (temperature, top-k / top-p), a window to
+//|                type a prompt and watch the tokens arrive
+//|
+//| What NEos needs first:
+//|   - reading a raw binary file from the card by offset (today data
+//|     blocks are hex text read with host_data_read_at, twice the
+//|     size): a host_file_read_at(path, offset, dst, n), or the model
+//|     converted to a module of binary blocks
+//|   - more memory per module than 64 KB pages allow for the weights
+//|     in use, the KV cache and the activations (host_mem_request),
+//|     or weights streamed per layer from the card every token
+//|   - speed: NB compiled to native code already; the matrix x
+//|     vector split across the 4 cores (the kernel places modules on
+//|     cores: four worker modules each doing a quarter of the rows),
+//|     and NEON for the inner loop where the native compiler allows
+//|   - f32 in NB (the Opcode f32 compiler has it) checked against
+//|     llama.cpp's output for the same prompt (the first tokens must
+//|     match exactly with greedy sampling)
+//|
+//| MEMORY, as of 2026-11-29: a system module may have 1024 pages
+//| (64 MB), a FOREIGN one 256. A 70-150 MB model does not fit one
+//| module: weights read per layer from the card each token (slow on
+//| an SD card), or the gguf modules given a larger limit of their own
+//| (a `memory:` above 1024 only for them, decided by the person).
+//| The agent (claudeapi) already speaks the OpenAI chat form for a
+//| local model (agent use local HOST PORT): gguf_run could answer the
+//| same form on the Pi itself, so `>` works with no network.
+//|
+//| Goes with the pipeline (tools/pipeline): parts could be written in
+//| C or JS and converted to NB, and with the room (agents could talk
+//| to it once it runs on the Pi).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: GGUF inference in NB: run a small language model on the Pi, offline

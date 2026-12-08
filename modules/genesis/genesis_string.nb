@@ -1,0 +1,186 @@
+// cas9: 1
+// name: string
+// version: 1
+// category: data
+// description: string length memset atoi
+// format: nb
+// decoder: kernel
+// public: str_len memset atoi
+// memory: 1
+// init:
+// host:
+export func str_len -> i32
+  param addr
+  local i
+  push 0
+  set i
+  block
+  loop
+    get addr
+    get i
+    add
+    load8
+    eqz
+    branch 1
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get i
+end
+export func memset
+  param addr
+  param val
+  param n
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    get n
+    ge
+    branch 1
+    get addr
+    get i
+    add
+    get val
+    store8
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end
+export func atoi -> i32
+  param addr
+  local i
+  local neg
+  local val
+  local ch
+  push 0
+  set i
+  push 0
+  set neg
+  push 0
+  set val
+  get addr
+  load8
+  push 45
+  eq
+  if
+    push 1
+    set neg
+    push 1
+    set i
+  end
+  block
+  loop
+    get addr
+    get i
+    add
+    load8
+    set ch
+    get ch
+    push 48
+    lt
+    branch 1
+    get ch
+    push 57
+    gt
+    branch 1
+    get val
+    push 10
+    mul
+    get ch
+    push 48
+    sub
+    add
+    set val
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get neg
+  if
+    push 0
+    get val
+    sub
+    return
+  end
+  get val
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

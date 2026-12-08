@@ -1,0 +1,1058 @@
+// cas9: 1
+// name: example_spaceship
+// version: 1
+// category: example
+// description: Spaceship - sprite + tri + rgba demo
+// format: nb
+// decoder: kernel
+// init: example_spaceship__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named spaceship.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_audio_beep(i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_key_held(i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_pixels(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_tri(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global MAX_B f32 0
+global PI f32 0
+global px f32 0
+global py f32 0
+global angle f32 0
+global vx f32 0
+global vy f32 0
+global thrust f32 0
+global score f32 0
+global cooldown f32 0
+global ax f32 0
+global ay f32 0
+global avx f32 0
+global avy f32 0
+global a_alive f32 0
+global a_size f32 0
+global a_timer f32 0
+
+global example_spaceship__ran 0
+export func example_spaceship__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 10 global_set MAX_B pushf 3.14159265 global_set PI pushf 0 global_set px pushf 0 global_set py pushf 0 global_set angle pushf 0 global_set vx pushf 0 global_set vy pushf 0 global_set thrust
+ pushf 0 global_set score pushf 0 global_set cooldown pushf -100 global_set ax pushf 200 global_set ay pushf 30 global_set avx pushf 0 global_set avy pushf 0 global_set a_alive pushf 24 global_set a_size pushf 0.5 global_set a_timer
+end
+
+export func example_spaceship_drawShip
+param sx f32
+param sy f32
+param a f32
+
+local nx f32
+ get sx get a call _cs pushf 16 fmul fadd set nx
+local ny f32
+ get sy get a call _sn pushf 16 fmul fadd set ny
+local lx f32
+ get sx get a pushf 2.5 fadd call _cs pushf 12 fmul fadd set lx
+local ly f32
+ get sy get a pushf 2.5 fadd call _sn pushf 12 fmul fadd set ly
+local rx2 f32
+ get sx get a pushf 2.5 fsub call _cs pushf 12 fmul fadd set rx2
+local ry2 f32
+ get sy get a pushf 2.5 fsub call _sn pushf 12 fmul fadd set ry2
+local tx f32
+ get sx get a call _cs pushf 8 fmul fsub set tx
+local ty f32
+ get sy get a call _sn pushf 8 fmul fsub set ty pushf 60 pushf 140 pushf 220 call _fi pushf 0.9 call _aa get nx get ny get lx get ly get tx get ty call _tr get nx
+ get ny get rx2 get ry2 get tx get ty call _tr pushf 100 pushf 200 pushf 255 call _fi get nx get ny get lx get ly get rx2 get ry2 call _tr pushf 200 pushf 240 pushf 255
+ call _fi pushf 0.8 call _aa get sx get a call _cs pushf 6 fmul fadd get sy get a call _sn pushf 6 fmul fadd pushf 3 call _ci
+end
+
+export func example_spaceship_spawnRock
+
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local edge f32
+ call _rn pushf 4 fmul call _fl set edge pushf 20 call _rn pushf 14 fmul fadd global_set a_size get edge pushf 0 feq if get W pushf 0.2 fmul call _rn get W fmul pushf 0.6 fmul fadd
+ global_set ax pushf 0 global_get a_size fsub global_set ay call _rn pushf 0.5 fsub pushf 6 fmul global_set avx pushf 30 global_set avy end get edge pushf 1 feq if get W pushf 0.2 fmul call _rn get W
+ fmul pushf 0.6 fmul fadd global_set ax get H global_get a_size fadd global_set ay call _rn pushf 0.5 fsub pushf 6 fmul global_set avx pushf -30 global_set avy end get edge pushf 2 feq if pushf 0 global_get a_size
+ fsub global_set ax get H pushf 0.2 fmul call _rn get H fmul pushf 0.6 fmul fadd global_set ay pushf 30 global_set avx call _rn pushf 0.5 fsub pushf 6 fmul global_set avy end get edge pushf 3 feq
+ if get W global_get a_size fadd global_set ax get H pushf 0.2 fmul call _rn get H fmul pushf 0.6 fmul fadd global_set ay pushf -30 global_set avx call _rn pushf 0.5 fsub pushf 6 fmul global_set avy end pushf 1
+ global_set a_alive
+end
+
+export func example_spaceship_init
+ call _gw i2f pushf 2 fdiv global_set px call _gh i2f pushf 2 fdiv global_set py push 1 push 3 push 3 call _sp dup push 0 store8 dup push 1 add push 0 store8 dup push 2 add push 0
+ store8 dup push 3 add push 0 store8 dup push 4 add push 255 store8 dup push 5 add push 255 store8 dup push 6 add push 200 store8 dup push 7 add push 255 store8 dup push 8 add
+ push 0 store8 dup push 9 add push 0 store8 dup push 10 add push 0 store8 dup push 11 add push 0 store8 dup push 12 add push 255 store8 dup push 13 add push 255 store8 dup push 14
+ add push 200 store8 dup push 15 add push 255 store8 dup push 16 add push 255 store8 dup push 17 add push 255 store8 dup push 18 add push 255 store8 dup push 19 add push 255 store8 dup
+ push 20 add push 255 store8 dup push 21 add push 255 store8 dup push 22 add push 200 store8 dup push 23 add push 255 store8 dup push 24 add push 0 store8 dup push 25 add push 0
+ store8 dup push 26 add push 0 store8 dup push 27 add push 0 store8 dup push 28 add push 255 store8 dup push 29 add push 255 store8 dup push 30 add push 200 store8 dup push 31 add
+ push 255 store8 dup push 32 add push 0 store8 dup push 33 add push 0 store8 dup push 34 add push 0 store8 dup push 35 add push 0 store8 drop push 0 global_get MAX_B call _an
+local i f32
+ pushf 0 set i block loop get i global_get MAX_B flt eqz branch 1
+local b f32
+ push 0 push 5 call _nw set b get b f2i pushf 0 fstore 0 get b f2i pushf 0 fstore 4 get b f2i pushf 0 fstore 8 get b f2i pushf 0 fstore 12 get b f2i pushf 0
+ fstore 16 push 0 get i get b call _as get i pushf 1 fadd set i jump 0 end end
+end
+
+export func example_spaceship_fire
+ global_get cooldown pushf 0 fgt if return end
+local i f32
+ pushf 0 set i block loop get i global_get MAX_B flt eqz branch 1
+local b f32
+ push 0 get i call _ag set b get b f2i fload 16 pushf 0 fle if get b f2i global_get px global_get angle call _cs pushf 18 fmul fadd fstore 0 get b f2i global_get py global_get angle
+ call _sn pushf 18 fmul fadd fstore 4 get b f2i global_get angle call _cs pushf 350 fmul global_get vx pushf 0.3 fmul fadd fstore 8 get b f2i global_get angle call _sn pushf 350 fmul global_get vy pushf 0.3
+ fmul fadd fstore 12 get b f2i pushf 1.5 fstore 16 pushf 0.15 global_set cooldown push 880 push 40 call _rf call host_audio_beep return end get i pushf 1 fadd set i jump 0 end end
+end
+
+export func example_spaceship_tick
+  global_get example_spaceship__ran
+  eqz
+  if
+  push 1
+  global_set example_spaceship__ran
+  call example_spaceship_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local d f32
+ global_get _dt pushf 0.033 fmin set d push 37 call _dn pushf 0 fne if global_get angle pushf 3.5 get d fmul fsub global_set angle end push 65 call _dn pushf 0 fne if global_get angle pushf 3.5 get d
+ fmul fsub global_set angle end push 39 call _dn pushf 0 fne if global_get angle pushf 3.5 get d fmul fadd global_set angle end push 68 call _dn pushf 0 fne if global_get angle pushf 3.5 get d fmul fadd
+ global_set angle end pushf 0 global_set thrust push 38 call _dn pushf 0 fne if pushf 1 global_set thrust end push 87 call _dn pushf 0 fne if pushf 1 global_set thrust end
+local k f32
+ global_get _k push 0 global_set _k i2f set k get k pushf 32 feq if
+call example_spaceship_fire
+ end global_get cooldown pushf 0 fgt if global_get cooldown get d fsub global_set cooldown end global_get thrust pushf 0 fgt if global_get vx global_get angle call _cs pushf 200 fmul get d fmul fadd global_set vx global_get vy
+ global_get angle call _sn pushf 200 fmul get d fmul fadd global_set vy end global_get vx pushf 0.995 fmul global_set vx global_get vy pushf 0.995 fmul global_set vy
+local spd f32
+ global_get vx global_get vx fmul global_get vy global_get vy fmul fadd fsqrt set spd get spd pushf 250 fgt if global_get vx get spd fdiv pushf 250 fmul global_set vx global_get vy get spd fdiv pushf 250 fmul global_set vy
+ end global_get px global_get vx get d fmul fadd global_set px global_get py global_get vy get d fmul fadd global_set py global_get px pushf 0 flt if global_get px get W fadd global_set px end global_get px get W
+ fgt if global_get px get W fsub global_set px end global_get py pushf 0 flt if global_get py get H fadd global_set py end global_get py get H fgt if global_get py get H fsub global_set py
+ end pushf 5 pushf 5 pushf 15 call _fi pushf 0 pushf 0 get W get H call _rc
+local i f32
+ pushf 0 set i block loop get i pushf 30 flt eqz branch 1
+local sx f32
+ get i pushf 173 fmul pushf 51 fadd get W call _md set sx
+local sy f32
+ get i pushf 131 fmul pushf 29 fadd get H call _md set sy pushf 1 get sx pushf 1 fsub get sy pushf 1 fsub pushf 1 call _sq get i pushf 1 fadd set i jump 0 end
+ end global_get a_alive pushf 1 feq if global_get ax global_get avx get d fmul fadd global_set ax global_get ay global_get avy get d fmul fadd global_set ay pushf 90 pushf 75 pushf 60 call _fi global_get ax global_get ay
+ global_get a_size call _ci pushf 120 pushf 100 pushf 75 call _fi global_get ax global_get ay global_get a_size pushf 0.75 fmul call _ci pushf 70 pushf 58 pushf 45 call _fi global_get ax global_get a_size pushf 0.25 fmul fadd global_get ay
+ global_get a_size pushf 0.2 fmul fadd global_get a_size pushf 0.2 fmul call _ci global_get ax pushf 0 global_get a_size fsub pushf 50 fsub flt global_get ax get W global_get a_size fadd pushf 50 fadd fgt or if
+ pushf 0 global_set a_alive end global_get ay pushf 0 global_get a_size fsub pushf 50 fsub flt global_get ay get H global_get a_size fadd pushf 50 fadd fgt or if pushf 0 global_set a_alive end end global_get a_alive
+ pushf 0 feq if global_get a_timer get d fsub global_set a_timer global_get a_timer pushf 0 fle if
+call example_spaceship_spawnRock
+ pushf 2 call _rn pushf 2 fmul fadd global_set a_timer end end global_get px global_get py global_get angle
+call example_spaceship_drawShip
+ global_get thrust pushf 0 fgt if
+local fx f32
+ global_get px global_get angle call _cs pushf 14 fmul fsub set fx
+local fy f32
+ global_get py global_get angle call _sn pushf 14 fmul fsub set fy pushf 255 pushf 100 pushf 200 call _ri pushf 20 call _fi pushf 0.5 call _rn pushf 0.3 fmul fadd call _aa get fx get fy pushf 3
+ call _rn pushf 5 fmul fadd call _ci end pushf 0 set i block loop get i global_get MAX_B flt eqz branch 1
+local b f32
+ push 0 get i call _ag set b get b f2i fload 16 pushf 0 fgt if get b f2i dup fload 0 get b f2i fload 8 get d fmul fadd fstore 0 get b f2i dup fload 4
+ get b f2i fload 12 get d fmul fadd fstore 4 get b f2i dup fload 16 get d fsub fstore 16 get b f2i fload 0 pushf 0 flt if get b f2i dup fload 0 get W
+ fadd fstore 0 end get b f2i fload 0 get W fgt if get b f2i dup fload 0 get W fsub fstore 0 end get b f2i fload 4 pushf 0 flt if get b f2i dup
+ fload 4 get H fadd fstore 4 end get b f2i fload 4 get H fgt if get b f2i dup fload 4 get H fsub fstore 4 end pushf 255 pushf 255 pushf 100 call _fi pushf 0.3
+ call _aa get b f2i fload 0 get b f2i fload 4 pushf 6 call _ci pushf 255 pushf 255 pushf 200 call _fi get b f2i fload 0 get b f2i fload 4 pushf 3 call _ci global_get a_alive
+ pushf 1 feq if
+local ddx f32
+ get b f2i fload 0 global_get ax fsub set ddx
+local ddy f32
+ get b f2i fload 4 global_get ay fsub set ddy get ddx get ddx fmul get ddy get ddy fmul fadd global_get a_size pushf 4 fadd global_get a_size pushf 4 fadd fmul flt if get b f2i pushf 0
+ fstore 16 pushf 0 global_set a_alive pushf 1.5 call _rn pushf 1.5 fmul fadd global_set a_timer global_get score pushf 100 fadd global_set score push 220 push 100 call _rf call host_audio_beep end end end get i pushf 1 fadd set i
+ jump 0 end end pushf 200 pushf 200 pushf 220 call _fi
+local _a
+
+local _b
+ push 10 set _a push 20 set _b get _a get _b push 83 call _ch get _a push 10 add get _b push 67 call _ch get _a push 20 add get _b push 79 call _ch get _a
+ push 30 add get _b push 82 call _ch get _a push 40 add get _b push 69 call _ch pushf 255 pushf 220 pushf 80 call _fi push 70 push 20 push 8 sub global_get score call _nf call _ff
+ call host_draw_str call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _sn -> f32
+param a f32
+local b f32
+get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+get a pushf 1.5707963 fgt
+if
+pushf 3.1415927 get a fsub set a
+end
+get a pushf -1.5707963 flt
+if
+pushf -3.1415927 get a fsub set a
+end
+get a get a fmul set b
+get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+get b fmul pushf 8.3333333e-3 fadd
+get b fmul pushf -0.16666667 fadd
+get b fmul pushf 1 fadd  get a fmul
+end
+
+
+func _cs -> f32
+param a f32
+get a pushf 1.5707963 fadd call _sn
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _ri -> f32
+param a f32
+param b f32
+get a fneg call _fl fneg set a
+get b call _fl set b
+call _rn  get b get a fsub pushf 1 fadd  fmul call _fl  get a fadd
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nw -> f32
+param s
+param n
+local p
+push 3072 get s push 2 shl add load set p
+get p
+if
+push 3072 get s push 2 shl add  get p load  store
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p get n push 2 shl add push 0 store
+jump 0
+end end
+else
+get n push 2 shl push 4 add call _al set p
+get p get s store
+get p push 4 add set p
+end
+get p i2f
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _dn -> f32
+param c
+local h
+call _rf
+get c call host_key_held set h
+get h push 0 ge
+if
+get h i2f return
+end
+global_get _kl get c eq  call _tm global_get _kt sub push 300 lt  and
+i2f
+end
+
+
+export func example_spaceship_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _sp -> i32
+param i
+param w
+param h
+local p
+get w get h mul push 2 shl call _al set p
+push 3200 get i push 63 and push 12 mul add set i
+get i get p store
+get i get w store 4
+get i get h store 8
+get p
+end
+
+
+func _sq
+param i f32
+param x f32
+param y f32
+param s f32
+local t
+push 3200 get i f2i push 63 and push 12 mul add set t
+get t load
+if
+call _rf
+get t load  get t load 4  get t load 8
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get s pushf 1 fmax f2i
+call host_draw_pixels
+end
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _tr
+param a f32
+param b f32
+param c f32
+param d f32
+param e f32
+param f f32
+call _ff
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+get e global_get _vx fsub f2i  get f global_get _vy fsub f2i
+call host_draw_tri
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_spaceship_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: spaceship
+//| // Spaceship - sprite + tri + rgba demo
+//| // Arrows/WASD to fly, space to shoot
+//| 
+//| struct bullet x y vbx vby life
+//| const MAX_B = 10
+//| const PI = 3.14159265
+//| let px = 0
+//| let py = 0
+//| let angle = 0
+//| let vx = 0
+//| let vy = 0
+//| let thrust = 0
+//| let score = 0
+//| let cooldown = 0
+//| 
+//| // Single asteroid - simple globals
+//| let ax = -100
+//| let ay = 200
+//| let avx = 30
+//| let avy = 0
+//| let a_alive = 0
+//| let a_size = 24
+//| let a_timer = 0.5
+//| 
+//| func drawShip sx sy a,
+//|   let nx = sx + cos a * 16
+//|   let ny = sy + sin a * 16
+//|   let lx = sx + cos (a + 2.5) * 12
+//|   let ly = sy + sin (a + 2.5) * 12
+//|   let rx2 = sx + cos (a - 2.5) * 12
+//|   let ry2 = sy + sin (a - 2.5) * 12
+//|   let tx = sx - cos a * 8
+//|   let ty = sy - sin a * 8
+//|   rgba 60 140 220 0.9
+//|   tri nx ny lx ly tx ty
+//|   tri nx ny rx2 ry2 tx ty
+//|   fill 100 200 255
+//|   tri nx ny lx ly rx2 ry2
+//|   rgba 200 240 255 0.8
+//|   circle (sx + cos a * 6) (sy + sin a * 6) 3
+//| .
+//| 
+//| func spawnRock,
+//|   let W = width
+//|   let H = height
+//|   let edge = floor (rand * 4)
+//|   a_size = 20 + rand * 14
+//|   // Always enter from edge, move across at fixed speed
+//|   if edge == 0,
+//|     ax = W * 0.2 + rand * W * 0.6
+//|     ay = 0 - a_size
+//|     avx = (rand - 0.5) * 6
+//|     avy = 30
+//|   .
+//|   if edge == 1,
+//|     ax = W * 0.2 + rand * W * 0.6
+//|     ay = H + a_size
+//|     avx = (rand - 0.5) * 6
+//|     avy = -30
+//|   .
+//|   if edge == 2,
+//|     ax = 0 - a_size
+//|     ay = H * 0.2 + rand * H * 0.6
+//|     avx = 30
+//|     avy = (rand - 0.5) * 6
+//|   .
+//|   if edge == 3,
+//|     ax = W + a_size
+//|     ay = H * 0.2 + rand * H * 0.6
+//|     avx = -30
+//|     avy = (rand - 0.5) * 6
+//|   .
+//|   a_alive = 1
+//| .
+//| 
+//| func init,
+//|   showpad
+//|   px = width / 2
+//|   py = height / 2
+//| 
+//|   // Star sprite
+//|   sprite 1 3 3 0 0 0 0 255 255 200 255 0 0 0 0 255 255 200 255 255 255 255 255 255 255 200 255 0 0 0 0 255 255 200 255 0 0 0 0
+//| 
+//|   array bullets MAX_B
+//|   for i 0 to MAX_B,
+//|     let b = new bullet 0 0 0 0 0
+//|     set bullets i = b
+//|   .
+//| .
+//| 
+//| func fire,
+//|   if cooldown > 0, return .
+//|   for i 0 to MAX_B,
+//|     let b = get bullets i
+//|     if b.life <= 0,
+//|       b.x = px + cos angle * 18
+//|       b.y = py + sin angle * 18
+//|       b.vbx = cos angle * 350 + vx * 0.3
+//|       b.vby = sin angle * 350 + vy * 0.3
+//|       b.life = 1.5
+//|       cooldown = 0.15
+//|       beep 880 40
+//|       return
+//|     .
+//|   .
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let d = min dt 0.033
+//| 
+//|   // Input
+//|   if down 37, angle -= 3.5 * d .
+//|   if down 65, angle -= 3.5 * d .
+//|   if down 39, angle += 3.5 * d .
+//|   if down 68, angle += 3.5 * d .
+//|   thrust = 0
+//|   if down 38, thrust = 1 .
+//|   if down 87, thrust = 1 .
+//|   let k = key
+//|   if k == 32, fire .
+//|   if cooldown > 0, cooldown -= d .
+//| 
+//|   // Ship physics
+//|   if thrust > 0,
+//|     vx += cos angle * 200 * d
+//|     vy += sin angle * 200 * d
+//|   .
+//|   vx *= 0.995
+//|   vy *= 0.995
+//|   let spd = sqrt (vx * vx + vy * vy)
+//|   if spd > 250, vx = vx / spd * 250 ; vy = vy / spd * 250 .
+//|   px += vx * d
+//|   py += vy * d
+//|   if px < 0, px += W .
+//|   if px > W, px -= W .
+//|   if py < 0, py += H .
+//|   if py > H, py -= H .
+//| 
+//|   // Background
+//|   fill 5 5 15
+//|   rect 0 0 W H
+//| 
+//|   // Stars
+//|   for i 0 to 30,
+//|     let sx = (i * 173 + 51) % W
+//|     let sy = (i * 131 + 29) % H
+//|     spr 1 (sx - 1) (sy - 1)
+//|   .
+//| 
+//|   // Asteroid - simple position += velocity
+//|   if a_alive == 1,
+//|     ax = ax + avx * d
+//|     ay = ay + avy * d
+//| 
+//|     // Draw
+//|     fill 90 75 60
+//|     circle ax ay a_size
+//|     fill 120 100 75
+//|     circle ax ay (a_size * 0.75)
+//|     fill 70 58 45
+//|     circle (ax + a_size * 0.25) (ay + a_size * 0.2) (a_size * 0.2)
+//| 
+//|     // Kill when offscreen
+//|     if ax < (0 - a_size - 50) or ax > W + a_size + 50,
+//|       a_alive = 0
+//|     .
+//|     if ay < (0 - a_size - 50) or ay > H + a_size + 50,
+//|       a_alive = 0
+//|     .
+//|   .
+//| 
+//|   // Spawn timer
+//|   if a_alive == 0,
+//|     a_timer -= d
+//|     if a_timer <= 0,
+//|       spawnRock
+//|       a_timer = 2 + rand * 2
+//|     .
+//|   .
+//| 
+//|   // Ship
+//|   drawShip px py angle
+//| 
+//|   // Thrust flame
+//|   if thrust > 0,
+//|     let fx = px - cos angle * 14
+//|     let fy = py - sin angle * 14
+//|     rgba 255 (randi 100 200) 20 (0.5 + rand * 0.3)
+//|     circle fx fy (3 + rand * 5)
+//|   .
+//| 
+//|   // Bullets
+//|   for i 0 to MAX_B,
+//|     let b = get bullets i
+//|     if b.life > 0,
+//|       b.x += b.vbx * d
+//|       b.y += b.vby * d
+//|       b.life -= d
+//|       if b.x < 0, b.x += W .
+//|       if b.x > W, b.x -= W .
+//|       if b.y < 0, b.y += H .
+//|       if b.y > H, b.y -= H .
+//| 
+//|       rgba 255 255 100 0.3
+//|       circle b.x b.y 6
+//|       fill 255 255 200
+//|       circle b.x b.y 3
+//| 
+//|       // Hit asteroid
+//|       if a_alive == 1,
+//|         let ddx = b.x - ax
+//|         let ddy = b.y - ay
+//|         if ddx * ddx + ddy * ddy < (a_size + 4) * (a_size + 4),
+//|           b.life = 0
+//|           a_alive = 0
+//|           a_timer = 1.5 + rand * 1.5
+//|           score += 100
+//|           beep 220 100
+//|         .
+//|       .
+//|     .
+//|   .
+//| 
+//|   // HUD
+//|   fill 200 200 220
+//|   text 10 20 83 67 79 82 69
+//|   fill 255 220 80
+//|   drawnum 70 20 score
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

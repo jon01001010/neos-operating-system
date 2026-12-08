@@ -1,0 +1,203 @@
+// cas9: 1
+// name: power
+// version: 1
+// category: service
+// description: the screen's brightness by how long since the last touch: dim, then off (a watch's battery)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: power_level power_next power_hold
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_time_ms()
+//
+// It decides; the device does. The watch's loop asks, each time it is
+// about to sleep, with the seconds since the last touch:
+//   power_level(idle_s)  the screen's brightness in percent, 0 = off
+//   power_next(idle_s)   seconds until that answer changes, -1 never
+// and sets the screen so. While the screen is off the watch draws
+// nothing and runs no window: it sleeps until a touch, and that touch
+// only wakes the screen (it is not a tap). The Pi does not ask.
+//
+// The footer:
+//   bright      the brightness in use, percent (80)
+//   dim         the brightness once dimmed (20)
+//   dim_after   seconds without a touch before it dims (15; 0 never)
+//   off_after   seconds without a touch before it goes off (30; 0 never)
+//
+// A window that must keep running (it shows change the person waits
+// for: the receive window while it listens) holds the screen:
+//   power_hold(s)   for the next s seconds the screen does not go off
+//                   (it still dims); each call starts the s again. The
+//                   window calls it on each tick, so the hold ends a few
+//                   seconds after the window closes.
+
+string SELF "power"
+string K_BRIGHT "bright"
+string K_DIM "dim"
+string K_DIMA "dim_after"
+string K_OFFA "off_after"
+
+// until when the screen is held on (host_time_ms), 0 none
+const S_HOLD 64
+
+func num -> i32
+  param k
+  param d
+  push SELF  get k  push 0  get d  call host_cas10_num
+end
+
+// seconds the hold has still to run, 0 none
+func held -> i32
+  local t
+  push S_HOLD  load  eqz
+  if
+    push 0  return
+  end
+  push S_HOLD  load  call host_time_ms  sub  set t
+  get t  push 0  le
+  if
+    push S_HOLD  push 0  store
+    push 0  return
+  end
+  get t  push 999  add  push 1000  div
+end
+
+export func power_hold -> i32
+  param s
+  get s  push 0  gt
+  if
+    push S_HOLD  call host_time_ms  get s  push 1000  mul  add  store
+  else
+    push S_HOLD  push 0  store
+  end
+  get s
+end
+
+export func power_level -> i32
+  param idle
+  local t
+  push K_OFFA  push 30  call num  set t
+  get t  push 0  gt  get idle  get t  ge  and  call held  eqz  and
+  if
+    push 0  return
+  end
+  push K_DIMA  push 15  call num  set t
+  get t  push 0  gt  get idle  get t  ge  and
+  if
+    push K_DIM  push 20  call num  push 1  call imax  return
+  end
+  push K_BRIGHT  push 80  call num  push 1  call imax
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+// the next of dim_after and off_after still ahead, as seconds from now
+export func power_next -> i32
+  param idle
+  local best
+  local t
+  push -1  set best
+  push K_DIMA  push 15  call num  set t
+  get t  get idle  gt
+  if
+    get t  get idle  sub  set best
+  end
+  push K_OFFA  push 30  call num  set t
+  get t  get idle  gt
+  if
+    get best  push 0  lt  get t  get idle  sub  get best  lt  or
+    if
+      get t  get idle  sub  set best
+    end
+  end
+  // a hold: ask again when it ends
+  call held  set t
+  get t  push 0  gt
+  if
+    get best  push 0  lt  get t  get best  lt  or
+    if
+      get t  set best
+    end
+  end
+  get best
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// bright: 80                           
+// dim: 20                              
+// dim_after: 15                        
+// off_after: 30                        

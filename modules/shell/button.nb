@@ -1,0 +1,275 @@
+// cas9: 1
+// name: button
+// version: 1
+// category: service
+// description: what anything you tap or click looks like and how it is hit: one place for every module's buttons
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: button_draw button_hit button_label button_touch button_min
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_pointer(i32)
+//
+// ONE PLACE PER BEHAVIOUR (the person, 2026-12-01: "any time there is a
+// change it should be universal"). Every module that shows something to
+// tap or click draws it and tests it here, so a change to buttons is a
+// footer key of this module and reaches all of them.
+//
+//   button_draw(owner, x, y, w, h, state)
+//       a button's box in the cell x, y, w by h (inset by `inset`);
+//       state 1 = the chosen one (a keyboard's selection), 2 = pressed,
+//       4 = the caller has set the colour (a bar's badge, a close mark:
+//       controls whose colour is their own), 8 = the box exactly as
+//       given (the caller keeps its own gaps: no inset).
+//       Colours: the owner module's own footer `btn_color`,
+//       `btn_sel_color`, `btn_press_color`, `btn_radius` if it has them, else this
+//       footer's `color`, `sel_color`, `radius`.
+//   button_label(x, y, w, h, text, cw, rh)
+//       text centred in the cell; cw and rh the caller's character width
+//       and row height (the caller has set the font).
+//   button_hit(x, y, w, h, px, py) -> 1 if the point is on the button.
+//       On a touch screen a button smaller than `touch_min` (px; the
+//       watch's profile 54 = Apple's 28 pt minimum, see watchui) takes
+//       taps in a centred area that large.
+//   button_min() -> the least size a button is laid out at, px:
+//       `touch_min` on a touch screen, else 0 (a row whose cells follow
+//       their labels, winedit's button_fill, keeps each this wide).
+//   button_touch() -> 1 if the pointer is a finger (host_pointer(4) is
+//       2). The one place that question is asked: what it means (no
+//       cursor, no scrollbars, no chosen mark, bigger targets) is up to
+//       the shared drawers, which ask here.
+//
+// Footer keys:
+//   color       a button (52 58 80)
+//   sel_color   the chosen button (60 100 180)
+//   press_color a button held down (90 110 160)
+//   radius      the corners' radius at most, px (14)
+//   inset       the box inside its cell, px each side (4)
+//   touch_min   a touch target's least size, px (0: as drawn)
+
+string SELF "button"
+string K_COLOR "color"
+string K_SEL "sel_color"
+string K_PRESS "press_color"
+string K_RADIUS "radius"
+string K_INSET "inset"
+string K_TMIN "touch_min"
+string O_COLOR "btn_color"
+string O_SEL "btn_sel_color"
+string O_RADIUS "btn_radius"
+string O_PRESS "btn_press_color"
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+export func button_touch -> i32
+  push 4  call host_pointer  push 2  eq
+end
+
+// a colour: the owner's key if its footer has it, else this footer's key
+// (or the given default)
+func ink
+  param owner
+  param okey
+  param key
+  param r
+  param g
+  param b
+  get owner  get okey  push 0  push -1  call host_cas10_num  push 0  ge
+  if
+    get owner  get okey  push 0  get r  call host_cas10_num
+    get owner  get okey  push 1  get g  call host_cas10_num
+    get owner  get okey  push 2  get b  call host_cas10_num
+    call host_draw_fill
+    return
+  end
+  push SELF  get key  push 0  get r  call host_cas10_num
+  push SELF  get key  push 1  get g  call host_cas10_num
+  push SELF  get key  push 2  get b  call host_cas10_num
+  call host_draw_fill
+end
+
+export func button_min -> i32
+  call button_touch
+  if
+    push SELF  push K_TMIN  push 0  push 0  call host_cas10_num  push 0  call imax  return
+  end
+  push 0
+end
+
+export func button_draw
+  param owner
+  param x
+  param y
+  param w
+  param h
+  param state
+  local r
+  local in
+  get state  push 4  and
+  if
+  else
+  get state  push 2  and
+  if
+    get owner  push O_PRESS  push K_PRESS  push 90  push 110  push 160  call ink
+  else
+    get state  push 1  and
+    if
+      get owner  push O_SEL  push K_SEL  push 60  push 100  push 180  call ink
+    else
+      get owner  push O_COLOR  push K_COLOR  push 52  push 58  push 80  call ink
+    end
+  end
+  end
+  push SELF  push K_INSET  push 0  push 4  call host_cas10_num  push 0  call imax  set in
+  get w  get in  push 2  mul  le  get h  get in  push 2  mul  le  or  get state  push 8  and  or
+  if
+    push 0  set in
+  end
+  get owner  push O_RADIUS  push 0  push -1  call host_cas10_num  set r
+  get r  push 0  lt
+  if
+    push SELF  push K_RADIUS  push 0  push 14  call host_cas10_num  set r
+  end
+  get r  get h  get in  push 2  mul  sub  push 2  div  call imin  push 0  call imax  set r
+  get x  get in  add  get y  get in  add  get w  get in  push 2  mul  sub  get h  get in  push 2  mul  sub  get r  call host_draw_rrect
+end
+
+export func button_label
+  param x
+  param y
+  param w
+  param h
+  param s
+  param cw
+  param rh
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get x  get w  get n  get cw  mul  sub  push 2  div  push 0  call imax  add
+  get y  get h  get rh  sub  push 2  div  add
+  get s  call host_draw_str
+end
+
+export func button_hit -> i32
+  param x
+  param y
+  param w
+  param h
+  param px
+  param py
+  local m
+  call button_touch
+  if
+    push SELF  push K_TMIN  push 0  push 0  call host_cas10_num  set m
+    get w  get m  lt
+    if
+      get x  get w  get m  sub  push 2  div  add  set x
+      get m  set w
+    end
+    get h  get m  lt
+    if
+      get y  get h  get m  sub  push 2  div  add  set y
+      get m  set h
+    end
+  end
+  get px  get x  ge  get px  get x  get w  add  lt  and
+  get py  get y  ge  and  get py  get y  get h  add  lt  and
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: 52 58 80                      
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// sel_color: 60 100 180                
+// press_color: 90 110 160              
+// radius: 14                           
+// inset: 4                             
+// touch_min: 0                         

@@ -1,0 +1,54 @@
+// name: cpu_mem
+// version: 1
+// category: cpu
+// description: assembled program — drop-in replacement for cpu_mem.nb
+// public: cpu_mem_init cpu_mem_load8
+// memory: 1
+// requires:
+// init: cpu_mem_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose Module-CPU test program: factorial(6) = 720 via assembled .asm
+//
+// Assembled by cpu_asm.js — 29 bytes
+
+export func cpu_mem_init
+  push 0   push 0x10  store8
+  push 1   push 0x06  store8
+  push 2   push 0x80  store8
+  push 3   push 0x07  store8
+  push 4   push 0x00  store8
+  push 5   push 0x51  store8
+  push 6   push 0x00  store8
+  push 7   push 0x12  store8
+  push 8   push 0x01  store8
+  push 9   push 0xd0  store8
+  push 10   push 0x02  store8
+  push 11   push 0xe0  store8
+  push 12   push 0x04  store8
+  push 13   push 0x1a  store8
+  push 14   push 0x00  store8
+  push 15   push 0xa0  store8
+  push 16   push 0x40  store8
+  push 17   push 0x02  store8
+  push 18   push 0x80  store8
+  push 19   push 0x07  store8
+  push 20   push 0x00  store8
+  push 21   push 0xb0  store8
+  push 22   push 0xc1  store8
+  push 23   push 0x00  store8
+  push 24   push 0x00  store8
+  push 25   push 0x90  store8
+  push 26   push 0x11  store8
+  push 27   push 0x01  store8
+  push 28   push 0x90  store8
+end
+
+export func cpu_mem_load8 -> i32
+  param addr
+  get addr
+  load8
+end

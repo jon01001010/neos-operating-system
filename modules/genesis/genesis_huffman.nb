@@ -1,0 +1,300 @@
+// cas9: 1
+// name: huffman
+// version: 2
+// category: data
+// description: canonical Huffman code tables for DEFLATE: build from code lengths, decode one symbol
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: hf_set_len hf_build hf_decode_sym hf_count_at hf_sym_at
+// host:
+// extern i32 bits_peek(i32)
+// extern void bits_skip(i32)
+//
+// A table is built from the code length of each symbol (RFC 1951,
+// section 3.2.2) and then decodes symbols from the bitstream module.
+// There are three tables, numbered 0 to 2, so that DEFLATE can hold its
+// literal/length, distance and code-length tables at once.
+//
+//   hf_set_len(i, length)       code length of symbol i (0 = not used);
+//                               up to 320 symbols
+//   hf_build(table, first, n)   build `table` from the n lengths that
+//                               start at symbol `first`
+//   hf_decode_sym(table)        read one code from the bitstream and
+//                               return its symbol, or -1 if the bits are
+//                               not a code of this table
+//   hf_count_at(table, length)  how many codes have that length
+//   hf_sym_at(table, i)         the i-th symbol in code order
+//
+// Decoding takes the next 15 bits with one bits_peek. Codes of up to 9
+// bits are found with a single look in a 512-entry table indexed by
+// those bits; longer ones by walking the lengths.
+//
+// One table, in words: count[16], next[16], syms[288], fast[512].
+// A fast entry is symbol*16 + length, or 0 for "not a short code".
+
+const LENS 8192
+const LENS_MAX 320
+const TABLES 16384
+const T_SIZE 3328
+const T_COUNT 0
+const T_NEXT 64
+const T_SYMS 128
+const T_FAST 1280
+const FAST_BITS 9
+const FAST_SIZE 512
+
+func table -> i32
+  param id
+  get id  push 0  lt  get id  push 2  gt  or
+  if
+    push 0  set id
+  end
+  push TABLES  get id  push T_SIZE  mul  add
+end
+
+export func hf_set_len
+  param i
+  param length
+  get i  push 0  ge  get i  push LENS_MAX  lt  and
+  if
+    push LENS  get i  push 4  mul  add  get length  store
+  end
+end
+
+export func hf_count_at -> i32
+  param id
+  param length
+  get id  call table  get length  push 15  and  push 4  mul  add  load
+end
+
+export func hf_sym_at -> i32
+  param id
+  param i
+  get id  call table  push T_SYMS  add  get i  push 4  mul  add  load
+end
+
+export func hf_build
+  param id
+  param first
+  param n
+  local t
+  local lens
+  local i
+  local l
+  local code
+  local k
+  local rev
+  local step
+  get id  call table  set t
+  get first  push 0  lt  get n  push 0  lt  or  get first  get n  add  push LENS_MAX  gt  or
+  if
+    return
+  end
+  get n  push 288  gt
+  if
+    push 288  set n
+  end
+  push LENS  get first  push 4  mul  add  set lens
+
+  // count[l] = how many symbols have length l
+  push 0  set i
+  block loop
+    get i  push 16  ge  branch 1
+    get t  get i  push 4  mul  add  push 0  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get lens  get i  push 4  mul  add  load  push 15  and  set l
+    get t  get l  push 4  mul  add  set k
+    get k  get k  load  push 1  add  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get t  push 0  store
+
+  // next[l] = where the symbols of length l start in syms[]
+  push 0  set k
+  push 1  set l
+  block loop
+    get l  push 16  ge  branch 1
+    get t  push T_NEXT  add  get l  push 4  mul  add  get k  store
+    get k  get t  get l  push 4  mul  add  load  add  set k
+    get l  push 1  add  set l
+    jump 0
+  end end
+  // syms[] = the symbols ordered by length, then by number
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get lens  get i  push 4  mul  add  load  push 15  and  set l
+    get l
+    if
+      get t  push T_NEXT  add  get l  push 4  mul  add  set k
+      get t  push T_SYMS  add  get k  load  push 4  mul  add  get i  store
+      get k  get k  load  push 1  add  store
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  // next[l] = first code of length l
+  push 0  set code
+  push 1  set l
+  block loop
+    get l  push 16  ge  branch 1
+    get t  push T_NEXT  add  get l  push 4  mul  add  get code  store
+    get code  get t  get l  push 4  mul  add  load  add  push 1  shl  set code
+    get l  push 1  add  set l
+    jump 0
+  end end
+
+  // fast[]: every 9-bit pattern that starts with a short code
+  push 0  set i
+  block loop
+    get i  push FAST_SIZE  ge  branch 1
+    get t  push T_FAST  add  get i  push 4  mul  add  push 0  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get lens  get i  push 4  mul  add  load  push 15  and  set l
+    get l  push 0  gt  get l  push FAST_BITS  le  and
+    if
+      get t  push T_NEXT  add  get l  push 4  mul  add  set k
+      get k  load  set code
+      get k  get code  push 1  add  store
+      // the stream gives a code's first bit first: reverse it
+      push 0  set rev
+      push 0  set k
+      block loop
+        get k  get l  ge  branch 1
+        get rev  push 1  shl  get code  get k  shr_u  push 1  and  or  set rev
+        get k  push 1  add  set k
+        jump 0
+      end end
+      push 1  get l  shl  set step
+      block loop
+        get rev  push FAST_SIZE  ge  branch 1
+        get t  push T_FAST  add  get rev  push 4  mul  add
+        get i  push 4  shl  get l  or  store
+        get rev  get step  add  set rev
+        jump 0
+      end end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+export func hf_decode_sym -> i32
+  param id
+  local t
+  local v
+  local e
+  local l
+  local code
+  local first
+  local index
+  local cnt
+  get id  call table  set t
+  push 15  call bits_peek  set v
+  get t  push T_FAST  add  get v  push 511  and  push 4  mul  add  load  set e
+  get e
+  if
+    get e  push 15  and  call bits_skip
+    get e  push 4  shr_u
+    return
+  end
+  // a longer code: walk the lengths
+  push 1  set l
+  block loop
+    get l  push 16  ge  branch 1
+    get code  get v  get l  push 1  sub  shr_u  push 1  and  or  set code
+    get t  get l  push 4  mul  add  load  set cnt
+    get code  get cnt  sub  get first  lt
+    if
+      get l  call bits_skip
+      get t  push T_SYMS  add  get index  get code  get first  sub  add  push 4  mul  add  load
+      return
+    end
+    get index  get cnt  add  set index
+    get first  get cnt  add  push 1  shl  set first
+    get code  push 1  shl  set code
+    get l  push 1  add  set l
+    jump 0
+  end end
+  push -1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

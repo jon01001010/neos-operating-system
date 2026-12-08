@@ -1,0 +1,10 @@
+{
+  "name": "dataflow-fibonacci-via-two-regs",
+  "description": "Round 8: recurrence relation via two interacting REG nodes. F_a (init=0) and F_b (init=1) with ADD wired such that each tick advances Fibonacci. After 5 ticks: F(5)=5. After 10 ticks: F(10)=55. After 15 ticks: F(15)=610. Proves multi-state recurrences work via dataflow — recursion without call stack.",
+  "pipeline": [
+    "cp examples-flow/flow_graph.nb examples-flow/flow_ops.nb examples-flow/flow_engine.nb examples-flow/flow_zzz_fib_demo.nb $WORK/",
+    "for m in flow_graph flow_ops flow_engine flow_zzz_fib_demo; do node nbasm.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/flow_graph.json $WORK/flow_ops.json $WORK/flow_engine.json $WORK/flow_zzz_fib_demo.json",
+  "expect_lines": [81818, 5, 55, 610, 91818]
+}

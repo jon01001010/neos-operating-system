@@ -1,0 +1,1261 @@
+// cas9: 1
+// name: guard
+// version: 1
+// category: system
+// description: trust and clamps: what each module calls, and how far it may go
+// format: nb
+// decoder: kernel
+// memory: 4
+// init: guard_init
+// tick: guard_view
+// public: guard_init guard_step guard_view guard_trust
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kstat(i32, i32)
+// extern i32 host_kstat_row(i32, i32, i32)
+// extern i32 host_clamp_set(i32, i32, i32)
+// extern i32 host_clamp_allow(i32, i32)
+// extern i32 host_on_change(i32, i32)
+// extern i32 host_time_ms()
+// extern i32 host_providers(i32)
+// extern i32 desktop_open(str)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// The kernel counts every call each module makes and receives, and
+// holds each module's clamp (open, limited, own, hard); it decides
+// nothing. This module is the policy: it keeps, in its own data block
+// `trust`, one line per module
+//
+//   name  trust  clamp  budget  first  calls  set
+//
+// trust is new, proving or trusted; clamp the level the module gets;
+// budget its calls per second while limited (0 none); first the second
+// (of the system's running time, kept in the footer as `clock`) it was
+// first seen; calls the calls it has made and received so far; set
+// `auto` (the policy decides the clamp) or `pin` (the line's clamp
+// stays). A line changed while the system runs is pinned by itself, and
+// so is a clamp set by hand with host_clamp_set (it is kept, and written
+// here); in a file edited elsewhere, write `pin`. Write `auto` to give
+// the module back to the policy.
+//
+// Only when something has changed (host_on_change calls guard_step: a
+// module registered or left, a call was refused, a clamp changed, a
+// module saved a change, the user moved, clicked or typed (at most once
+// a second); never on a timer, so an idle system stays idle) it reads the counters, moves modules on (new -> proving after
+// `proving_after_seconds` with no refusal; proving -> trusted after
+// `trusted_after_calls` calls and `trusted_after_seconds`, still with
+// no refusal: a refusal starts the time again) and sets each module's
+// clamp through the kernel: `new_clamp` while new, `proving_clamp`
+// while proving, open once trusted; `new_budget` is the budget of a
+// limited one. A module registered after this module started gets
+// `new_clamp` from the kernel at once (host_clamp_set "*"). The
+// functions a hard-clamped module may call are the lines of the block
+// `allow` (a name ending in * allows all that start so). On its first
+// run (no lines yet) every module already there is trusted.
+//
+// Now (the person, 2026-12-06: "10k should be fine"): a new module is
+// limited to 10000 calls a second (new_clamp: limited, new_budget:
+// 10000), proving and trusted ones open. A refused call opens this
+// window with a HELD line on top (at most once a minute), so a stall is
+// known to be the clamp. `new_clamp: hard` makes a new module start hard
+// and earn its way to open. The guard never clamps itself.
+//
+// Its window shows each NB module, busiest first: calls made and
+// received, calls per second, modules reached, changes made to other
+// modules' files, refusals, trust and clamp.
+
+// state
+const LOADED 0
+const NTAB 4
+const CLOCK 8
+const LASTMS 12
+const LASTW 16
+const DIRTY 20
+const WSUM 24
+const FIRST 28
+const OUTP 32
+const LINE0 36
+const NEWSET 40
+const NEWBUD 44
+const MS_ACC 48
+const RUNS 52
+const VIEWMS 80
+// the last pop-up (ms; 0 none yet)
+const POPMS 84
+// the footer's parameters, read at the start of each step
+const P_NEW 56
+const P_PROV 60
+const P_NEWB 64
+const P_PROV_S 68
+const P_TR_C 72
+const P_TR_S 76
+
+// buffers
+const NAME 1024
+const WORD 1088
+const WORD2 1152
+// the pop-up's line: which module was held, at what clamp
+const NOTE 1536
+const TAB 2048
+const ENT 80
+const MAXTAB 512
+const ALLOWB 43008
+const ALLOW_MAX 4000
+const KIDX 47104
+const KEY 51200
+const BLK 55296
+const BLK_MAX 32000
+const SCR 88300
+const OUTB 121300
+// what host_kstat_row gives of one module (18 words)
+const ROW 1280
+// kernel entry number -> table entry (-1 this module), and the second
+// that entry was registered: one host_kstat_row a module and step
+const IDMAP 155000
+const IDBORN 163192
+// the window: each NB module's row (18 words) and its index, 76 bytes
+const ROWS 175000
+const RSZ 76
+const MAXROWS 800
+
+// an entry of TAB
+const E_TRUST 32
+const E_CLAMP 36
+const E_BUDGET 40
+const E_FIRST 44
+const E_BASE 48
+const E_LASTK 52
+const E_PIN 56
+const E_CLEAN 60
+const E_LASTREF 64
+// the clamp this module last gave the kernel (level + 1, 0 none) and
+// its budget
+const E_APPLIED 68
+const E_APPB 72
+
+string SELF "guard"
+string B_TRUST "trust"
+string B_ALLOW "allow"
+string B_SCREEN "~screen"
+string STAR "*"
+string EMPTY ""
+string F_STEP "guard_step"
+string K_CLOCK "clock"
+string K_NEW "new_clamp"
+string K_PROV "proving_clamp"
+string K_NEWB "new_budget"
+string K_PROV_S "proving_after_seconds"
+string K_TR_C "trusted_after_calls"
+string K_TR_S "trusted_after_seconds"
+string L_OPEN "open"
+string L_LIMITED "limited"
+string L_OWN "own"
+string L_HARD "hard"
+string T_NEW "new"
+string T_PROVING "proving"
+string T_TRUSTED "trusted"
+string S_AUTO "auto"
+string S_PIN "pin"
+string H_TRUST "# name               trust    clamp    budget  first   calls       set"
+string H_TITLE "guard: what each module calls, and its clamp"
+string H_POL1 "new modules start "
+string H_POL2 ", proving ones "
+string H_POL3 "; trusted after "
+string H_POL4 " calls and "
+string H_POL5 " s with no refusal"
+string H_COLS "module            made       received   calls/s  reach  foreign  refused  trust    clamp"
+string H_NB "(NB modules only; terminal `calls` shows the host services too)"
+string S_PER " /s"
+string F_OPEN "desktop_open"
+string N_1 "HELD: "
+string N_2 " had calls refused ("
+string N_3 "). A stall there is this clamp. Raise new_budget here (Ctrl-O) or pin a line in block trust."
+
+// ── strings ──────────────────────────────────────────────────────────
+
+// 1 if the NUL-terminated strings at a and b are the same
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// copy the string at src to dst, at most max-1 characters; its length
+func scopy -> i32
+  param dst
+  param src
+  param max
+  local i
+  local c
+  block loop
+    get i  get max  push 1  sub  ge  branch 1
+    get src  get i  add  load8  set c
+    get c  eqz  branch 1
+    get dst  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get dst  get i  add  push 0  store8
+  get i
+end
+
+// ── output: OUTP is where the next character goes ───────────────────
+
+func out_ch
+  param c
+  push OUTP  load  get c  store8
+  push OUTP  push OUTP  load  push 1  add  store
+end
+
+func out_str
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  call out_ch
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func out_num
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    push 45  call out_ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get d  push 48  add  call out_ch
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+end
+
+func out_ch_space
+  push 32  call out_ch
+end
+
+// spaces up to column col of the line being written (at least one)
+func out_pad
+  param col
+  call out_ch_space
+  block loop
+    push OUTP  load  push LINE0  load  sub  get col  ge  branch 1
+    call out_ch_space
+    jump 0
+  end end
+end
+
+func out_nl
+  push 10  call out_ch
+  push LINE0  push OUTP  load  store
+end
+
+// ── words ────────────────────────────────────────────────────────────
+
+func level_name -> i32
+  param l
+  get l  push 1  eq
+  if
+    push L_LIMITED  return
+  end
+  get l  push 2  eq
+  if
+    push L_OWN  return
+  end
+  get l  push 3  eq
+  if
+    push L_HARD  return
+  end
+  push L_OPEN
+end
+
+// the level a word names, -1 none
+func level_of -> i32
+  param w
+  get w  push L_OPEN  call seq
+  if
+    push 0  return
+  end
+  get w  push L_LIMITED  call seq
+  if
+    push 1  return
+  end
+  get w  push L_OWN  call seq
+  if
+    push 2  return
+  end
+  get w  push L_HARD  call seq
+  if
+    push 3  return
+  end
+  push -1
+end
+
+func trust_name -> i32
+  param t
+  get t  push 1  eq
+  if
+    push T_PROVING  return
+  end
+  get t  push 2  eq
+  if
+    push T_TRUSTED  return
+  end
+  push T_NEW
+end
+
+func trust_of -> i32
+  param w
+  get w  push T_PROVING  call seq
+  if
+    push 1  return
+  end
+  get w  push T_TRUSTED  call seq
+  if
+    push 2  return
+  end
+  push 0
+end
+
+// a decimal number at w (an optional '-')
+func num_of -> i32
+  param w
+  local v
+  local neg
+  local c
+  get w  load8  push 45  eq
+  if
+    push 1  set neg
+    get w  push 1  add  set w
+  end
+  block loop
+    get w  load8  set c
+    get c  push 48  lt  branch 1
+    get c  push 57  gt  branch 1
+    get v  push 10  mul  get c  push 48  sub  add  set v
+    get w  push 1  add  set w
+    jump 0
+  end end
+  get neg
+  if
+    push 0  get v  sub  return
+  end
+  get v
+end
+
+// a footer parameter that is a level word (`hard`); dflt if missing
+func footer_level -> i32
+  param key
+  param dflt
+  local l
+  push SELF  get key  push WORD2  push 16  call host_cas10_str  push 0  lt
+  if
+    get dflt  return
+  end
+  push WORD2  call level_of  set l
+  get l  push 0  lt
+  if
+    get dflt  return
+  end
+  get l
+end
+
+func footer -> i32
+  param key
+  param dflt
+  push SELF  get key  get dflt  call host_cas10_get
+end
+
+// ── the table ────────────────────────────────────────────────────────
+
+func ent_at -> i32
+  param i
+  push TAB  get i  push ENT  mul  add
+end
+
+// the entry of the module named at n, 0 if none
+func find -> i32
+  param n
+  local i
+  local e
+  block loop
+    get i  push NTAB  load  ge  branch 1
+    get i  call ent_at  set e
+    get e  get n  call seq
+    if
+      get e  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// a new entry for the module named at n (new, open, first seen now); 0
+// if the table is full
+func add_ent -> i32
+  param n
+  local e
+  local i
+  push NTAB  load  push MAXTAB  ge
+  if
+    push 0  return
+  end
+  push NTAB  load  call ent_at  set e
+  block loop
+    get i  push ENT  ge  branch 1
+    get e  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get e  get n  push 32  call scopy  drop
+  get e  push E_FIRST  add  push CLOCK  load  store
+  get e  push E_CLEAN  add  push CLOCK  load  store
+  push NTAB  push NTAB  load  push 1  add  store
+  get e
+end
+
+// ── reading the trust block ──────────────────────────────────────────
+
+// the next word of BLK from pos (before end) into dst; pos after it
+func word_at -> i32
+  param pos
+  param stop
+  param dst
+  local n
+  local c
+  block loop
+    get pos  get stop  ge  branch 1
+    push BLK  get pos  add  load8  push 32  ne  branch 1
+    get pos  push 1  add  set pos
+    jump 0
+  end end
+  block loop
+    get pos  get stop  ge  branch 1
+    push BLK  get pos  add  load8  set c
+    get c  push 32  eq  branch 1
+    get n  push 30  lt
+    if
+      get dst  get n  add  get c  store8
+      get n  push 1  add  set n
+    end
+    get pos  push 1  add  set pos
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+  get pos
+end
+
+// One line of the block, BLK[pos..end). After the first read a line
+// whose clamp or budget differs from the table's was changed by hand:
+// it is pinned.
+func read_line
+  param pos
+  param stop
+  local e
+  local t
+  local c
+  local b
+  local f
+  local calls
+  local pin
+  get pos  get stop  ge
+  if
+    return
+  end
+  push BLK  get pos  add  load8  push 35  eq
+  if
+    return
+  end
+  get pos  get stop  push NAME  call word_at  set pos
+  push NAME  load8  eqz
+  if
+    return
+  end
+  get pos  get stop  push WORD  call word_at  set pos
+  push WORD  call trust_of  set t
+  get pos  get stop  push WORD  call word_at  set pos
+  push WORD  call level_of  set c
+  get c  push 0  lt
+  if
+    push 0  set c
+  end
+  get pos  get stop  push WORD  call word_at  set pos
+  push WORD  call num_of  set b
+  get pos  get stop  push WORD  call word_at  set pos
+  push WORD  call num_of  set f
+  get pos  get stop  push WORD  call word_at  set pos
+  push WORD  call num_of  set calls
+  get pos  get stop  push WORD  call word_at  set pos
+  push WORD  push S_PIN  call seq  set pin
+  push NAME  call find  set e
+  get e  eqz
+  if
+    push NAME  call add_ent  set e
+    get e  eqz
+    if
+      return
+    end
+    get e  push E_BASE  add  get calls  store
+  else
+    // read again after a change: a changed clamp is a hand edit
+    get e  push E_CLAMP  add  load  get c  ne  get e  push E_BUDGET  add  load  get b  ne  or
+    if
+      push 1  set pin
+    end
+  end
+  get e  push E_TRUST  add  get t  store
+  get e  push E_CLAMP  add  get c  store
+  get e  push E_BUDGET  add  get b  store
+  get e  push E_FIRST  add  get f  store
+  get e  push E_PIN  add  get pin  store
+end
+
+// a checksum of n bytes at a
+func sum -> i32
+  param a
+  param n
+  local i
+  local h
+  push 5381  set h
+  block loop
+    get i  get n  ge  branch 1
+    get h  push 33  mul  get a  get i  add  load8  xor  set h
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get h
+end
+
+// Read the block; 1 if it is not what this module last wrote (it was
+// read for the first time, or changed by hand) and was read again.
+func load_trust -> i32
+  local n
+  local pos
+  local start
+  // after the first read, a hand edit is looked for every fifth step
+  // (the block is long)
+  push LOADED  load  push RUNS  load  push 5  mod  push 0  ne  and
+  if
+    push 0  return
+  end
+  push SELF  push B_TRUST  push BLK  push BLK_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push LOADED  load
+  if
+    push BLK  get n  call sum  push WSUM  load  eq
+    if
+      push 0  return
+    end
+  end
+  block loop
+    get pos  get n  ge  branch 1
+    get pos  set start
+    block loop
+      get pos  get n  ge  branch 1
+      push BLK  get pos  add  load8  push 10  eq  branch 1
+      get pos  push 1  add  set pos
+      jump 0
+    end end
+    get start  get pos  call read_line
+    get pos  push 1  add  set pos
+    jump 0
+  end end
+  // the first run: whatever is there already is ours
+  push LOADED  load  eqz  push NTAB  load  eqz  and
+  if
+    push FIRST  push 1  store
+  end
+  push LOADED  push 1  store
+  push DIRTY  push 1  store
+  push 1
+end
+
+// ── writing it ───────────────────────────────────────────────────────
+
+func write_trust
+  local i
+  local e
+  local n
+  push OUTP  push OUTB  store
+  push LINE0  push OUTB  store
+  push H_TRUST  call out_str
+  call out_nl
+  block loop
+    get i  push NTAB  load  ge  branch 1
+    get i  call ent_at  set e
+    get e  call out_str
+    push 20  call out_pad
+    get e  push E_TRUST  add  load  call trust_name  call out_str
+    push 29  call out_pad
+    get e  push E_CLAMP  add  load  call level_name  call out_str
+    push 38  call out_pad
+    get e  push E_BUDGET  add  load  call out_num
+    push 46  call out_pad
+    get e  push E_FIRST  add  load  call out_num
+    push 54  call out_pad
+    get e  push E_BASE  add  load  get e  push E_LASTK  add  load  add  call out_num
+    push 66  call out_pad
+    get e  push E_PIN  add  load
+    if
+      push S_PIN  call out_str
+    else
+      push S_AUTO  call out_str
+    end
+    call out_nl
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push OUTP  load  push OUTB  sub  set n
+  push WSUM  push OUTB  get n  call sum  store
+  push SELF  push B_TRUST  push OUTB  get n  call host_data_write  drop
+  push SELF  push K_CLOCK  push CLOCK  load  call host_cas10_set
+  push LASTW  push CLOCK  load  store
+  push DIRTY  push 0  store
+end
+
+// ── clamps ───────────────────────────────────────────────────────────
+
+// Give the module named at n (or "*") its allow list: the lines of
+// the block `allow`.
+func give_allow
+  param n
+  local len
+  local pos
+  local k
+  local c
+  get n  push EMPTY  call host_clamp_allow  drop
+  push SELF  push B_ALLOW  push ALLOWB  push ALLOW_MAX  call host_data_read  set len
+  block loop
+    get pos  get len  ge  branch 1
+    push 0  set k
+    block loop
+      get pos  get len  ge  branch 1
+      push ALLOWB  get pos  add  load8  set c
+      get c  push 10  eq  branch 1
+      get c  push 32  ne  get k  push 30  lt  and
+      if
+        push WORD  get k  add  get c  store8
+        get k  push 1  add  set k
+      end
+      get pos  push 1  add  set pos
+      jump 0
+    end end
+    push WORD  get k  add  push 0  store8
+    get k  push 0  gt  push WORD  load8  push 35  ne  and
+    if
+      get n  push WORD  call host_clamp_allow  drop
+    end
+    get pos  push 1  add  set pos
+    jump 0
+  end end
+end
+
+func give_clamp
+  param n
+  param level
+  param budget
+  get level  push 3  eq
+  if
+    get n  call give_allow
+  end
+  get n  get level  get budget  call host_clamp_set  drop
+end
+
+// the clamp modules registered from now on get
+func set_new_default
+  local l
+  local b
+  push P_NEW  load  set l
+  push P_NEWB  load  set b
+  push NEWSET  load  get l  push 1  add  ne  push NEWBUD  load  get b  ne  or
+  if
+    push STAR  get l  get b  call give_clamp
+    push NEWSET  get l  push 1  add  store
+    push NEWBUD  get b  store
+  end
+end
+
+// ── the step ─────────────────────────────────────────────────────────
+
+func tick_clock
+  local now
+  local d
+  call host_time_ms  set now
+  push LASTMS  load
+  if
+    get now  push LASTMS  load  sub  push MS_ACC  load  add  set d
+    push CLOCK  push CLOCK  load  get d  push 1000  div  add  store
+    push MS_ACC  get d  push 1000  mod  store
+  end
+  push LASTMS  get now  store
+end
+
+// The name of module i into NAME, NUL-terminated.
+func name_at
+  param i
+  local l
+  get i  push NAME  push 31  call host_kmod_name  set l
+  get l  push 0  lt
+  if
+    push 0  set l
+  end
+  push NAME  get l  add  push 0  store8
+end
+
+// The table entry of module i, whose row is in ROW; -1 for this
+// module itself, 0 if the table is full. Found by the kernel's entry
+// number while that is the same module, else by name.
+func entry_of -> i32
+  param i
+  local id
+  local born
+  local e
+  push ROW  push 64  add  load  set id
+  push ROW  push 68  add  load  set born
+  push IDMAP  get id  push 4  mul  add  load  set e
+  get e  push 0  ne  push IDBORN  get id  push 4  mul  add  load  get born  eq  and
+  if
+    get e  return
+  end
+  get i  call name_at
+  push NAME  push SELF  call seq
+  if
+    push -1  set e
+  else
+    push NAME  call find  set e
+    get e  eqz
+    if
+      push NAME  call add_ent  set e
+      get e  eqz
+      if
+        push 0  return
+      end
+      push FIRST  load
+      if
+        get e  push E_TRUST  add  push 2  store
+      end
+      push DIRTY  push 1  store
+    end
+  end
+  push IDMAP  get id  push 4  mul  add  get e  store
+  push IDBORN  get id  push 4  mul  add  get born  store
+  // (registered again: the kernel gave it the clamp of a new module)
+  get e  push 0  gt
+  if
+    get e  push E_APPLIED  add  push 0  store
+  end
+  get e
+end
+
+// One module: its counters, its trust, its clamp.
+func step_one
+  param i
+  local e
+  local k
+  local r
+  local t
+  local want
+  local wb
+  local clean
+  get i  push ROW  push 18  call host_kstat_row  push 0  lt
+  if
+    return
+  end
+  // NB modules only
+  push ROW  push 48  add  load
+  if
+    return
+  end
+  get i  call entry_of  set e
+  get e  push 0  le
+  if
+    return
+  end
+  // calls made and received; fewer than last time: it was loaded again
+  push ROW  load  push ROW  push 4  add  load  add  set k
+  get k  get e  push E_LASTK  add  load  lt
+  if
+    get e  push E_BASE  add  get e  push E_BASE  add  load  get e  push E_LASTK  add  load  add  store
+  end
+  get e  push E_LASTK  add  get k  store
+  // a refusal starts its time again
+  push ROW  push 20  add  load  set r
+  get r  get e  push E_LASTREF  add  load  lt
+  if
+    get e  push E_LASTREF  add  get r  store
+  end
+  get r  get e  push E_LASTREF  add  load  gt
+  if
+    get e  push E_LASTREF  add  get r  store
+    get e  push E_CLEAN  add  push CLOCK  load  store
+    get e  call notice
+  end
+  push CLOCK  load  get e  push E_CLEAN  add  load  sub  set clean
+  get e  push E_TRUST  add  load  set t
+  get t  eqz  get clean  push P_PROV_S  load  ge  and
+  if
+    push 1  set t
+  end
+  get t  push 1  eq
+  get clean  push P_TR_S  load  ge  and
+  get e  push E_BASE  add  load  get k  add  push P_TR_C  load  ge  and
+  if
+    push 2  set t
+  end
+  get t  get e  push E_TRUST  add  load  ne
+  if
+    get e  push E_TRUST  add  get t  store
+    push DIRTY  push 1  store
+  end
+  // the clamp it should have
+  get e  push E_PIN  add  load
+  if
+    get e  push E_CLAMP  add  load  set want
+    get e  push E_BUDGET  add  load  set wb
+  else
+    push 0  set want
+    push 0  set wb
+    get t  eqz
+    if
+      push P_NEW  load  set want
+    end
+    get t  push 1  eq
+    if
+      push P_PROV  load  set want
+    end
+    get want  push 0  gt
+    if
+      push P_NEWB  load  set wb
+    end
+    get e  push E_CLAMP  add  load  get want  ne  get e  push E_BUDGET  add  load  get wb  ne  or
+    if
+      get e  push E_CLAMP  add  get want  store
+      get e  push E_BUDGET  add  get wb  store
+      push DIRTY  push 1  store
+    end
+  end
+  // The kernel's. One that is not what this module gave it was set by
+  // hand (host_clamp_set): it is kept, as a pinned line.
+  get e  push E_APPLIED  add  load
+  if
+    push ROW  push 24  add  load  get e  push E_APPLIED  add  load  push 1  sub  ne
+    push ROW  push 28  add  load  get e  push E_APPB  add  load  ne  or
+    if
+      get e  push E_CLAMP  add  push ROW  push 24  add  load  store
+      get e  push E_BUDGET  add  push ROW  push 28  add  load  store
+      get e  push E_PIN  add  push 1  store
+      get e  push E_APPLIED  add  push ROW  push 24  add  load  push 1  add  store
+      get e  push E_APPB  add  push ROW  push 28  add  load  store
+      push DIRTY  push 1  store
+      return
+    end
+  end
+  // else it gets the one it should have (an entry starts with its name)
+  push ROW  push 24  add  load  get want  ne
+  push ROW  push 28  add  load  get wb  ne  or
+  get want  push 3  eq  push ROW  push 60  add  load  eqz  and  or
+  if
+    get e  get want  get wb  call give_clamp
+  end
+  get e  push E_APPLIED  add  get want  push 1  add  store
+  get e  push E_APPB  add  get wb  store
+end
+
+// A call of module e was refused: say so on the guard's window and open
+// it (the person, 2026-12-06: "need a pop up for it then so we know a
+// stall is because of it"), at most once a minute. ROW holds its row.
+func notice
+  param e
+  local keep
+  local k
+  push OUTP  load  set keep
+  push OUTP  push NOTE  store
+  push N_1  call out_str
+  get e  call out_str
+  push N_2  call out_str
+  push ROW  push 24  add  load  call level_name  call out_str
+  push ROW  push 28  add  load  set k
+  get k
+  if
+    push 32  call out_ch
+    get k  call out_num
+    push S_PER  call out_str
+  end
+  push N_3  call out_str
+  push 0  call out_ch
+  push OUTP  get keep  store
+  push VIEWMS  push 0  store
+  call host_time_ms  set k
+  push POPMS  load  eqz  get k  push POPMS  load  sub  push 60000  ge  or
+  if
+    push POPMS  get k  store
+    push POPMS  load  eqz
+    if
+      push POPMS  push 1  store
+    end
+    push F_OPEN  call host_providers  push 0  gt
+    if
+      push SELF  call desktop_open  drop
+    end
+  end
+end
+
+// Called when something has changed (host_on_change), window open or not.
+export func guard_step
+  local n
+  local i
+  push P_NEW  push K_NEW  push 0  call footer_level  store
+  push P_PROV  push K_PROV  push 0  call footer_level  store
+  push P_NEWB  push K_NEWB  push 0  call footer  store
+  push P_PROV_S  push K_PROV_S  push 30  call footer  store
+  push P_TR_C  push K_TR_C  push 1000  call footer  store
+  push P_TR_S  push K_TR_S  push 300  call footer  store
+  call tick_clock
+  call load_trust  drop
+  call set_new_default
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call step_one
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push FIRST  push 0  store
+  push RUNS  push RUNS  load  push 1  add  store
+  push DIRTY  load  push CLOCK  load  push LASTW  load  sub  push 60  ge  or
+  if
+    call write_trust
+  end
+end
+
+export func guard_init
+  push CLOCK  push K_CLOCK  push 0  call footer  store
+  push LASTW  push CLOCK  load  store
+  push F_STEP  push 1  call host_on_change  drop
+end
+
+// guard_trust(name): 0 new, 1 proving, 2 trusted, -1 not known
+export func guard_trust -> i32
+  param n
+  local e
+  get n  push SELF  call seq
+  if
+    push 2  return
+  end
+  get n  call find  set e
+  get e  eqz
+  if
+    push -1  return
+  end
+  get e  push E_TRUST  add  load
+end
+
+// ── the window ───────────────────────────────────────────────────────
+
+// copy n bytes (whole words) from src to dst
+func copy_words
+  param dst
+  param src
+  param n
+  local o
+  block loop
+    get o  get n  ge  branch 1
+    get dst  get o  add  get src  get o  add  load  store
+    get o  push 4  add  set o
+    jump 0
+  end end
+end
+
+// The name of module i, whose row is in ROW, into NAME: from its table
+// entry while that is the same module, else asked of the kernel.
+func row_name
+  param i
+  local id
+  local e
+  push ROW  push 64  add  load  set id
+  push IDMAP  get id  push 4  mul  add  load  set e
+  get e  push 0  gt  push IDBORN  get id  push 4  mul  add  load  push ROW  push 68  add  load  eq  and
+  if
+    push NAME  get e  push 32  call scopy  drop
+    return
+  end
+  get i  call name_at
+end
+
+// Before each paint: every NB module, busiest first, into ~screen.
+export func guard_view
+  local n
+  local m
+  local i
+  local j
+  local k
+  local x
+  local e
+  push RUNS  load  eqz
+  if
+    call guard_step
+  end
+  // the window is painted whenever anything changes: what is shown is
+  // made again at most every two seconds
+  call host_time_ms  set k
+  get k  push VIEWMS  load  sub  push 2000  lt  push VIEWMS  load  push 0  ne  and
+  if
+    return
+  end
+  push VIEWMS  get k  store
+  push 0  set k
+  call host_kmod_count  set n
+  // the NB modules and how busy each is
+  block loop
+    get i  get n  ge  branch 1
+    get i  push ROW  push 18  call host_kstat_row  push 0  gt
+    push ROW  push 48  add  load  eqz  and  get m  push MAXROWS  lt  and
+    if
+      push KIDX  get m  push 4  mul  add  get m  store
+      push KEY  get m  push 4  mul  add  push ROW  load  push ROW  push 4  add  load  add  store
+      push ROWS  get m  push RSZ  mul  add  push ROW  push 72  call copy_words
+      push ROWS  get m  push RSZ  mul  add  push 72  add  get i  store
+      get m  push 1  add  set m
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // insertion sort, busiest first
+  push 1  set i
+  block loop
+    get i  get m  ge  branch 1
+    push KEY  get i  push 4  mul  add  load  set k
+    push KIDX  get i  push 4  mul  add  load  set x
+    get i  set j
+    block loop
+      get j  eqz  branch 1
+      push KEY  get j  push 1  sub  push 4  mul  add  load  get k  ge  branch 1
+      push KEY  get j  push 4  mul  add  push KEY  get j  push 1  sub  push 4  mul  add  load  store
+      push KIDX  get j  push 4  mul  add  push KIDX  get j  push 1  sub  push 4  mul  add  load  store
+      get j  push 1  sub  set j
+      jump 0
+    end end
+    push KEY  get j  push 4  mul  add  get k  store
+    push KIDX  get j  push 4  mul  add  get x  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  push OUTP  push SCR  store
+  push LINE0  push SCR  store
+  push H_TITLE  call out_str
+  call out_nl
+  push NOTE  load8
+  if
+    push NOTE  call out_str
+    call out_nl
+  end
+  push H_POL1  call out_str
+  push K_NEW  push 0  call footer_level  call level_name  call out_str
+  push H_POL2  call out_str
+  push K_PROV  push 0  call footer_level  call level_name  call out_str
+  push H_POL3  call out_str
+  push K_TR_C  push 1000  call footer  call out_num
+  push H_POL4  call out_str
+  push K_TR_S  push 300  call footer  call out_num
+  push H_POL5  call out_str
+  call out_nl
+  push H_NB  call out_str
+  call out_nl
+  call out_nl
+  push H_COLS  call out_str
+  call out_nl
+  push 0  set j
+  block loop
+    get j  get m  ge  branch 1
+    push OUTP  load  push SCR  sub  push 31800  gt  branch 1
+    push ROWS  push KIDX  get j  push 4  mul  add  load  push RSZ  mul  add  set x
+    push ROW  get x  push 72  call copy_words
+    get x  push 72  add  load  set i
+    get i  call row_name
+    push NAME  call out_str
+    push 17  call out_pad
+    push ROW  load  call out_num
+    push 28  call out_pad
+    push ROW  push 4  add  load  call out_num
+    push 39  call out_pad
+    push ROW  push 8  add  load  call out_num
+    push 48  call out_pad
+    push ROW  push 12  add  load  call out_num
+    push 55  call out_pad
+    push ROW  push 16  add  load  call out_num
+    push 64  call out_pad
+    push ROW  push 20  add  load  call out_num
+    push 73  call out_pad
+    push NAME  call find  set e
+    get e
+    if
+      get e  push E_TRUST  add  load  call trust_name  call out_str
+    else
+      push NAME  push SELF  call seq
+      if
+        push T_TRUSTED  call out_str
+      else
+        push 45  call out_ch
+      end
+    end
+    push 82  call out_pad
+    push ROW  push 24  add  load  call level_name  call out_str
+    push ROW  push 28  add  load  set k
+    get k
+    if
+      push 32  call out_ch
+      get k  call out_num
+      push S_PER  call out_str
+    end
+    get e
+    if
+      get e  push E_PIN  add  load
+      if
+        push 32  call out_ch
+        push S_PIN  call out_str
+      end
+    end
+    call out_nl
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push SELF  push B_SCREEN  push SCR  push OUTP  load  push SCR  sub  call host_data_write  drop
+end
+
+// data allow
+//| # what a module clamped hard may call (one function a line; a name
+//| # ending in * allows every function that starts so)
+//| host_draw_*
+//| host_time_ms
+//| host_print*
+//| host_key_poll
+//| host_dirty_seq
+//| host_mem_copy
+//| host_cas9_get
+//| host_cas10_get
+//| host_cas10_set
+//| host_cas10_put
+//| host_cas10_str
+//| host_cas10_num
+//| host_cas10_has
+//| host_cas10_count
+//| host_cas10_key
+//| host_cas10_val
+//| host_data_read
+//| host_data_write
+// end allow
+
+// data trust
+//| # name               trust    clamp    budget  first   calls       set
+// end trust
+
+// cas10: 1
+// open: 0                              
+// x: 120                               
+// y: 60                                
+// w: 760                               
+// h: 420                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data: allow trust                    
+// interval: 2000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 0                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// new_clamp: limited                   
+// proving_clamp: open                  
+// new_budget: 10000                    
+// proving_after_seconds: 30            
+// trusted_after_calls: 1000            
+// trusted_after_seconds: 300           
+// clock: 0                             

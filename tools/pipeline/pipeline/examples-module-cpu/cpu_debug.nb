@@ -1,0 +1,94 @@
+// name: cpu_debug
+// version: 1
+// category: cpu
+// description: dump trace via host_print
+// public: cpu_debug_dump_trace cpu_debug_dump_regs
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose dump trace via host_print
+//
+// extern i32  cpu_trace_len()
+// extern i32  cpu_trace_get_pc(i32)
+// extern i32  cpu_trace_get_op(i32)
+// extern i32  cpu_regs_get(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_debug — print the trace + register state
+// ══════════════════════════════════════════════════════════════════════
+//
+// Output format per trace entry: two host_print lines, one for PC
+// and one for opcode. So a 5-instruction trace produces 10 numbers
+// in the boot log.
+//
+// We could format prettier (disassemble, format opcode names) but
+// that needs the string-output story (gap 13). For now: just numbers.
+// A reader can match the numbers to the ISA table by eye.
+//
+// Output marker: we host_print(0xDEAD) before the trace so it's easy
+// to spot in the boot log; 0xBEEF before regs.
+
+export func cpu_debug_dump_trace
+  local n
+  local i
+  // Marker: 0xDEAD = 57005
+  push 57005
+  call host_print
+  // n = cpu_trace_len()
+  call cpu_trace_len
+  set n
+  push 0
+  set i
+  block
+  loop
+    get i
+    get n
+    ge
+    branch 1
+    // print pc
+    get i
+    call cpu_trace_get_pc
+    call host_print
+    // print op
+    get i
+    call cpu_trace_get_op
+    call host_print
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end
+
+export func cpu_debug_dump_regs
+  local i
+  // Marker: 0xBEEF = 48879
+  push 48879
+  call host_print
+  push 0
+  set i
+  block
+  loop
+    get i
+    push 8
+    ge
+    branch 1
+    get i
+    call cpu_regs_get
+    call host_print
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end

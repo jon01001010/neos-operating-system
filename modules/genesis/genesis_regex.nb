@@ -1,0 +1,295 @@
+// cas9: 1
+// name: regex
+// version: 1
+// category: data
+// description: simple byte pattern matching
+// format: nb
+// decoder: kernel
+// public: rx_match rx_find rx_count rx_len
+// memory: 1
+// init: rx_init
+// host:
+
+export func rx_init
+  push 0
+  push -1
+  store
+  push 4
+  push 0
+  store
+end
+
+// internal: returns number of text bytes consumed if pattern matches, -1 if no match
+func _try -> i32
+  param txt
+  param tlen
+  param pat
+  param plen
+  local ti
+  local pi
+  local ch
+  local pc
+  push 0
+  set ti
+  push 0
+  set pi
+  block
+  loop
+    get pi
+    get plen
+    ge
+    branch 1
+    get pat
+    get pi
+    add
+    load8
+    set pc
+    get pc
+    push 42
+    eq
+    if
+      get tlen
+      return
+    end
+    get ti
+    get tlen
+    ge
+    if
+      push -1
+      return
+    end
+    get txt
+    get ti
+    add
+    load8
+    set ch
+    get pc
+    push 63
+    eq
+    if
+      get ti
+      push 1
+      add
+      set ti
+      get pi
+      push 1
+      add
+      set pi
+      jump 0
+    end
+    get ch
+    get pc
+    ne
+    if
+      push -1
+      return
+    end
+    get ti
+    push 1
+    add
+    set ti
+    get pi
+    push 1
+    add
+    set pi
+    jump 0
+  end
+  end
+  get ti
+end
+
+export func rx_match -> i32
+  param txt
+  param tlen
+  param pat
+  param plen
+  local r
+  get txt
+  get tlen
+  get pat
+  get plen
+  call _try
+  set r
+  get r
+  get tlen
+  eq
+end
+
+export func rx_find -> i32
+  param txt
+  param tlen
+  param pat
+  param plen
+  local i
+  local r
+  push 0
+  set i
+  block
+  loop
+    get i
+    get tlen
+    gt
+    branch 1
+    get txt
+    get i
+    add
+    get tlen
+    get i
+    sub
+    get pat
+    get plen
+    call _try
+    set r
+    get r
+    push 0
+    ge
+    if
+      push 0
+      get i
+      store
+      push 4
+      get r
+      store
+      get i
+      return
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  push -1
+end
+
+export func rx_count -> i32
+  param txt
+  param tlen
+  param pat
+  param plen
+  local i
+  local n
+  local r
+  push 0
+  set n
+  push 0
+  set i
+  block
+  loop
+    get i
+    get tlen
+    ge
+    branch 1
+    get txt
+    get i
+    add
+    get tlen
+    get i
+    sub
+    get pat
+    get plen
+    call _try
+    set r
+    get r
+    push 0
+    ge
+    if
+      get n
+      push 1
+      add
+      set n
+      get i
+      get r
+      add
+      set i
+      get r
+      eqz
+      if
+        get i
+        push 1
+        add
+        set i
+      end
+    else
+      get i
+      push 1
+      add
+      set i
+    end
+    jump 0
+  end
+  end
+  get n
+end
+
+export func rx_len -> i32
+  push 4
+  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

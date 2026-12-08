@@ -1,0 +1,40 @@
+i one_step 0
+i one_step 1
+i one_step 2
+i one_step 3
+i one_step 4
+i one_step 250
+i one_step 499
+i one_step 500
+i one_step -1
+i machine 0 1
+i machine 0 100
+i machine 17 1000
+i machine 499 5000
+i sel1000 0 5
+i sel1000 1 5
+i sel1000 2 5
+i sel1000 500 -3
+i sel1000 998 7
+i sel1000 999 7
+i sel1000 1000 7
+i sel1000 -1 7
+i sel_sum 3
+i sel_sum -100
+i word_hash 0
+i word_hash 7
+i is_keyword 0
+i is_keyword 4
+i is_keyword 7
+i is_keyword 8
+i is_keyword 9
+i is_keyword 10
+i keywords_in 24
+i classify 48
+i classify 120
+i classify 77
+i classify 9
+i classify 47
+i classify 200
+i classify 256
+i classify_all

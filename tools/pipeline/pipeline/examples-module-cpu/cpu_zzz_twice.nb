@@ -1,0 +1,57 @@
+// name: cpu_zzz_twice
+// version: 1
+// category: cpu
+// description: demo — run the CPU twice to prove reentrancy
+// public: cpu_zzz_twice_init
+// memory: 1
+// requires: cpu_ctl
+// init: cpu_zzz_twice_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose demo — run the CPU twice to prove reentrancy
+//
+// extern void cpu_ctl_reset()
+// extern i32  cpu_ctl_run()
+// extern i32  cpu_ctl_get_reg(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_zzz_twice — run the CPU, dump r1, reset, run again, dump r1.
+// ══════════════════════════════════════════════════════════════════════
+//
+// If the CPU is truly reentrant, both runs should produce r1=720.
+// If reset didn't work, the second run would start mid-state and
+// produce garbage.
+
+export func cpu_zzz_twice_init
+  // First run
+  push 11111
+  call host_print
+  call cpu_ctl_reset
+  call cpu_ctl_run
+  call host_print            // return code
+  push 1
+  call cpu_ctl_get_reg       // r1
+  call host_print
+  // Second run
+  push 22222
+  call host_print
+  call cpu_ctl_reset
+  call cpu_ctl_run
+  call host_print
+  push 1
+  call cpu_ctl_get_reg
+  call host_print
+  // Third run for good measure
+  push 33333
+  call host_print
+  call cpu_ctl_reset
+  call cpu_ctl_run
+  call host_print
+  push 1
+  call cpu_ctl_get_reg
+  call host_print
+end

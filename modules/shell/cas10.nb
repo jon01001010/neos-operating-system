@@ -1,0 +1,556 @@
+// cas9: 1
+// name: cas10
+// version: 3
+// category: service
+// description: the parameters every module starts with
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: defaults_count defaults_key defaults_value defaults_set defaults_add
+// writes: defaults_set defaults_add
+// host:
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// Its data block `defaults` is the list of shared parameters, in their
+// order, each with its default, one "key: value" line each: every
+// module's footer carries all of them, in this order, before the
+// module's own (tools/cas10_align.py writes the files so, and make check
+// checks it). When a module is registered, it is given each of these
+// parameters that its file does not already set (only a module loaded
+// since, such as one typed into the IDE, can lack one); it lands in its
+// place in the order. The groups:
+//
+//   placement  open x y w h focus (x y w h 0: automatic, as the desktop
+//              places and sizes a window)
+//   frame and look (icon_color 0 0 0: the category's; icon_place empty:
+//              the desktop places the icon; group empty:
+//              the icon stands on the desktop itself)
+//   content    view and data empty: none; interval 0: no timer;
+//              align left; cursor 0: none; follow_end auto; color -1:
+//              no current colour
+//   scrolling
+//   layout     toolbar, panel, status line (empty: none)
+//
+// The list is a data block, not this module's footer, so that cas10's
+// own footer is an ordinary one like every module's.
+//
+// Other modules reach the list only through these functions, by name
+// (the register and settings modules use them):
+//
+//   defaults_count()             how many defaults there are
+//   defaults_key(i, dst, max)    the name of the i-th, as text at dst;
+//   defaults_value(i, dst, max)  its value; both return the length, -1
+//                                past the end. A caller declares them
+//                                    // extern i32 defaults_key(i32, out, i32)
+//                                so the kernel copies the text back
+//   defaults_set(key, value)     change a default to a text value (both
+//                                `str` arguments); a key not in the
+//                                list is added at its end
+//   defaults_add(key, d)         add d to a default that is one number
+//
+// A changed default is saved in this file, like any data block.
+
+string SELF "cas10"
+string BLK "defaults"
+string SEP ": "
+const NUM 1024
+const TMP 1100
+const BUF 8192
+const BUF_MAX 16000
+const OUT 24576
+const OUT_MAX 16000
+// the block is read once and kept at BUF until it is changed here;
+// register asks for the lines in turn, so where the last one asked for
+// starts is kept too
+const ST_LOADED 960
+const ST_LEN 964
+const ST_I 968
+const ST_P 972
+// the number of defaults plus one, 0 until counted
+const ST_CNT 976
+
+// the block's text at BUF, ending in a 0; its length
+func load -> i32
+  local n
+  push ST_LOADED  load
+  if
+    push ST_LEN  load  return
+  end
+  push SELF  push BLK  push BUF  push BUF_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push BUF  get n  add  push 0  store8
+  push ST_LEN  get n  store
+  push ST_I  push 0  store
+  push ST_P  push 0  store
+  push ST_CNT  push 0  store
+  push ST_LOADED  push 1  store
+  get n
+end
+
+// where line i starts in BUF (after load), -1 past the end
+func nth -> i32
+  param i
+  local p
+  local k
+  local c
+  push BUF  load8  eqz
+  if
+    push -1  return
+  end
+  // from the line asked for last, if this one is not before it
+  push ST_I  load  get i  le
+  if
+    push ST_I  load  set k
+    push ST_P  load  set p
+  end
+  block loop
+    get k  get i  eq  branch 1
+    block loop
+      push BUF  get p  add  load8  set c
+      get c  eqz  branch 1
+      get p  push 1  add  set p
+      get c  push 10  eq  branch 1
+      jump 0
+    end end
+    get c  eqz
+    if
+      push -1  return
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push ST_I  get i  store
+  push ST_P  get p  store
+  get p
+end
+
+// 1 if the line at BUF+p is the one for key
+func match -> i32
+  param p
+  param key
+  local j
+  local c
+  block loop
+    get key  get j  add  load8  set c
+    get c  eqz
+    if
+      push BUF  get p  add  get j  add  load8  push 58  eq  return
+    end
+    push BUF  get p  add  get j  add  load8  get c  ne
+    if
+      push 0  return
+    end
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push 0
+end
+
+// where the value of the line at BUF+p starts (after ": ")
+func value_at -> i32
+  param p
+  local c
+  block loop
+    push BUF  get p  add  load8  set c
+    get c  eqz  get c  push 10  eq  or
+    if
+      get p  return
+    end
+    get p  push 1  add  set p
+    get c  push 58  eq  branch 1
+    jump 0
+  end end
+  block loop
+    push BUF  get p  add  load8  push 32  ne  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p
+end
+
+// the line for key: where it starts, -1 if there is none
+func find -> i32
+  param key
+  local i
+  local p
+  block loop
+    get i  call nth  set p
+    get p  push 0  lt
+    if
+      push -1  return
+    end
+    get p  get key  call match
+    if
+      get p  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push -1
+end
+
+// the 0-terminated text s copied to OUT+o; the new o
+func put -> i32
+  param o
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get o  push OUT_MAX  ge  branch 1
+    push OUT  get o  add  get c  store8
+    get o  push 1  add  set o
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get o
+end
+
+export func defaults_count -> i32
+  local n
+  local i
+  local k
+  call load  set n
+  push ST_CNT  load
+  if
+    push ST_CNT  load  push 1  sub  return
+  end
+  get n  eqz
+  if
+    push 0  return
+  end
+  push 1  set k
+  block loop
+    get i  get n  ge  branch 1
+    push BUF  get i  add  load8  push 10  eq
+    if
+      get k  push 1  add  set k
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push ST_CNT  get k  push 1  add  store
+  get k
+end
+
+export func defaults_key -> i32
+  param i
+  param dst
+  param max
+  local p
+  local n
+  local c
+  get dst  push 0  store8
+  call load  drop
+  get i  call nth  set p
+  get p  push 0  lt
+  if
+    push -1  return
+  end
+  block loop
+    push BUF  get p  add  get n  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 58  eq  branch 1
+    get c  push 10  eq  branch 1
+    get n  push 1  add  get max  ge  branch 1
+    get dst  get n  add  get c  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+  get n
+end
+
+export func defaults_value -> i32
+  param i
+  param dst
+  param max
+  local p
+  local n
+  local c
+  get dst  push 0  store8
+  call load  drop
+  get i  call nth  set p
+  get p  push 0  lt
+  if
+    push -1  return
+  end
+  get p  call value_at  set p
+  block loop
+    push BUF  get p  add  get n  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 10  eq  branch 1
+    get n  push 1  add  get max  ge  branch 1
+    get dst  get n  add  get c  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  block loop
+    get n  push 0  le  branch 1
+    get dst  get n  add  push 1  sub  load8  push 32  ne  branch 1
+    get n  push 1  sub  set n
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+  get n
+end
+
+export func defaults_set
+  param key
+  param value
+  local len
+  local p
+  local e
+  local o
+  local found
+  local c
+  call load  set len
+  block loop
+    get p  get len  ge  branch 1
+    get p  set e
+    block loop
+      push BUF  get e  add  load8  set c
+      get c  eqz  get c  push 10  eq  or  branch 1
+      get e  push 1  add  set e
+      jump 0
+    end end
+    get p  get key  call match
+    if
+      get o  get key  call put  set o
+      get o  push SEP  call put  set o
+      get o  get value  call put  set o
+      push 1  set found
+    else
+      block loop
+        get p  get e  ge  branch 1
+        get o  push OUT_MAX  ge  branch 1
+        push OUT  get o  add  push BUF  get p  add  load8  store8
+        get o  push 1  add  set o
+        get p  push 1  add  set p
+        jump 0
+      end end
+    end
+    get o  push OUT_MAX  lt
+    if
+      push OUT  get o  add  push 10  store8
+      get o  push 1  add  set o
+    end
+    get e  push 1  add  set p
+    jump 0
+  end end
+  get found  eqz
+  if
+    get o  get key  call put  set o
+    get o  push SEP  call put  set o
+    get o  get value  call put  set o
+    get o  push 1  add  set o
+  end
+  // no newline after the last line
+  get o  push 0  gt
+  if
+    get o  push 1  sub  set o
+  end
+  push SELF  push BLK  push OUT  get o  call host_data_write  drop
+  push ST_LOADED  push 0  store
+end
+
+export func defaults_add
+  param key
+  param d
+  local p
+  local v
+  local neg
+  local c
+  local n
+  local i
+  call load  drop
+  get key  call find  set p
+  get p  push 0  ge
+  if
+    get p  call value_at  set p
+    push BUF  get p  add  load8  push 45  eq
+    if
+      push 1  set neg
+      get p  push 1  add  set p
+    end
+    block loop
+      push BUF  get p  add  load8  set c
+      get c  push 48  lt  get c  push 57  gt  or  branch 1
+      get v  push 10  mul  get c  push 48  sub  add  set v
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get neg
+    if
+      push 0  get v  sub  set v
+    end
+  end
+  get v  get d  add  set v
+  // the number as text at NUM
+  push 0  set neg
+  get v  push 0  lt
+  if
+    push 1  set neg
+    push 0  get v  sub  set v
+  end
+  block loop
+    push TMP  get n  add  get v  push 10  mod  push 48  add  store8
+    get n  push 1  add  set n
+    get v  push 10  div  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get neg
+  if
+    push NUM  push 45  store8
+    push 1  set i
+  end
+  block loop
+    get n  push 0  le  branch 1
+    get n  push 1  sub  set n
+    push NUM  get i  add  push TMP  get n  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NUM  get i  add  push 0  store8
+  get key  push NUM  call defaults_set
+end
+
+// data defaults
+//| open: 0
+//| x: 0
+//| y: 0
+//| w: 0
+//| h: 0
+//| focus: 0
+//| sides: 4
+//| frame_style: 0
+//| frame_color: 52 58 78
+//| frame_slice:
+//| title: 0 0 0
+//| glow: 0
+//| shadow_size: 5
+//| shadow_color: 0 0 0
+//| bg: 16 18 26
+//| bg_top: 0 0 0
+//| bg_bot: 0 0 0
+//| label_color: 236 240 252
+//| hint_color: 146 152 174
+//| font: 0
+//| font_size: 8
+//| icon_show: auto
+//| icon_place:
+//| icon_color: 0 0 0
+//| icon_sides: 4
+//| icon_border:
+//| icon_map:
+//| icon_map_color: 255 255 255
+//| group:
+//| view:
+//| data:
+//| interval: 0
+//| align: left
+//| cursor: 0
+//| wrap: 1
+//| follow_end: auto
+//| show_source: 0
+//| scale: 0
+//| grid: 0
+//| pen: 0
+//| color: -1
+//| scroll_y: 0
+//| scroll_x: 0
+//| scrollbar: 8
+//| scrollbar_color: 30 34 46
+//| scrollbar_thumb: 110 118 146
+//| grip: 14
+//| grip_color: 146 152 174
+//| brand:
+//| toolbar:
+//| toolbar_main: -1
+//| panel:
+//| panel_tab: 0
+//| panel_w: 45
+//| status:
+//| keywords:
+//| accent: 255 107 43
+//| bar: 14 14 26
+//| button_color: 26 26 42
+//| panel_bg: 10 10 20
+//| border: 30 30 50
+//| kw_color: 92 184 255
+//| num_color: 217 160 255
+//| str_color: 255 224 102
+// end defaults
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: defaults                       
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

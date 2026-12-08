@@ -1,0 +1,199 @@
+// name: flow_zzz_arith_demo
+// version: 1
+// category: flow
+// description: dataflow demo — DIV, MOD, comparison ops
+// public: flow_zzz_arith_demo_init
+// memory: 1
+// requires: flow_graph flow_ops flow_engine
+// init: flow_zzz_arith_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose dataflow demo — DIV, MOD, comparison ops
+//
+// extern void flow_graph_init()
+// extern i32  flow_add_node(i32, i32)
+// extern void flow_add_edge(i32, i32, i32)
+// extern i32  flow_engine_run()
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_zzz_arith_demo — exercises the extended op set
+// ══════════════════════════════════════════════════════════════════════
+//
+// Computes (100 / 7), then (100 mod 7), then (100 == (14*7 + 100%7)).
+// The third graph should produce 1 (true): 14*7 + 2 = 100.
+
+const OP_CONST  0
+const OP_ADD    1
+const OP_MUL    3
+const OP_PRINT  4
+const OP_DIV    5
+const OP_MOD    6
+const OP_EQ    12
+
+func run_div_mod
+  local n100
+  local n7
+  local n_div
+  local n_mod
+  local n_print_div
+  local n_print_mod
+  call flow_graph_init
+  push OP_CONST
+  push 100
+  call flow_add_node
+  set n100
+  push OP_CONST
+  push 7
+  call flow_add_node
+  set n7
+  push OP_DIV
+  push 0
+  call flow_add_node
+  set n_div
+  push OP_MOD
+  push 0
+  call flow_add_node
+  set n_mod
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set n_print_div
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set n_print_mod
+  // Both ops take 100 and 7 as inputs
+  get n100
+  get n_div
+  push 0
+  call flow_add_edge
+  get n7
+  get n_div
+  push 1
+  call flow_add_edge
+  get n100
+  get n_mod
+  push 0
+  call flow_add_edge
+  get n7
+  get n_mod
+  push 1
+  call flow_add_edge
+  // Print each
+  get n_div
+  get n_print_div
+  push 0
+  call flow_add_edge
+  get n_mod
+  get n_print_mod
+  push 0
+  call flow_add_edge
+  call flow_engine_run
+  drop
+end
+
+// Verify 14*7 + 100%7 == 100 dataflow-style.
+//   q = 14    (constant we put in)
+//   r = 100 mod 7 = 2
+//   m = q * 7 = 98
+//   s = m + r = 100
+//   eq = (s == 100) → expect 1
+func run_verify
+  local c14
+  local c7
+  local c100
+  local n_mod
+  local n_mul
+  local n_add
+  local n_eq
+  local n_print
+  call flow_graph_init
+  push OP_CONST
+  push 14
+  call flow_add_node
+  set c14
+  push OP_CONST
+  push 7
+  call flow_add_node
+  set c7
+  push OP_CONST
+  push 100
+  call flow_add_node
+  set c100
+  push OP_MOD
+  push 0
+  call flow_add_node
+  set n_mod
+  push OP_MUL
+  push 0
+  call flow_add_node
+  set n_mul
+  push OP_ADD
+  push 0
+  call flow_add_node
+  set n_add
+  push OP_EQ
+  push 0
+  call flow_add_node
+  set n_eq
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set n_print
+  // mod: 100 % 7
+  get c100
+  get n_mod
+  push 0
+  call flow_add_edge
+  get c7
+  get n_mod
+  push 1
+  call flow_add_edge
+  // mul: 14 * 7
+  get c14
+  get n_mul
+  push 0
+  call flow_add_edge
+  get c7
+  get n_mul
+  push 1
+  call flow_add_edge
+  // add: mul + mod
+  get n_mul
+  get n_add
+  push 0
+  call flow_add_edge
+  get n_mod
+  get n_add
+  push 1
+  call flow_add_edge
+  // eq: add == 100
+  get n_add
+  get n_eq
+  push 0
+  call flow_add_edge
+  get c100
+  get n_eq
+  push 1
+  call flow_add_edge
+  // print
+  get n_eq
+  get n_print
+  push 0
+  call flow_add_edge
+  call flow_engine_run
+  drop
+end
+
+export func flow_zzz_arith_demo_init
+  push 72727
+  call host_print
+  call run_div_mod
+  call run_verify
+  push 92929
+  call host_print
+end

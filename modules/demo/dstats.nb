@@ -1,0 +1,1492 @@
+// cas9: 1
+// name: dstats
+// version: 1
+// category: library
+// description: doubles in C: Newton's square root, mean and variance, points, function pointers, Simpson's rule, text; translated from C, the double maths calls f64.nb
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: dstats__nb_init
+// public: dstats_newton_sqrt dstats_mean dstats_variance dstats_stddev dstats_dist dstats_move_x dstats_area dstats_apply dstats_compose dstats_simpson dstats_fmt6 dstats_fmt6_hash dstats_lerp_f dstats_sum_floats dstats_sqrt_milli dstats_mean_milli dstats_stddev_milli dstats_area_milli dstats_simpson_milli dstats__hi
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+// extern i32 f64_add(i32, i32, i32, i32)
+// extern i32 f64_div(i32, i32, i32, i32)
+// extern i32 f64_eq(i32, i32, i32, i32)
+// extern i32 f64_from_f32bits(i32)
+// extern i32 f64_from_i64(i32, i32)
+// extern i32 f64_from_s32(i32)
+// extern i32 f64_ge(i32, i32, i32, i32)
+// extern i32 f64_gt(i32, i32, i32, i32)
+// extern i32 f64_hi()
+// extern i32 f64_lt(i32, i32, i32, i32)
+// extern i32 f64_mul(i32, i32, i32, i32)
+// extern i32 f64_sub(i32, i32, i32, i32)
+// extern i32 f64_to_f32bits(i32, i32)
+// extern i32 f64_to_i64_trunc(i32, i32)
+// extern i32 f64_to_s32_trunc(i32, i32)
+// extern i32 i64_add(i32, i32, i32, i32)
+// extern i32 i64_div_s(i32, i32, i32, i32)
+// extern i32 i64_gt_s(i32, i32, i32, i32)
+// extern i32 i64_gt_u(i32, i32, i32, i32)
+// extern i32 i64_hi()
+// extern i32 i64_mul(i32, i32, i32, i32)
+// extern i32 i64_sub(i32, i32, i32, i32)
+//
+// TRANSLATED FROM C, not compiled: this is the C below (data block
+// `source`: dstats.c) written as NB, function by function.
+// Each function keeps its C name and starts with its C signature and
+// the lines it came from; a comment gives the C line a statement came
+// from. The C's data are the data blocks at the end, one per C symbol,
+// copied into memory at the same addresses by dstats__nb_init.
+//   from:       dstats.c
+//   clang:      clang --target=wasm32 -O2 -fno-inline -fno-unroll-loops -g -nostdlib -mno-bulk-memory -nostdinc -isystem libc/include -Wl,--no-entry -Wl,--export-all -Wl,--allow-undefined -Wl,--no-merge-data-segments -Wl,--stack-first -Wl,-z,stack-size=8192 dstats.c
+//   clang is:   Ubuntu clang version 18.1.3 (1ubuntu1)
+//   translator: tools/pipeline/wasm2nb_neos.js 8 (tools/pipeline/c2nb.sh)
+//   translated: 2026-12-02
+//   again:      sh tools/pipeline/c2nb.sh --check THIS.nb (the source must give this text)
+//
+// Memory (as clang laid it out; NB memory is the same addresses):
+//   0 .. 8192  the C stack (grows down from 8192; below 0 NB traps)
+//   8192 .. 8424  the C's data (the blocks below, and zeroed data)
+//   8432 .. 65536  free for a heap (__heap_base .. __heap_end)
+//   65536 .. 131072  the page NEos adds (memory: is clang's pages + 1): a scratch
+//       word at 65536, the loader's buffer at 65552 (4 KB, used only by the init),
+//       the `string` constants and the bridge (callers' strings) in its top 24 KB.
+//   A heap ends at __heap_end; memory.grow adds pages above the added one.
+//
+// 64-bit numbers (C's long long, int64_t; tools/pipeline/NEOS-STATUS.md part 3):
+//   - each is two NB values, the low half first, then the high half: two
+//     values on the stack, two locals or globals (x_lo, x_hi), two
+//     parameters;
+//   - a function whose result is 64-bit returns the LOW half and leaves
+//     the HIGH half in the global __hi; from another module ask
+//     dstats__hi() right after the call (one number: one caller at a time);
+//   - written inline: constants (push lo  push hi), moving them (locals,
+//     globals, loads and stores as two words, select), widening (sign:
+//     dup push 31 shr; unsigned: push 0) and narrowing (drop the high
+//     half), == 0, and, or, xor;
+//   - everything that computes (+ - * / %, shifts, rotations, compares,
+//     counting bits) calls i64.nb through the kernel, a 64-bit result's
+//     high half then from i64_hi(). Division by 0 does not trap (i64.nb
+//     gives 0); in C it is undefined anyway.
+//
+// Doubles (C's double; tools/pipeline/NEOS-STATUS.md part 4):
+//   - each is its 64-bit IEEE pattern as two NB values, the low word
+//     first, then the high word (sign, exponent, top of the fraction):
+//     two values on the stack, two locals or globals (x_lo, x_hi), two
+//     parameters; a function whose result is a double returns the LOW
+//     word and leaves the HIGH word in the global __hi (from another
+//     module: dstats__hi() right after the call);
+//   - written inline: constants (push lo  push hi, the value in a
+//     comment), moving them (locals, globals, loads and stores as two
+//     words, select), and the sign bit alone (fabs: and 0x7FFFFFFF,
+//     -x: xor 0x80000000, copysign) on the high word;
+//   - everything that computes (+ - * /, sqrt, min, max, compares,
+//     floor, ceil, trunc, rint, conversions to and from int, unsigned,
+//     long long and float) calls f64.nb through the kernel, a double
+//     result's high word then from f64_hi(). Correctly rounded (to
+//     nearest, ties to even), as C's double. A double to an integer
+//     goes toward zero and saturates (NaN gives 0) where WebAssembly
+//     would trap; C leaves those cases undefined.
+//
+// Each exported function (but one this C calls itself) starts by setting
+// the C stack pointer to its top (8192): every call out of this module goes to the kernel's services or
+// the pipeline's libraries, none of which call back, so no call into it is
+// running then; a call that trapped (NEos's 256-deep calls, the budget)
+// leaves nothing on the C stack for the next one.
+
+string __nb_self "dstats"
+string __nb_b_samples "samples"
+string __nb_b_table "table"
+string __nb_b_pts "pts"
+
+global __stack_pointer i32 8192
+global __hi 0    // the high half of the last 64-bit result
+
+// The module's start: the C's data into memory, then C's constructors.
+export func dstats__nb_init
+  push __nb_b_samples push 8192 push 80 push 1 call __nb_data
+  push __nb_b_table push 8272 push 16 push 1 call __nb_data
+  push __nb_b_pts push 8288 push 96 push 1 call __nb_data
+  call __wasm_call_ctors
+end
+
+// The high half of the last 64-bit result, for callers in other modules
+// (a 64-bit result comes back as its low half; ask this right after).
+export func dstats__hi -> i32
+  global_get __hi
+end
+
+// (clang's own: __wasm_call_ctors)
+func __wasm_call_ctors
+end
+
+// C: double newton_sqrt(double x)
+//    dstats.c lines 10-19
+export func dstats_newton_sqrt -> i32
+  param x_lo
+  param x_hi
+  local g_lo
+  local g_hi
+  local l1
+  local n_lo
+  local n_hi
+  local __c
+  local __ylo
+  local __yhi
+  local __xhi
+  // dstats.c:10  double newton_sqrt(double x) {
+  push 0  push 0    // 0.0 (double)
+  set g_hi  set g_lo
+  get x_lo  get x_hi
+  push 0  push 0    // 0.0 (double)
+  call f64_gt    // a > b (double; false if either is NaN)
+  eqz
+  // dstats.c:11  if (!(x > 0)) return 0;
+  eqz
+  if
+    get x_lo  get x_hi
+    push 0  push 1072693248    // 1.0 (double)
+    get x_lo  get x_hi
+    push 0  push 1072693248    // 1.0 (double)
+    call f64_gt    // a > b (double; false if either is NaN)
+    set __c  set __yhi  set __ylo  set __xhi  get __ylo  get __c  select  get __xhi  get __yhi  get __c  select    // select of two 64-bit values, half by half
+    set g_hi  set g_lo
+    // dstats.c:12  double g = x > 1 ? x : 1;
+    push 100
+    set l1
+    // dstats.c:14  double n = 0.5 * (g + x / g);
+    loop
+      get g_lo  get g_hi
+      get x_lo  get x_hi
+      get g_lo  get g_hi
+      call f64_div  call f64_hi    // a / b (double)
+      call f64_add  call f64_hi    // a + b (double)
+      push 0  push 1071644672    // 0.5 (double)
+      call f64_mul  call f64_hi    // a * b (double)
+      set n_hi  tee n_lo  get n_hi
+      get g_lo  get g_hi
+      call f64_ge    // a >= b (double; false if either is NaN)
+      branch 1
+      // dstats.c:15  if (n >= g) break;
+      get n_lo  get n_hi
+      set g_hi  set g_lo
+      get l1
+      push -1
+      add
+      tee l1
+      branch 0
+    end
+  end
+  // dstats.c:19  }
+  get g_lo  get g_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: double mean(int n)
+//    dstats.c lines 22-26
+export func dstats_mean -> i32
+  param n
+  local n_2
+  local l1_lo
+  local l1_hi
+  local s_lo
+  local s_hi
+  local l3
+  local l4
+  local __a
+  // dstats.c:22  double mean(int n) {
+  get n
+  push 10
+  get n
+  push 10
+  lt
+  select
+  set n_2
+  // dstats.c:23  if (n > 10) n = 10;
+  push 0  push 0    // 0.0 (double)
+  set l1_hi  set l1_lo
+  push 0  push 0    // 0.0 (double)
+  set s_hi  set s_lo
+  get n
+  push 1
+  lt
+  // dstats.c:25  for (int i = 0; i < n; i++) s += samples[i];
+  eqz
+  if
+    push 0  push 0    // 0.0 (double)
+    set s_hi  set s_lo
+    push 8192
+    set l3
+    get n_2
+    set l4
+    loop
+      get s_lo  get s_hi
+      get l3
+      tee __a  load  get __a  load 4    // a double load: low word, high word
+      call f64_add  call f64_hi    // a + b (double)
+      set s_hi  set s_lo
+      get l3
+      push 8
+      add
+      set l3
+      get l4
+      push -1
+      add
+      tee l4
+      branch 0
+    end
+  end
+  // dstats.c:26  return n ? s / n : 0;
+  get n
+  eqz
+  eqz
+  if
+    get s_lo  get s_hi
+    get n_2
+    call f64_from_s32  call f64_hi    // (double) of an int (exact)
+    call f64_div  call f64_hi    // a / b (double)
+    set l1_hi  set l1_lo
+  end
+  get l1_lo  get l1_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: double variance(int n)
+//    dstats.c lines 29-35
+export func dstats_variance -> i32
+  param n
+  local s_lo
+  local s_hi
+  local l1
+  local n_2
+  local m_lo
+  local m_hi
+  local d_lo
+  local d_hi
+  local __a
+  // dstats.c:29  double variance(int n) {
+  push 0  push 0    // 0.0 (double)
+  set s_hi  set s_lo
+  get n
+  push 2
+  lt
+  // dstats.c:31  if (n < 2) return 0;
+  eqz
+  if
+    push 0  push 0    // 0.0 (double)
+    set s_hi  set s_lo
+    push 8192
+    set l1
+    get n
+    push 10
+    get n
+    push 10
+    lt
+    select
+    tee n_2
+    call dstats_mean  global_get __hi    // a 64-bit result: low, then high
+    set m_hi  set m_lo
+    // dstats.c:32  double m = mean(n), s = 0;
+    get n_2
+    set n
+    // dstats.c:33  for (int i = 0; i < n; i++) { double d = samples[i] - m; s += d * d; }
+    loop
+      get l1
+      tee __a  load  get __a  load 4    // a double load: low word, high word
+      get m_lo  get m_hi
+      call f64_sub  call f64_hi    // a - b (double)
+      set d_hi  tee d_lo  get d_hi
+      get d_lo  get d_hi
+      call f64_mul  call f64_hi    // a * b (double)
+      get s_lo  get s_hi
+      call f64_add  call f64_hi    // a + b (double)
+      set s_hi  set s_lo
+      get l1
+      push 8
+      add
+      set l1
+      get n
+      push -1
+      add
+      tee n
+      branch 0
+    end
+    get s_lo  get s_hi
+    get n_2
+    push -1
+    add
+    call f64_from_s32  call f64_hi    // (double) of an int (exact)
+    call f64_div  call f64_hi    // a / b (double)
+    set s_hi  set s_lo
+  end
+  // dstats.c:35  }
+  get s_lo  get s_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: double stddev(int n)
+//    dstats.c lines 36
+export func dstats_stddev -> i32
+  param n
+  // dstats.c:36  double stddev(int n) { return newton_sqrt(variance(n)); }
+  get n
+  call dstats_variance  global_get __hi    // a 64-bit result: low, then high
+  call dstats_newton_sqrt  global_get __hi    // a 64-bit result: low, then high
+  global_set __hi    // the high half of the result
+end
+
+// C: double dist(int i, int j)
+//    dstats.c lines 40-42
+export func dstats_dist -> i32
+  param i
+  param j
+  local dy_dx_lo
+  local dy_dx_hi
+  local __a
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:40  double dist(int i, int j) {
+  get i
+  push 3
+  and
+  push 24
+  mul
+  tee i
+  push 8288
+  add
+  tee __a  load  get __a  load 4    // a double load: low word, high word
+  get j
+  push 3
+  and
+  push 24
+  mul
+  tee j
+  push 8288
+  add
+  tee __a  load  get __a  load 4    // a double load: low word, high word
+  call f64_sub  call f64_hi    // a - b (double)
+  set dy_dx_hi  tee dy_dx_lo  get dy_dx_hi
+  get dy_dx_lo  get dy_dx_hi
+  call f64_mul  call f64_hi    // a * b (double)
+  get i
+  push 8296
+  add
+  tee __a  load  get __a  load 4    // a double load: low word, high word
+  get j
+  push 8296
+  add
+  tee __a  load  get __a  load 4    // a double load: low word, high word
+  call f64_sub  call f64_hi    // a - b (double)
+  set dy_dx_hi  tee dy_dx_lo  get dy_dx_hi
+  get dy_dx_lo  get dy_dx_hi
+  call f64_mul  call f64_hi    // a * b (double)
+  call f64_add  call f64_hi    // a + b (double)
+  call dstats_newton_sqrt  global_get __hi    // a 64-bit result: low, then high
+  global_set __hi    // the high half of the result
+end
+
+// C: double move_x(int i, double dx)
+//    dstats.c lines 44
+export func dstats_move_x -> i32
+  param i
+  param dx_lo
+  param dx_hi
+  local __a
+  local __ylo
+  local __yhi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:44  double move_x(int i, double dx) { pts[i & 3].x += dx; return pts[i & 3].x; }
+  get i
+  push 3
+  and
+  push 24
+  mul
+  push 8288
+  add
+  tee i
+  get i
+  tee __a  load  get __a  load 4    // a double load: low word, high word
+  get dx_lo  get dx_hi
+  call f64_add  call f64_hi    // a + b (double)
+  set dx_hi  tee dx_lo  get dx_hi
+  set __yhi  set __ylo  tee __a  get __ylo  store  get __a  get __yhi  store 4    // a double store: low word, high word
+  get dx_lo  get dx_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: double area(void)
+//    dstats.c lines 46-49
+export func dstats_area -> i32
+  local a_lo
+  local a_hi
+  local l1
+  local l2
+  local l3
+  local __a
+  local __c
+  local __ylo
+  local __yhi
+  local __xhi
+  // dstats.c:46  double area(void) {
+  push 0  push 0    // 0.0 (double)
+  set a_hi  set a_lo
+  push 8288
+  set l1
+  push 1
+  set l2
+  // dstats.c:48  for (int i = 0; i < 4; i++) { struct pt* p = &pts[i]; struct pt* q = &pts[(i + 1) & 3];...
+  loop
+    get a_lo  get a_hi
+    get l1
+    tee __a  load  get __a  load 4    // a double load: low word, high word
+    get l2
+    push 3
+    and
+    push 24
+    mul
+    tee l3
+    push 8296
+    add
+    tee __a  load  get __a  load 4    // a double load: low word, high word
+    call f64_mul  call f64_hi    // a * b (double)
+    get l1
+    push 8
+    add
+    tee __a  load  get __a  load 4    // a double load: low word, high word
+    get l3
+    push 8288
+    add
+    tee __a  load  get __a  load 4    // a double load: low word, high word
+    call f64_mul  call f64_hi    // a * b (double)
+    call f64_sub  call f64_hi    // a - b (double)
+    call f64_add  call f64_hi    // a + b (double)
+    set a_hi  set a_lo
+    get l1
+    push 24
+    add
+    set l1
+    get l2
+    push 1
+    add
+    tee l2
+    push 5
+    ne
+    branch 0
+  end
+  // dstats.c:49  return (a < 0 ? -a : a) / 2;
+  get a_lo  get a_hi
+  push -2147483648  xor    // -a: the sign bit flipped (double)
+  get a_lo  get a_hi
+  get a_lo  get a_hi
+  push 0  push 0    // 0.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  set __c  set __yhi  set __ylo  set __xhi  get __ylo  get __c  select  get __xhi  get __yhi  get __c  select    // select of two 64-bit values, half by half
+  push 0  push 1071644672    // 0.5 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  global_set __hi    // the high half of the result
+end
+
+// C: double apply(int k, double x)
+//    dstats.c lines 57
+export func dstats_apply -> i32
+  param k
+  param x_lo
+  param x_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:57  double apply(int k, double x) { return table[k & 3](x); }
+  get x_lo  get x_hi
+  get k
+  push 3
+  and
+  push 2
+  shl
+  push 8272
+  add
+  load
+  call __nb_dispatch_0  global_get __hi    // a 64-bit result: low, then high
+  global_set __hi    // the high half of the result
+end
+
+// C: double compose(int a, int b, double x)
+//    dstats.c lines 58
+export func dstats_compose -> i32
+  param a
+  param b
+  param x_lo
+  param x_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:58  double compose(int a, int b, double x) { return table[a & 3](table[b & 3](x)); }
+  get a
+  push 3
+  and
+  push 2
+  shl
+  push 8272
+  add
+  load
+  set a
+  get x_lo  get x_hi
+  get b
+  push 3
+  and
+  push 2
+  shl
+  push 8272
+  add
+  load
+  call __nb_dispatch_0  global_get __hi    // a 64-bit result: low, then high
+  get a
+  call __nb_dispatch_0  global_get __hi    // a 64-bit result: low, then high
+  global_set __hi    // the high half of the result
+end
+
+// C: double simpson(int k, double a, double b)
+//    dstats.c lines 60-65
+export func dstats_simpson -> i32
+  param k_i
+  param a_lo
+  param a_hi
+  param b_lo
+  param b_hi
+  local f
+  local s_lo
+  local s_hi
+  local h_lo
+  local h_hi
+  // dstats.c:60  double simpson(int k, double a, double b) {
+  get a_lo  get a_hi
+  get k_i
+  push 3
+  and
+  push 2
+  shl
+  push 8272
+  add
+  load
+  tee f
+  call __nb_dispatch_0  global_get __hi    // a 64-bit result: low, then high
+  get b_lo  get b_hi
+  get f
+  call __nb_dispatch_0  global_get __hi    // a 64-bit result: low, then high
+  call f64_add  call f64_hi    // a + b (double)
+  set s_hi  set s_lo
+  // dstats.c:63  double h = (b - a) / n, s = f(a) + f(b);
+  get b_lo  get b_hi
+  get a_lo  get a_hi
+  call f64_sub  call f64_hi    // a - b (double)
+  push 0  push 1066401792    // 0.015625 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  set h_hi  set h_lo
+  push 0  push 1072693248    // 1.0 (double)
+  set b_hi  set b_lo
+  push 1
+  set k_i
+  // dstats.c:64  for (int i = 1; i < n; i++) s += f(a + i * h) * (i & 1 ? 4 : 2);
+  loop
+    get b_lo  get b_hi
+    get h_lo  get h_hi
+    call f64_mul  call f64_hi    // a * b (double)
+    get a_lo  get a_hi
+    call f64_add  call f64_hi    // a + b (double)
+    get f
+    call __nb_dispatch_0  global_get __hi    // a 64-bit result: low, then high
+    push 4
+    push 2
+    get k_i
+    push 1
+    and
+    select
+    call f64_from_s32  call f64_hi    // (double) of an int (exact)
+    call f64_mul  call f64_hi    // a * b (double)
+    get s_lo  get s_hi
+    call f64_add  call f64_hi    // a + b (double)
+    set s_hi  set s_lo
+    get b_lo  get b_hi
+    push 0  push 1072693248    // 1.0 (double)
+    call f64_add  call f64_hi    // a + b (double)
+    set b_hi  set b_lo
+    get k_i
+    push 1
+    add
+    tee k_i
+    push 64
+    ne
+    branch 0
+  end
+  // dstats.c:65  return s * h / 3;
+  get h_lo  get h_hi
+  get s_lo  get s_hi
+  call f64_mul  call f64_hi    // a * b (double)
+  push 0  push 1074266112    // 3.0 (double)
+  call f64_div  call f64_hi    // a / b (double)
+  global_set __hi    // the high half of the result
+end
+
+// C: int fmt6(double x)
+//    dstats.c lines 70-85
+export func dstats_fmt6 -> i32
+  param x_lo
+  param x_hi
+  local l0
+  local p
+  local ip_fr_lo
+  local ip_fr_hi
+  local l3_lo
+  local l3_hi
+  local n
+  local ip_fr_2_lo
+  local ip_fr_2_hi
+  local l6_lo
+  local l6_hi
+  local p_2
+  local __c
+  local __ylo
+  local __yhi
+  local __xhi
+  // dstats.c:70  int fmt6(double x) {
+  global_get __stack_pointer
+  push 32
+  sub
+  set l0
+  // dstats.c:72  if (x != x) { text[0] = 'n'; text[1] = 'a'; text[2] = 'n'; text[3] = 0; return 3; }
+  get x_lo  get x_hi
+  get x_lo  get x_hi
+  call f64_eq    // a == b (double; false if either is NaN)
+  eqz
+  if
+    push 0
+    push 7233902
+    store 8384
+    push 3
+    return
+  end
+  // dstats.c:85  }
+  push 8384
+  set p
+  get x_lo  get x_hi
+  push 0  push 0    // 0.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  eqz
+  // dstats.c:73  if (x < 0) { *p++ = '-'; x = -x; }
+  eqz
+  if
+    push 0
+    push 45
+    store8 8384
+    get x_lo  get x_hi
+    push -2147483648  xor    // -a: the sign bit flipped (double)
+    set x_hi  set x_lo
+    push 8385
+    set p
+  end
+  // dstats.c:74  i64 ip = (i64)x;
+  block
+    get x_lo  get x_hi
+    push 2147483647  and    // fabs: the sign bit cleared (double)
+    push 0  push 1138753536    // 9223372036854776000.0 (double)
+    call f64_lt    // a < b (double; false if either is NaN)
+    eqz
+    eqz
+    if
+      get x_lo  get x_hi
+      call f64_to_i64_trunc  call f64_hi    // (long long) of a double: toward zero (NaN 0, beyond the range its end)
+      set ip_fr_hi  set ip_fr_lo
+      jump 1
+    end
+    push 0  push -2147483648    // -9223372036854775808 (64-bit)
+    set ip_fr_hi  set ip_fr_lo
+  end
+  // dstats.c:75  i64 fr = (i64)((x - (double)ip) * 1e6 + 0.5);
+  block
+    get x_lo  get x_hi
+    get ip_fr_lo  get ip_fr_hi
+    call f64_from_i64  call f64_hi    // (double) of a long long (rounded)
+    call f64_sub  call f64_hi    // a - b (double)
+    push 0  push 1093567616    // 1000000.0 (double)
+    call f64_mul  call f64_hi    // a * b (double)
+    push 0  push 1071644672    // 0.5 (double)
+    call f64_add  call f64_hi    // a + b (double)
+    set x_hi  tee x_lo  get x_hi
+    push 2147483647  and    // fabs: the sign bit cleared (double)
+    push 0  push 1138753536    // 9223372036854776000.0 (double)
+    call f64_lt    // a < b (double; false if either is NaN)
+    eqz
+    eqz
+    if
+      get x_lo  get x_hi
+      call f64_to_i64_trunc  call f64_hi    // (long long) of a double: toward zero (NaN 0, beyond the range its end)
+      set l3_hi  set l3_lo
+      jump 1
+    end
+    push 0  push -2147483648    // -9223372036854775808 (64-bit)
+    set l3_hi  set l3_lo
+  end
+  get l3_lo  get l3_hi
+  push 999999  push 0    // 999999 (64-bit)
+  call i64_gt_s    // a > b, signed (64-bit)
+  push 0    // an unsigned 32-bit value widened to 64 bits
+  get ip_fr_lo  get ip_fr_hi
+  call i64_add  call i64_hi    // a + b (64-bit)
+  set ip_fr_hi  set ip_fr_lo
+  // dstats.c:76  if (fr >= 1000000) { ip++; fr -= 1000000; }
+  push 0
+  set n
+  // dstats.c:78  do { d[n++] = (char)('0' + ip % 10); ip /= 10; } while (ip);
+  loop
+    get l0
+    get n
+    add
+    get ip_fr_lo  get ip_fr_hi
+    get ip_fr_lo  get ip_fr_hi
+    push 10  push 0    // 10 (64-bit)
+    call i64_div_s  call i64_hi    // a / b, signed (64-bit)
+    set ip_fr_2_hi  tee ip_fr_2_lo  get ip_fr_2_hi
+    push 10  push 0    // 10 (64-bit)
+    call i64_mul  call i64_hi    // a * b (64-bit)
+    call i64_sub  call i64_hi    // a - b (64-bit)
+    drop    // (32-bit) of a 64-bit value: its low half
+    push 48
+    add
+    store8
+    get n
+    push 1
+    add
+    set n
+    get ip_fr_lo  get ip_fr_hi
+    push 9  push 0    // 9 (64-bit)
+    call i64_add  call i64_hi    // a + b (64-bit)
+    set l6_hi  set l6_lo
+    get ip_fr_2_lo  get ip_fr_2_hi
+    set ip_fr_hi  set ip_fr_lo
+    get l6_lo  get l6_hi
+    push 18  push 0    // 18 (64-bit)
+    call i64_gt_u    // a > b, unsigned (64-bit)
+    branch 0
+  end
+  get l3_lo  get l3_hi
+  push -1000000  push -1    // -1000000 (64-bit)
+  call i64_add  call i64_hi    // a + b (64-bit)
+  set ip_fr_hi  set ip_fr_lo
+  // dstats.c:76  if (fr >= 1000000) { ip++; fr -= 1000000; }
+  loop
+    get p
+    tee p_2
+    get l0
+    get n
+    push -1
+    add
+    tee n
+    add
+    load8
+    store8
+    // dstats.c:79  while (n) *p++ = d[--n];
+    get p_2
+    push 1
+    add
+    set p
+    get n
+    branch 0
+  end
+  get p
+  push 46
+  store8
+  // dstats.c:80  *p++ = '.';
+  get ip_fr_lo  get ip_fr_hi
+  get l3_lo  get l3_hi
+  get l3_lo  get l3_hi
+  push 999999  push 0    // 999999 (64-bit)
+  call i64_gt_s    // a > b, signed (64-bit)
+  set __c  set __yhi  set __ylo  set __xhi  get __ylo  get __c  select  get __xhi  get __yhi  get __c  select    // select of two 64-bit values, half by half
+  set ip_fr_hi  set ip_fr_lo
+  // dstats.c:76  if (fr >= 1000000) { ip++; fr -= 1000000; }
+  push 6
+  set n
+  // dstats.c:81  for (int i = 5; i >= 0; i--) { p[i] = (char)('0' + fr % 10); fr /= 10; }
+  loop
+    get p
+    get n
+    add
+    get ip_fr_lo  get ip_fr_hi
+    get ip_fr_lo  get ip_fr_hi
+    push 10  push 0    // 10 (64-bit)
+    call i64_div_s  call i64_hi    // a / b, signed (64-bit)
+    set ip_fr_2_hi  tee ip_fr_2_lo  get ip_fr_2_hi
+    push 10  push 0    // 10 (64-bit)
+    call i64_mul  call i64_hi    // a * b (64-bit)
+    call i64_sub  call i64_hi    // a - b (64-bit)
+    drop    // (32-bit) of a 64-bit value: its low half
+    push 48
+    add
+    store8
+    get ip_fr_2_lo  get ip_fr_2_hi
+    set ip_fr_hi  set ip_fr_lo
+    get n
+    push -1
+    add
+    tee n
+    branch 0
+  end
+  get p_2
+  push 0
+  store8 8
+  // dstats.c:83  *p = 0;
+  get p_2
+  push 8
+  add
+  push 8384
+  sub
+end
+
+// C: int fmt6_hash(double x)
+//    dstats.c lines 87
+export func dstats_fmt6_hash -> i32
+  param x_lo
+  param x_hi
+  local h
+  local n
+  local i
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:87  int fmt6_hash(double x) { int n = fmt6(x); unsigned h = 2166136261u; for (int i = 0; i ...
+  push -2128831035
+  set h
+  get x_lo  get x_hi
+  call dstats_fmt6
+  tee n
+  push 1
+  lt
+  eqz
+  if
+    push 0
+    set i
+    loop
+      get h
+      get i
+      push 8384
+      add
+      load8
+      xor
+      push 16777619
+      mul
+      set h
+      get n
+      get i
+      push 1
+      add
+      tee i
+      ne
+      branch 0
+    end
+  end
+  get h
+end
+
+// C: float lerp_f(float a, float b, double t)
+//    dstats.c lines 90
+export func dstats_lerp_f -> f32
+  param a f32
+  param b f32
+  param t_lo
+  param t_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:90  float lerp_f(float a, float b, double t) { return (float)(a + (b - a) * t); }
+  get b
+  get a
+  fsub
+  call __nb_fbits  call f64_from_f32bits  call f64_hi    // (double) of a float (exact)
+  get t_lo  get t_hi
+  call f64_mul  call f64_hi    // a * b (double)
+  get a
+  call __nb_fbits  call f64_from_f32bits  call f64_hi    // (double) of a float (exact)
+  call f64_add  call f64_hi    // a + b (double)
+  call f64_to_f32bits  call __nb_bitsf    // (float) of a double: the nearest float
+end
+
+// C: double sum_floats(int n)
+//    dstats.c lines 91
+export func dstats_sum_floats -> i32
+  param n
+  local s_lo
+  local s_hi
+  local l1 f32
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:91  double sum_floats(int n) { double s = 0; float f = 0.1f; for (int i = 0; i < n; i++) { ...
+  push 0  push 0    // 0.0 (double)
+  set s_hi  set s_lo
+  get n
+  push 1
+  lt
+  eqz
+  if
+    pushf 0.10000000149011612
+    set l1
+    loop
+      get s_lo  get s_hi
+      get l1
+      call __nb_fbits  call f64_from_f32bits  call f64_hi    // (double) of a float (exact)
+      call f64_add  call f64_hi    // a + b (double)
+      set s_hi  set s_lo
+      get l1
+      pushf 1.25
+      fmul
+      set l1
+      get n
+      push -1
+      add
+      tee n
+      branch 0
+    end
+  end
+  get s_lo  get s_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: int sqrt_milli(int x)
+//    dstats.c lines 94
+export func dstats_sqrt_milli -> i32
+  param x
+  local l0_lo
+  local l0_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:94  int sqrt_milli(int x) { return (int)(newton_sqrt(x) * 1000 + 0.5); }
+  get x
+  call f64_from_s32  call f64_hi    // (double) of an int (exact)
+  call dstats_newton_sqrt  global_get __hi    // a 64-bit result: low, then high
+  push 0  push 1083129856    // 1000.0 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  push 0  push 1071644672    // 0.5 (double)
+  call f64_add  call f64_hi    // a + b (double)
+  set l0_hi  tee l0_lo  get l0_hi
+  push 2147483647  and    // fabs: the sign bit cleared (double)
+  push 0  push 1105199104    // 2147483648.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  eqz
+  eqz
+  if
+    get l0_lo  get l0_hi
+    call f64_to_s32_trunc    // (int) of a double: toward zero (NaN 0, beyond the range its end)
+    return
+  end
+  push -2147483648
+end
+
+// C: int mean_milli(int n)
+//    dstats.c lines 95
+export func dstats_mean_milli -> i32
+  param n
+  local m_lo
+  local m_hi
+  local __c
+  local __ylo
+  local __yhi
+  local __xhi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:95  int mean_milli(int n) { double m = mean(n) * 1000; return (int)(m < 0 ? m - 0.5 : m + 0...
+  get n
+  call dstats_mean  global_get __hi    // a 64-bit result: low, then high
+  push 0  push 1083129856    // 1000.0 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  set m_hi  tee m_lo  get m_hi
+  push 0  push -1075838976    // -0.5 (double)
+  push 0  push 1071644672    // 0.5 (double)
+  get m_lo  get m_hi
+  push 0  push 0    // 0.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  set __c  set __yhi  set __ylo  set __xhi  get __ylo  get __c  select  get __xhi  get __yhi  get __c  select    // select of two 64-bit values, half by half
+  call f64_add  call f64_hi    // a + b (double)
+  set m_hi  tee m_lo  get m_hi
+  push 2147483647  and    // fabs: the sign bit cleared (double)
+  push 0  push 1105199104    // 2147483648.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  eqz
+  eqz
+  if
+    get m_lo  get m_hi
+    call f64_to_s32_trunc    // (int) of a double: toward zero (NaN 0, beyond the range its end)
+    return
+  end
+  push -2147483648
+end
+
+// C: int stddev_milli(int n)
+//    dstats.c lines 96
+export func dstats_stddev_milli -> i32
+  param n
+  local l0_lo
+  local l0_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:96  int stddev_milli(int n) { return (int)(stddev(n) * 1000 + 0.5); }
+  get n
+  call dstats_stddev  global_get __hi    // a 64-bit result: low, then high
+  push 0  push 1083129856    // 1000.0 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  push 0  push 1071644672    // 0.5 (double)
+  call f64_add  call f64_hi    // a + b (double)
+  set l0_hi  tee l0_lo  get l0_hi
+  push 2147483647  and    // fabs: the sign bit cleared (double)
+  push 0  push 1105199104    // 2147483648.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  eqz
+  eqz
+  if
+    get l0_lo  get l0_hi
+    call f64_to_s32_trunc    // (int) of a double: toward zero (NaN 0, beyond the range its end)
+    return
+  end
+  push -2147483648
+end
+
+// C: int area_milli(void)
+//    dstats.c lines 97
+export func dstats_area_milli -> i32
+  local l0_lo
+  local l0_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:97  int area_milli(void) { return (int)(area() * 1000 + 0.5); }
+  call dstats_area  global_get __hi    // a 64-bit result: low, then high
+  push 0  push 1083129856    // 1000.0 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  push 0  push 1071644672    // 0.5 (double)
+  call f64_add  call f64_hi    // a + b (double)
+  set l0_hi  tee l0_lo  get l0_hi
+  push 2147483647  and    // fabs: the sign bit cleared (double)
+  push 0  push 1105199104    // 2147483648.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  eqz
+  eqz
+  if
+    get l0_lo  get l0_hi
+    call f64_to_s32_trunc    // (int) of a double: toward zero (NaN 0, beyond the range its end)
+    return
+  end
+  push -2147483648
+end
+
+// C: int simpson_milli(int k, int a, int b)
+//    dstats.c lines 98
+export func dstats_simpson_milli -> i32
+  param k
+  param a
+  param b
+  local v_lo
+  local v_hi
+  local __c
+  local __ylo
+  local __yhi
+  local __xhi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // dstats.c:98  int simpson_milli(int k, int a, int b) { double v = simpson(k, a, b) * 1000; return (in...
+  get k
+  get a
+  call f64_from_s32  call f64_hi    // (double) of an int (exact)
+  get b
+  call f64_from_s32  call f64_hi    // (double) of an int (exact)
+  call dstats_simpson  global_get __hi    // a 64-bit result: low, then high
+  push 0  push 1083129856    // 1000.0 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  set v_hi  tee v_lo  get v_hi
+  push 0  push -1075838976    // -0.5 (double)
+  push 0  push 1071644672    // 0.5 (double)
+  get v_lo  get v_hi
+  push 0  push 0    // 0.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  set __c  set __yhi  set __ylo  set __xhi  get __ylo  get __c  select  get __xhi  get __yhi  get __c  select    // select of two 64-bit values, half by half
+  call f64_add  call f64_hi    // a + b (double)
+  set v_hi  tee v_lo  get v_hi
+  push 2147483647  and    // fabs: the sign bit cleared (double)
+  push 0  push 1105199104    // 2147483648.0 (double)
+  call f64_lt    // a < b (double; false if either is NaN)
+  eqz
+  eqz
+  if
+    get v_lo  get v_hi
+    call f64_to_s32_trunc    // (int) of a double: toward zero (NaN 0, beyond the range its end)
+    return
+  end
+  push -2147483648
+end
+
+// C: double twice(double x)
+//    dstats.c lines 53
+func twice -> i32
+  param x_lo
+  param x_hi
+  // dstats.c:53  static double twice(double x) { return 2 * x; }
+  get x_lo  get x_hi
+  get x_lo  get x_hi
+  call f64_add  call f64_hi    // a + b (double)
+  global_set __hi    // the high half of the result
+end
+
+// C: double square(double x)
+//    dstats.c lines 54
+func square -> i32
+  param x_lo
+  param x_hi
+  // dstats.c:54  static double square(double x) { return x * x; }
+  get x_lo  get x_hi
+  get x_lo  get x_hi
+  call f64_mul  call f64_hi    // a * b (double)
+  global_set __hi    // the high half of the result
+end
+
+// C: double half_plus_one(double x)
+//    dstats.c lines 55
+func half_plus_one -> i32
+  param x_lo
+  param x_hi
+  // dstats.c:55  static double half_plus_one(double x) { return x / 2 + 1; }
+  get x_lo  get x_hi
+  push 0  push 1071644672    // 0.5 (double)
+  call f64_mul  call f64_hi    // a * b (double)
+  push 0  push 1072693248    // 1.0 (double)
+  call f64_add  call f64_hi    // a + b (double)
+  global_set __hi    // the high half of the result
+end
+
+// A call through a C function pointer of type (f64) -> f64 (the high half of the result: __hi).
+// The pointer is the function's slot in the table; 4 functions of this type, found by halving (at most 2 compares, then the call):
+//   1: twice              2: square             3: half_plus_one      4: newton_sqrt
+// Any other slot (empty, or a function of another type) traps, as WebAssembly does (C: undefined).
+func __nb_dispatch_0 -> i32
+  param a0_lo
+  param a0_hi
+  param slot
+  get slot push 3 lt_u
+  if    // slots 1 to 2
+    get slot push 2 lt_u
+    if    // slot 1
+      get slot push 1 ne
+      if
+        get slot call __nb_trap_call_through_bad_function_pointer
+      end
+      // slot 1: twice
+      get a0_lo get a0_hi call twice
+      return
+    end
+    // slot 2: square
+    get a0_lo get a0_hi call square
+    return
+  end
+  get slot push 4 lt_u
+  if    // slot 3
+    // slot 3: half_plus_one
+    get a0_lo get a0_hi call half_plus_one
+    return
+  end
+  get slot push 4 ne
+  if
+    get slot call __nb_trap_call_through_bad_function_pointer
+  end
+  // slot 4: newton_sqrt
+  get a0_lo get a0_hi call dstats_newton_sqrt
+end
+
+// A call through a function pointer that holds no function of the type
+// called: an empty slot, a function of another type, or a number that was
+// never a function's address. C leaves it undefined; WebAssembly traps;
+// so does this, and the trap message carries this function's name.
+func __nb_trap_call_through_bad_function_pointer
+  param slot
+  get slot eqz
+  if
+    call __nb_trap_call_through_null_function_pointer
+  end
+  push 1 push 0 div drop
+end
+
+// The same for a NULL function pointer (slot 0 is always empty).
+func __nb_trap_call_through_null_function_pointer
+  push 1 push 0 div drop
+end
+
+// The module's init calls this for each data block: the block's text is
+// read 4 KB at a time (host_data_read_at) into the spare page and turned
+// into bytes at dst: hex: pairs of hex digits (anything else is passed
+// over); text: each character is its byte, a backslash and two hex
+// digits one byte, line ends are not bytes.
+func __nb_data
+  param blk
+  param dst
+  param n
+  param hex
+  local off
+  local got
+  local i
+  local c
+  local d
+  local v
+  local k
+  block
+    loop
+      get n push 0 le branch 1
+      push __nb_self get blk get off push 65552 push 4096 call host_data_read_at set got
+      get got push 0 le branch 1
+      get off get got add set off
+      push 0 set i
+      block
+        loop
+          get i get got ge branch 1
+          get n push 0 le branch 1
+          push 65552 get i add load8 set c
+          get i push 1 add set i
+          get c call __nb_hexval set d
+          get hex get k or
+          if
+            get d push 0 ge
+            if
+              get v push 4 shl get d or set v
+              get k push 1 add set k
+              get k get hex push 2 mul get hex eqz push 3 mul add eq
+              if
+                get dst get v store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+                push 0 set k
+                push 0 set v
+              end
+            end
+          else
+            get c push 92 eq
+            if
+              push 1 set k
+              push 0 set v
+            else
+              get c push 10 ne
+              if
+                get dst get c store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+              end
+            end
+          end
+          jump 0
+        end
+      end
+      get got push 4096 lt branch 1
+      jump 0
+    end
+  end
+end
+
+// a hex digit's value, -1 for anything else
+func __nb_hexval -> i32
+  param c
+  get c push 48 ge get c push 57 le and
+  if
+    get c push 48 sub
+    return
+  end
+  get c push 97 ge get c push 102 le and
+  if
+    get c push 87 sub
+    return
+  end
+  get c push 65 ge get c push 70 le and
+  if
+    get c push 55 sub
+    return
+  end
+  push -1
+end
+
+// the bits of an f32 as an i32 (f32 -> i32 reinterpret), through the scratch word
+func __nb_fbits -> i32
+  param x f32
+  push 65536 get x fstore
+  push 65536 load
+end
+
+// an i32's bits as an f32 (i32 -> f32 reinterpret), through the scratch word
+func __nb_bitsf -> f32
+  param x
+  push 65536 get x store
+  push 65536 fload
+end
+
+// samples: 80 bytes at 8192 (C: const double[10] samples; segment .rodata.samples), hex
+// data samples
+//| 00000000 00000440 00000000 0000f4bf 00000000 00000e40 00000000 00002440
+//| 9a999999 9999b93f 00000000 00001e40 00000000 000008c0 00000000 00001040
+//| fca9f1d2 4d62503f 00000000 00001940
+// end samples
+
+// table: 16 bytes at 8272 (C: dfn[4] table; segment .rodata.table), hex
+// data table
+//| 01000000 02000000 03000000 04000000
+// end table
+
+// pts: 96 bytes at 8288 (C: pt[4] pts; segment .data.pts), hex
+// data pts
+//| 00000000 0000f83f 00000000 000000c0 01000000 00000000 00000000 0000d03f
+//| 00000000 00001040 02000000 00000000 00000000 000008c0 00000000 0000e03f
+//| 03000000 00000000 00000000 00000040 00000000 00000040 04000000 00000000
+// end pts
+
+// The C this module was translated from: dstats.c (block source)
+// data source
+//| /* dstats: small programs on doubles (tests/pipeline/p31_f64prog.c): a square root by Newton's method, the
+//|  * mean and variance of a table, points in a struct with double fields,
+//|  * C function pointers taking and giving doubles, a double written as
+//|  * decimal text by C (fixed point, 6 places), float <-> double. The
+//|  * *_milli functions give whole numbers, for calling from NEos's terminal
+//|  * (call dstats_sqrt_milli 2 -> 1414). */
+//| typedef long long i64;
+//|
+//| /* Newton's method from x (or 1), until it stops moving */
+//| double newton_sqrt(double x) {
+//|     if (!(x > 0)) return 0;
+//|     double g = x > 1 ? x : 1;
+//|     for (int i = 0; i < 100; i++) {
+//|         double n = 0.5 * (g + x / g);
+//|         if (n >= g) break;
+//|         g = n;
+//|     }
+//|     return g;
+//| }
+//|
+//| static const double samples[10] = { 2.5, -1.25, 3.75, 10.0, 0.1, 7.5, -3.0, 4.0, 1e-3, 6.25 };
+//| double mean(int n) {
+//|     if (n > 10) n = 10;
+//|     double s = 0;
+//|     for (int i = 0; i < n; i++) s += samples[i];
+//|     return n ? s / n : 0;
+//| }
+//| /* two passes: the mean, then the squares of the differences */
+//| double variance(int n) {
+//|     if (n > 10) n = 10;
+//|     if (n < 2) return 0;
+//|     double m = mean(n), s = 0;
+//|     for (int i = 0; i < n; i++) { double d = samples[i] - m; s += d * d; }
+//|     return s / (n - 1);
+//| }
+//| double stddev(int n) { return newton_sqrt(variance(n)); }
+//|
+//| struct pt { double x, y; int tag; };
+//| static struct pt pts[4] = { { 1.5, -2.0, 1 }, { 0.25, 4.0, 2 }, { -3.0, 0.5, 3 }, { 2.0, 2.0, 4 } };
+//| double dist(int i, int j) {
+//|     double dx = pts[i & 3].x - pts[j & 3].x, dy = pts[i & 3].y - pts[j & 3].y;
+//|     return newton_sqrt(dx * dx + dy * dy);
+//| }
+//| double move_x(int i, double dx) { pts[i & 3].x += dx; return pts[i & 3].x; }
+//| /* the polygon's area (shoelace) */
+//| double area(void) {
+//|     double a = 0;
+//|     for (int i = 0; i < 4; i++) { struct pt* p = &pts[i]; struct pt* q = &pts[(i + 1) & 3]; a += p->x * q->y - q->x * p->y; }
+//|     return (a < 0 ? -a : a) / 2;
+//| }
+//|
+//| typedef double (*dfn)(double);
+//| static double twice(double x) { return 2 * x; }
+//| static double square(double x) { return x * x; }
+//| static double half_plus_one(double x) { return x / 2 + 1; }
+//| static dfn table[4] = { twice, square, half_plus_one, newton_sqrt };
+//| double apply(int k, double x) { return table[k & 3](x); }
+//| double compose(int a, int b, double x) { return table[a & 3](table[b & 3](x)); }
+//| /* the integral of f over [a, b] by Simpson's rule, n steps */
+//| double simpson(int k, double a, double b) {
+//|     dfn f = table[k & 3];
+//|     int n = 64;
+//|     double h = (b - a) / n, s = f(a) + f(b);
+//|     for (int i = 1; i < n; i++) s += f(a + i * h) * (i & 1 ? 4 : 2);
+//|     return s * h / 3;
+//| }
+//|
+//| /* x as text, fixed point, 6 places: "-12.345600" (|x| < 1e15) */
+//| static char text[40];
+//| int fmt6(double x) {
+//|     char* p = text;
+//|     if (x != x) { text[0] = 'n'; text[1] = 'a'; text[2] = 'n'; text[3] = 0; return 3; }
+//|     if (x < 0) { *p++ = '-'; x = -x; }
+//|     i64 ip = (i64)x;
+//|     i64 fr = (i64)((x - (double)ip) * 1e6 + 0.5);
+//|     if (fr >= 1000000) { ip++; fr -= 1000000; }
+//|     char d[24]; int n = 0;
+//|     do { d[n++] = (char)('0' + ip % 10); ip /= 10; } while (ip);
+//|     while (n) *p++ = d[--n];
+//|     *p++ = '.';
+//|     for (int i = 5; i >= 0; i--) { p[i] = (char)('0' + fr % 10); fr /= 10; }
+//|     p += 6;
+//|     *p = 0;
+//|     return (int)(p - text);
+//| }
+//| /* a number made from the text, to compare: each character's code, mixed */
+//| int fmt6_hash(double x) { int n = fmt6(x); unsigned h = 2166136261u; for (int i = 0; i < n; i++) h = (h ^ (unsigned char)text[i]) * 16777619u; return (int)h; }
+//|
+//| /* float and double together */
+//| float lerp_f(float a, float b, double t) { return (float)(a + (b - a) * t); }
+//| double sum_floats(int n) { double s = 0; float f = 0.1f; for (int i = 0; i < n; i++) { s += f; f *= 1.25f; } return s; }
+//|
+//| /* whole numbers in, whole numbers out: for the terminal */
+//| int sqrt_milli(int x) { return (int)(newton_sqrt(x) * 1000 + 0.5); }
+//| int mean_milli(int n) { double m = mean(n) * 1000; return (int)(m < 0 ? m - 0.5 : m + 0.5); }
+//| int stddev_milli(int n) { return (int)(stddev(n) * 1000 + 0.5); }
+//| int area_milli(void) { return (int)(area() * 1000 + 0.5); }
+//| int simpson_milli(int k, int a, int b) { double v = simpson(k, a, b) * 1000; return (int)(v < 0 ? v - 0.5 : v + 0.5); }
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: samples table pts source       
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

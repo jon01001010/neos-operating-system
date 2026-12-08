@@ -1,0 +1,466 @@
+// cas9: 1
+// name: example_particle_sim
+// version: 1
+// category: example
+// description: Particle Sim - structs + arrays
+// format: nb
+// decoder: kernel
+// init: example_particle_sim__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named particle_sim.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global COUNT f32 0
+global W f32 0
+global H f32 0
+global G f32 0
+
+global example_particle_sim__ran 0
+export func example_particle_sim__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 500 global_set COUNT pushf 800 global_set W pushf 600 global_set H pushf 0.08 global_set G
+end
+
+export func example_particle_sim_init
+ push 0 global_get COUNT call _an
+local i f32
+ pushf 0 set i block loop get i global_get COUNT flt eqz branch 1
+local p f32
+ push 0 push 8 call _nw set p get p f2i call _rn global_get W fmul fstore 0 get p f2i call _rn global_get H fmul fstore 4 get p f2i call _rn pushf 0.5 fsub pushf 4 fmul fstore 8
+ get p f2i call _rn pushf 0.5 fsub pushf 4 fmul fstore 12 get p f2i call _rn pushf 200 fmul pushf 55 fadd fstore 16 get p f2i call _rn pushf 255 fmul fstore 20 get p f2i call _rn
+ pushf 128 fmul fstore 24 get p f2i call _rn pushf 50 fmul fstore 28 push 0 get i get p call _as get i pushf 1 fadd set i jump 0 end end
+end
+
+export func example_particle_sim_tick
+  global_get example_particle_sim__ran
+  eqz
+  if
+  push 1
+  global_set example_particle_sim__ran
+  call example_particle_sim_init
+  end
+ call _tb pushf 0 pushf 0 pushf 0 call _fi pushf 0 pushf 0 global_get W global_get H call _rc
+local i f32
+ pushf 0 set i block loop get i global_get COUNT flt eqz branch 1
+local p f32
+ push 0 get i call _ag set p
+local x f32
+ get p f2i fload 0 set x
+local y f32
+ get p f2i fload 4 set y
+local vx f32
+ get p f2i fload 8 set vx
+local vy f32
+ get p f2i fload 12 set vy
+local life f32
+ get p f2i fload 16 set life get vy global_get G fadd set vy get x get vx fadd set x get y get vy fadd set y get life pushf 1 fsub set life get y global_get H fgt
+ if global_get H set y get vy pushf -0.6 fmul set vy end get x pushf 0 flt if global_get W set x get vx pushf -1 fmul set vx end get x global_get W fgt if
+ pushf 0 set x get vx pushf -1 fmul set vx end get life pushf 0 flt if call _rn global_get W fmul set x pushf 0 set y call _rn pushf 0.5 fsub pushf 6 fmul set vx
+ call _rn pushf 2 fmul set vy call _rn pushf 200 fmul pushf 55 fadd set life get p f2i call _rn pushf 255 fmul fstore 20 get p f2i call _rn pushf 128 fmul fstore 24 get p f2i
+ call _rn pushf 50 fmul fstore 28 end get p f2i get x fstore 0 get p f2i get y fstore 4 get p f2i get vx fstore 8 get p f2i get vy fstore 12 get p f2i get life
+ fstore 16 get p f2i fload 20 get p f2i fload 24 get p f2i fload 28 call _fi get x get y pushf 2 pushf 2 call _rc get i pushf 1 fadd set i jump 0 end end
+ call _te
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nw -> f32
+param s
+param n
+local p
+push 3072 get s push 2 shl add load set p
+get p
+if
+push 3072 get s push 2 shl add  get p load  store
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p get n push 2 shl add push 0 store
+jump 0
+end end
+else
+get n push 2 shl push 4 add call _al set p
+get p get s store
+get p push 4 add set p
+end
+get p i2f
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+export func example_particle_sim_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: particle_sim
+//| // Particle Sim - structs + arrays
+//| struct particle x y vx vy life r g b
+//| 
+//| let COUNT = 500
+//| let W = 800
+//| let H = 600
+//| let G = 0.08
+//| 
+//| func init,
+//|   array parts COUNT
+//|   let i = 0
+//|   loop i < COUNT,
+//|     let p = new particle
+//|     put p x = rand * W
+//|     put p y = rand * H
+//|     put p vx = (rand - 0.5) * 4
+//|     put p vy = (rand - 0.5) * 4
+//|     put p life = rand * 200 + 55
+//|     put p r = rand * 255
+//|     put p g = rand * 128
+//|     put p b = rand * 50
+//|     set parts i = p
+//|     i = i + 1
+//|   .
+//| .
+//| 
+//| func tick,
+//|   fill 0 0 0
+//|   rect 0 0 W H
+//| 
+//|   let i = 0
+//|   loop i < COUNT,
+//|     let p = get parts i
+//|     let x = of p x
+//|     let y = of p y
+//|     let vx = of p vx
+//|     let vy = of p vy
+//|     let life = of p life
+//| 
+//|     vy = vy + G
+//|     x = x + vx
+//|     y = y + vy
+//|     life = life - 1
+//| 
+//|     if y > H, y = H ; vy = vy * -0.6 .
+//|     if x < 0, x = W ; vx = vx * -1 .
+//|     if x > W, x = 0 ; vx = vx * -1 .
+//| 
+//|     if life < 0,
+//|       x = rand * W
+//|       y = 0
+//|       vx = (rand - 0.5) * 6
+//|       vy = rand * 2
+//|       life = rand * 200 + 55
+//|       put p r = rand * 255
+//|       put p g = rand * 128
+//|       put p b = rand * 50
+//|     .
+//| 
+//|     put p x = x
+//|     put p y = y
+//|     put p vx = vx
+//|     put p vy = vy
+//|     put p life = life
+//| 
+//|     fill (of p r) (of p g) (of p b)
+//|     rect x y 2 2
+//|     i = i + 1
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

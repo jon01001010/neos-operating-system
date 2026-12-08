@@ -1,0 +1,660 @@
+// cas9: 1
+// name: example_bitflag
+// version: 1
+// category: example
+// description: Bit Flags - bitwise ops demo
+// format: nb
+// decoder: kernel
+// init: example_bitflag__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named bitflag.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern void host_draw_stroke(i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// extern i32 host_time_ms()
+// memory: 0002
+
+global flags f32 0
+
+global example_bitflag__ran 0
+export func example_bitflag__globals_init
+ pushf 0 global_set flags
+end
+
+export func example_bitflag_init
+
+local x f32
+ pushf 0 set x
+end
+
+export func example_bitflag_drawBit
+param x f32
+param y f32
+param bit f32
+param val f32
+
+local mask f32
+ push 1 get bit f2i shl i2f set mask
+local on f32
+ get val f2i get mask f2i and i2f set on
+local bx f32
+ get x pushf 7 get bit fsub pushf 48 fmul fadd set bx get on pushf 0 fgt if get bit pushf 45 fmul pushf 70 pushf 40 call _hs else pushf 30 pushf 30 pushf 40 call _fi
+ end get bx get y pushf 40 pushf 40 call _rc pushf 80 pushf 80 pushf 100 call _fi push 1 call _rf call host_draw_stroke get bx get y get bx pushf 40 fadd get y call _li get bx
+ get y pushf 40 fadd get bx pushf 40 fadd get y pushf 40 fadd call _li get bx get y get bx get y pushf 40 fadd call _li get bx pushf 40 fadd get y get bx pushf 40
+ fadd get y pushf 40 fadd call _li pushf 255 pushf 255 pushf 255 call _fi get bx pushf 12 fadd f2i get y pushf 24 fadd f2i push 8 sub get bit call _nf call _ff call host_draw_str pushf 180
+ pushf 180 pushf 200 call _fi
+local pv f32
+ push 1 get bit f2i shl i2f set pv get bx pushf 8 fadd f2i get y pushf 56 fadd f2i push 8 sub get pv call _nf call _ff call host_draw_str
+end
+
+export func example_bitflag_tick
+  global_get example_bitflag__ran
+  eqz
+  if
+  push 1
+  global_set example_bitflag__ran
+  call example_bitflag_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H pushf 10 pushf 10 pushf 20 call _fi pushf 0 pushf 0 get W get H call _rc pushf 255 pushf 200 pushf 80 call _fi
+local _a
+
+local _b
+ push 20 set _a push 40 set _b get _a get _b push 66 call _ch get _a push 10 add get _b push 73 call _ch get _a push 20 add get _b push 84 call _ch get _a
+ push 30 add get _b push 32 call _ch get _a push 40 add get _b push 70 call _ch get _a push 50 add get _b push 76 call _ch get _a push 60 add get _b push 65
+ call _ch get _a push 70 add get _b push 71 call _ch get _a push 80 add get _b push 83 call _ch
+local bx f32
+ get W pushf 384 fsub pushf 2 fdiv set bx
+local by f32
+ pushf 80 set by
+local i f32
+ pushf 0 set i block loop get i pushf 8 flt eqz branch 1 get bx get by get i global_get flags
+call example_bitflag_drawBit
+ get i pushf 1 fadd set i jump 0 end end global_get _ck if pushf 0 set i block loop get i pushf 8 flt eqz branch 1
+local tx f32
+ get bx pushf 7 get i fsub pushf 48 fmul fadd set tx push 0 call _rf call host_pointer i2f get tx fge push 0 call _rf call host_pointer i2f get tx pushf 40 fadd flt and
+ push 1 call _rf call host_pointer i2f get by fge and push 1 call _rf call host_pointer i2f get by pushf 40 fadd flt and if global_get flags f2i push 1 get i f2i shl
+ xor i2f global_set flags end get i pushf 1 fadd set i jump 0 end end end
+local ry f32
+ get by pushf 100 fadd set ry pushf 100 pushf 100 pushf 130 call _fi push 20 set _a get ry f2i set _b get _a get _b push 68 call _ch get _a push 10 add get _b push 69
+ call _ch get _a push 20 add get _b push 67 call _ch get _a push 30 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255 call _fi push 80 get ry f2i push 8 sub
+ global_get flags call _nf call _ff call host_draw_str pushf 100 pushf 100 pushf 130 call _fi push 20 set _a get ry pushf 30 fadd f2i set _b get _a get _b push 66 call _ch get _a push 10
+ add get _b push 73 call _ch get _a push 20 add get _b push 78 call _ch get _a push 30 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255 call _fi pushf 0 set i
+ block loop get i pushf 8 flt eqz branch 1
+local mask f32
+ push 1 pushf 7 get i fsub f2i shl i2f set mask
+local on f32
+ global_get flags f2i get mask f2i and i2f set on get on pushf 0 fgt if pushf 80 get i pushf 14 fmul fadd f2i set _a get ry pushf 30 fadd f2i set _b get _a get _b
+ push 49 call _ch else pushf 80 get i pushf 14 fmul fadd f2i set _a get ry pushf 30 fadd f2i set _b get _a get _b push 48 call _ch end get i pushf 1 fadd set i
+ jump 0 end end
+local oy f32
+ get ry pushf 80 fadd set oy pushf 80 pushf 180 pushf 120 call _fi push 20 set _a get oy f2i set _b get _a get _b push 65 call _ch get _a push 10 add get _b push 78
+ call _ch get _a push 20 add get _b push 68 call _ch get _a push 30 add get _b push 32 call _ch get _a push 40 add get _b push 49 call _ch get _a push 50 add
+ get _b push 53 call _ch get _a push 60 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255 call _fi push 140 get oy f2i push 8 sub global_get flags f2i push 15 and i2f
+ call _nf call _ff call host_draw_str pushf 80 pushf 120 pushf 180 call _fi push 20 set _a get oy pushf 30 fadd f2i set _b get _a get _b push 79 call _ch get _a push 10 add get _b
+ push 82 call _ch get _a push 20 add get _b push 32 call _ch get _a push 30 add get _b push 50 call _ch get _a push 40 add get _b push 52 call _ch get _a push 50
+ add get _b push 48 call _ch get _a push 60 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255 call _fi push 140 get oy pushf 30 fadd f2i push 8 sub global_get flags f2i
+ push 240 or i2f call _nf call _ff call host_draw_str pushf 180 pushf 80 pushf 120 call _fi push 20 set _a get oy pushf 60 fadd f2i set _b get _a get _b push 88 call _ch get _a
+ push 10 add get _b push 79 call _ch get _a push 20 add get _b push 82 call _ch get _a push 30 add get _b push 32 call _ch get _a push 40 add get _b push 50
+ call _ch get _a push 50 add get _b push 53 call _ch get _a push 60 add get _b push 53 call _ch get _a push 70 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255
+ call _fi push 140 get oy pushf 60 fadd f2i push 8 sub global_get flags f2i push 255 xor i2f call _nf call _ff call host_draw_str pushf 180 pushf 180 pushf 80 call _fi push 20 set _a get oy
+ pushf 90 fadd f2i set _b get _a get _b push 83 call _ch get _a push 10 add get _b push 72 call _ch get _a push 20 add get _b push 76 call _ch get _a push 30
+ add get _b push 32 call _ch get _a push 40 add get _b push 50 call _ch get _a push 50 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255 call _fi push 140 get oy
+ pushf 90 fadd f2i push 8 sub global_get flags f2i push 2 shl i2f call _nf call _ff call host_draw_str pushf 180 pushf 80 pushf 180 call _fi push 20 set _a get oy pushf 120 fadd f2i set _b
+ get _a get _b push 83 call _ch get _a push 10 add get _b push 72 call _ch get _a push 20 add get _b push 82 call _ch get _a push 30 add get _b push 32 call _ch
+ get _a push 40 add get _b push 50 call _ch get _a push 50 add get _b push 58 call _ch pushf 255 pushf 255 pushf 255 call _fi push 140 get oy pushf 120 fadd f2i push 8
+ sub global_get flags f2i push 2 shr i2f call _nf call _ff call host_draw_str call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _hc -> f32
+param n f32
+param h f32
+param l f32
+param a f32
+get n  get h pushf 30 fdiv  fadd pushf 12 call _md set n
+get l  get a  get n pushf 3 fsub  pushf 9 get n fsub  fmin pushf 1 fmin pushf -1 fmax  fmul  fsub
+pushf 255 fmul pushf 0.5 fadd
+end
+
+
+func _hs
+param a f32
+param b f32
+param c f32
+get a f2i i2f pushf 360 call _md set a
+get b f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set b
+get c f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set c
+get b  get c  pushf 1 get c fsub  fmin  fmul set b
+pushf 0 get a get c get b call _hc
+pushf 8 get a get c get b call _hc
+pushf 4 get a get c get b call _hc
+call _fi
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _li
+param a f32
+param b f32
+param c f32
+param d f32
+call _fk
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+call host_draw_line
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_bitflag_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _fk
+call _rf
+global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+if
+global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+call host_draw_stroke_color
+global_get _qs global_set _qb
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: bitflag
+//| // Bit Flags - bitwise ops demo
+//| // Click flags to toggle, shows binary/decimal/hex
+//| 
+//| let flags = 0
+//| 
+//| func init,
+//|   let x = 0
+//| .
+//| 
+//| func drawBit x y bit val,
+//|   let mask = bshl 1 bit
+//|   let on = band val mask
+//|   let bx = x + (7 - bit) * 48
+//|   // Button
+//|   if on > 0,
+//|     hsl (bit * 45) 70 40
+//|   . else,
+//|     fill 30 30 40
+//|   .
+//|   rect bx y 40 40
+//|   // Border
+//|   fill 80 80 100
+//|   stroke 1
+//|   line bx y (bx + 40) y
+//|   line bx (y + 40) (bx + 40) (y + 40)
+//|   line bx y bx (y + 40)
+//|   line (bx + 40) y (bx + 40) (y + 40)
+//|   // Label
+//|   fill 255 255 255
+//|   drawnum (bx + 12) (y + 24) bit
+//|   // Value label
+//|   fill 180 180 200
+//|   let pv = bshl 1 bit
+//|   drawnum (bx + 8) (y + 56) pv
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//| 
+//|   fill 10 10 20
+//|   rect 0 0 W H
+//| 
+//|   // Title
+//|   fill 255 200 80
+//|   text 20 40 66 73 84 32 70 76 65 71 83
+//| 
+//|   // Draw 8 bits
+//|   let bx = (W - 384) / 2
+//|   let by = 80
+//|   for i 0 to 8,
+//|     drawBit bx by i flags
+//|   .
+//| 
+//|   // Click to toggle
+//|   if click,
+//|     for i 0 to 8,
+//|       let tx = bx + (7 - i) * 48
+//|       if mousex >= tx and mousex < tx + 40 and mousey >= by and mousey < by + 40,
+//|         flags = bxor flags (bshl 1 i)
+//|       .
+//|     .
+//|   .
+//| 
+//|   // Display results
+//|   let ry = by + 100
+//|   fill 100 100 130
+//|   text 20 ry 68 69 67 58
+//|   fill 255 255 255
+//|   drawnum 80 ry flags
+//| 
+//|   // Binary display
+//|   fill 100 100 130
+//|   text 20 (ry + 30) 66 73 78 58
+//|   fill 255 255 255
+//|   for i 0 to 8,
+//|     let mask = bshl 1 (7 - i)
+//|     let on = band flags mask
+//|     if on > 0,
+//|       text (80 + i * 14) (ry + 30) 49
+//|     . else,
+//|       text (80 + i * 14) (ry + 30) 48
+//|     .
+//|   .
+//| 
+//|   // Operations
+//|   let oy = ry + 80
+//|   fill 80 180 120
+//|   text 20 oy 65 78 68 32 49 53 58
+//|   fill 255 255 255
+//|   drawnum 140 oy (band flags 15)
+//| 
+//|   fill 80 120 180
+//|   text 20 (oy + 30) 79 82 32 50 52 48 58
+//|   fill 255 255 255
+//|   drawnum 140 (oy + 30) (bor flags 240)
+//| 
+//|   fill 180 80 120
+//|   text 20 (oy + 60) 88 79 82 32 50 53 53 58
+//|   fill 255 255 255
+//|   drawnum 140 (oy + 60) (bxor flags 255)
+//| 
+//|   fill 180 180 80
+//|   text 20 (oy + 90) 83 72 76 32 50 58
+//|   fill 255 255 255
+//|   drawnum 140 (oy + 90) (bshl flags 2)
+//| 
+//|   fill 180 80 180
+//|   text 20 (oy + 120) 83 72 82 32 50 58
+//|   fill 255 255 255
+//|   drawnum 140 (oy + 120) (bshr flags 2)
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

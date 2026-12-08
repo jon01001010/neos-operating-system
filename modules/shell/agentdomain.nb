@@ -1,0 +1,116 @@
+// cas9: 1
+// name: agentdomain
+// version: 0
+// category: stub
+// description: the agent in a domain of its own, so text from outside cannot use the whole system
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| The agent: what it may do
+//| From the security look, 2026-11-27. Still to decide.
+//|
+//| The agent (claudeapi.nb) has one tool, the terminal, and the
+//| terminal is a card module: it runs in the system domain, and
+//| its `call` reaches every function (host_power, host_mod_trust,
+//| host_cas10_put, ...). So whatever steers the model steers the
+//| whole system: a web page it reads with `web`, a reply from the
+//| local model over plain HTTP (anyone on the wifi can fake it),
+//| or the serial relay. This is the one way in from outside that
+//| matters in practice.
+//|
+//| 1 the agent and the terminal it drives in a domain of their
+//|   own (kernel_new_domain), not the system
+//| 2 share with that domain only a short list: reading and
+//|   listing (modules, calls NAME, read MOD), nothing that
+//|   changes, deletes, trusts, powers or touches hardware
+//| 3 or: a change asks the person first (a yes in the terminal)
+//|   DONE 2026-11-29 (the person: "any agent writing will be an ask
+//|   before doing so, so it falls to the user"): a line that may
+//|   change something (anything but help, modules, exports, read,
+//|   calls, running, ver, count, agent info) is shown and waits for
+//|   agent yes / agent no; nothing of that answer runs before. The
+//|   agent cannot answer for the person (api_grant does nothing while
+//|   a step runs). Tested in tests/test_claudeapi.c, both backends.
+//| 4 the local model: plain HTTP can be faked on the wifi; warn,
+//|   or only allow it through the relay
+//| 5 the key crosses the serial relay readable: note it
+//| 6 test: the agent asks for host_power or host_mod_trust and
+//|   gets "no such function"; reading still works
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Agent domain: the agent only gets a short shared list, not the system

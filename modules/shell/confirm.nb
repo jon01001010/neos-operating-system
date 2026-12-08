@@ -1,0 +1,266 @@
+// cas9: 1
+// name: confirm
+// version: 1
+// category: service
+// description: asking yes or no: the two buttons, the keys and the words that answer, one place for every question
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: confirm_line confirm_key confirm_tap confirm_word
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+//
+// ONE PLACE PER BEHAVIOUR (the person, 2026-12-02: "it is all supposed
+// to be universal"). A module that asks the person yes or no (the agent
+// wants to change something, wifi forgets a network, a module is to be
+// unloaded) writes its question as a line of its own text and the
+// answer buttons from here; the buttons are a `[label]` row, drawn and
+// hit by winedit through the button module like every button. Which
+// keys, taps and typed words answer is here too, so every question is
+// answered the same way. The asker keeps only what is asked and what a
+// yes does.
+//
+//   confirm_line(out, max) -> its length
+//       the answer row: "[ Yes ]  [ No ]" (footer yes_text, no_text),
+//       ended by a 0; the asker may put more buttons after it ([ Stop ])
+//   confirm_key(key) -> 1 yes (y, Y, Enter), 0 no (n, N, Esc), -1 not
+//       an answer (a module that also takes typing asks only while its
+//       typed line is empty)
+//   confirm_tap(col) -> 1 yes (the row's first button), 0 no (the
+//       second), -1 another (the asker's own: Stop)
+//   confirm_word(str) -> 1 for "yes" or "y", 0 for "no" or "n" (any
+//       case), -1 else: a typed answer (the terminal's `agent yes`)
+//
+// Parked between uses (park: 1: the watch holds no RAM for it until a
+// key or a paint asks; it keeps nothing between calls).
+//
+// Footer keys:
+//   yes_text   the yes button's label (Yes)
+//   no_text    the no button's label (No)
+//   yes_key    a key that answers yes besides Enter (121: y; Y too)
+//   no_key     a key that answers no besides Esc (110: n; N too)
+
+string SELF "confirm"
+string K_YES "yes_text"
+string K_NO "no_text"
+string K_YK "yes_key"
+string K_NK "no_key"
+string D_YES "Yes"
+string D_NO "No"
+string W_YES "yes"
+string W_NO "no"
+
+const LBL 1024
+
+// the label of key k (or the default d) at out + q; how many written
+func label -> i32
+  param out
+  param q
+  param max
+  param k
+  param d
+  local n
+  local i
+  push LBL  push 0  store8
+  push SELF  get k  push LBL  push 30  call host_cas10_str  set n
+  get n  push 1  lt
+  if
+    push 0  set n
+    block loop
+      get d  get n  add  load8  eqz  branch 1
+      push LBL  get n  add  get d  get n  add  load8  store8
+      get n  push 1  add  set n
+      jump 0
+    end end
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get q  get i  add  get max  push 1  sub  ge  branch 1
+    get out  get q  add  get i  add  push LBL  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+func putc -> i32
+  param out
+  param q
+  param max
+  param c
+  get q  get max  push 1  sub  ge
+  if
+    get q  return
+  end
+  get out  get q  add  get c  store8
+  get q  push 1  add
+end
+
+export func confirm_line -> i32
+  param out
+  param max
+  local q
+  get max  push 1  lt
+  if
+    push 0  return
+  end
+  get out  get q  get max  push 91  call putc  set q
+  get out  get q  get max  push 32  call putc  set q
+  get q  get out  get q  get max  push K_YES  push D_YES  call label  add  set q
+  get out  get q  get max  push 32  call putc  set q
+  get out  get q  get max  push 93  call putc  set q
+  get out  get q  get max  push 32  call putc  set q
+  get out  get q  get max  push 32  call putc  set q
+  get out  get q  get max  push 91  call putc  set q
+  get out  get q  get max  push 32  call putc  set q
+  get q  get out  get q  get max  push K_NO  push D_NO  call label  add  set q
+  get out  get q  get max  push 32  call putc  set q
+  get out  get q  get max  push 93  call putc  set q
+  get out  get q  add  push 0  store8
+  get q
+end
+
+export func confirm_key -> i32
+  param k
+  local y
+  local n
+  push SELF  push K_YK  push 0  push 121  call host_cas10_num  set y
+  push SELF  push K_NK  push 0  push 110  call host_cas10_num  set n
+  get k  push 13  eq  get k  push 10  eq  or  get k  get y  eq  or
+  get y  push 97  ge  get y  push 122  le  and  get k  get y  push 32  sub  eq  and  or
+  if
+    push 1  return
+  end
+  get k  push 27  eq  get k  get n  eq  or
+  get n  push 97  ge  get n  push 122  le  and  get k  get n  push 32  sub  eq  and  or
+  if
+    push 0  return
+  end
+  push -1
+end
+
+export func confirm_tap -> i32
+  param col
+  get col  eqz
+  if
+    push 1  return
+  end
+  get col  push 1  eq
+  if
+    push 0  return
+  end
+  push -1
+end
+
+// 1 if s (any case) is w, or its first letter alone
+func same -> i32
+  param s
+  param w
+  local i
+  local c
+  get s  load8  push 32  or  get w  load8  eq  get s  push 1  add  load8  eqz  and
+  if
+    push 1  return
+  end
+  block loop
+    get w  get i  add  load8  eqz  branch 1
+    get s  get i  add  load8  set c
+    get c  push 65  ge  get c  push 90  le  and
+    if
+      get c  push 32  add  set c
+    end
+    get c  get w  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get s  get i  add  load8  eqz
+end
+
+export func confirm_word -> i32
+  param s
+  get s  push W_YES  call same
+  if
+    push 1  return
+  end
+  get s  push W_NO  call same
+  if
+    push 0  return
+  end
+  push -1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// yes_text: Yes                        
+// no_text: No                          
+// yes_key: 121                         
+// no_key: 110                          
+// park: 1                              

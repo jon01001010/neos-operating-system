@@ -1,0 +1,167 @@
+// cas9: 1
+// name: memcheck
+// version: 1
+// category: app
+// description: memory check: ram and psram free, in KB
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: memcheck_tick
+// public: memcheck_tick
+// host:
+// extern i32 host_providers(i32)
+// extern i32 host_mem_stat(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// Writes "label<tab>value" lines into ~screen before each paint
+// (every second while open). host_mem_stat: 0 ram free, 1 psram
+// free, 2 psram largest block, in KB. Draws nothing itself.
+
+const OUT 1024
+
+string SELF "memcheck"
+string BLOCK "~screen"
+string F_MEM "host_mem_stat"
+string L_RAM "ram free"
+string L_PS "psram free"
+string L_PB "psram block"
+string M_KB " KB"
+string M_NONE "not given on this device"
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func putnum -> i32
+  param addr
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    get addr  push 45  store8
+    get addr  push 1  add  set addr
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get addr  get d  push 48  add  store8
+      get addr  push 1  add  set addr
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+  get addr
+end
+
+// one row: label, tab, KB value, newline; returns the next address
+func row -> i32
+  param addr
+  param text
+  param which
+  get addr  get text  call scpy  get addr  add  set addr
+  get addr  push 9  store8
+  get addr  push 1  add  get which  call host_mem_stat  call putnum  set addr
+  get addr  push M_KB  call scpy  get addr  add  set addr
+  get addr  push 10  store8
+  get addr  push 1  add
+end
+
+export func memcheck_tick
+  local p
+  push OUT  set p
+  push F_MEM  call host_providers  push 1  eq
+  if
+    get p  push L_RAM  push 0  call row  set p
+    get p  push L_PS  push 1  call row  set p
+    get p  push L_PB  push 2  call row  set p
+  else
+    get p  push M_NONE  call scpy  get p  add  set p
+  end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 0                              
+// x: 40                                
+// y: 120                               
+// w: 330                               
+// h: 160                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 16                        
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 1000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

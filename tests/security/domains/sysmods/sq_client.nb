@@ -1,0 +1,17 @@
+// cas9: 1
+// name: sq_client
+// version: 1
+// category: test
+// description: a system module (MODULES) that calls svc_secret by name with a secret string
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// host:
+// extern i32 svc_secret(str)
+
+string SECRET "sk-ant-SECRET-held-by-a-system-module"
+
+export func client_ask -> i32
+  push SECRET  call svc_secret
+end

@@ -1,0 +1,743 @@
+// cas9: 1
+// name: example_fireworks
+// version: 1
+// category: example
+// description: Fireworks - dt, alpha, pow, min/max, func return
+// format: nb
+// decoder: kernel
+// init: example_fireworks__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named fireworks.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern i32 host_pointer(i32)
+// extern void host_draw_stroke(i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global COUNT f32 0
+global G f32 0
+
+global example_fireworks__ran 0
+export func example_fireworks__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 200 global_set COUNT pushf 400 global_set G
+end
+
+export func example_fireworks_rng -> f32
+param lo f32
+param hi f32
+ get lo call _rn get hi get lo fsub fmul fadd return pushf 0
+end
+
+export func example_fireworks_init
+ push 0 global_get COUNT call _an
+local i f32
+ pushf 0 set i block loop get i global_get COUNT flt eqz branch 1
+local s f32
+ push 0 push 8 call _nw set s get s f2i pushf 0 fstore 0 get s f2i pushf 0 fstore 4 get s f2i pushf 0 fstore 8 get s f2i pushf 0 fstore 12 get s f2i pushf 0
+ fstore 16 get s f2i pushf 0 fstore 20 get s f2i pushf 0 fstore 24 get s f2i pushf 0 fstore 28 push 0 get i get s call _as get i pushf 1 fadd set i jump 0
+ end end
+end
+
+export func example_fireworks_launch
+param i f32
+param cx f32
+param cy f32
+
+local s f32
+ push 0 get i call _ag set s
+local angle f32
+ pushf 0 pushf 6.28
+call example_fireworks_rng
+ set angle
+local speed f32
+ pushf 60 pushf 250
+call example_fireworks_rng
+ set speed get s f2i get cx fstore 0 get s f2i get cy fstore 4 get s f2i get angle call _cs get speed fmul fstore 8 get s f2i get angle call _sn get speed fmul pushf 80
+ fsub fstore 12 get s f2i pushf 0.5 pushf 1.5
+call example_fireworks_rng
+ fstore 16 get s f2i pushf 100 pushf 255
+call example_fireworks_rng
+ fstore 20 get s f2i pushf 50 pushf 255
+call example_fireworks_rng
+ fstore 24 get s f2i pushf 50 pushf 255
+call example_fireworks_rng
+ fstore 28
+end
+
+export func example_fireworks_tick
+  global_get example_fireworks__ran
+  eqz
+  if
+  push 1
+  global_set example_fireworks__ran
+  call example_fireworks_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local d f32
+ global_get _dt set d pushf 0.15 call _aa pushf 0 pushf 0 pushf 0 call _fi pushf 0 pushf 0 get W get H call _rc pushf 1 call _aa global_get _ck if
+local i f32
+ pushf 0 set i block loop get i global_get COUNT flt eqz branch 1 get i push 0 call _rf call host_pointer i2f push 1 call _rf call host_pointer i2f
+call example_fireworks_launch
+ get i pushf 1 fadd set i jump 0 end end end call _rn pushf 0.02 flt if
+local cx f32
+ pushf 100 get W pushf 100 fsub
+call example_fireworks_rng
+ set cx
+local cy f32
+ pushf 50 get H pushf 2 fdiv
+call example_fireworks_rng
+ set cy pushf 0 set i block loop get i global_get COUNT flt eqz branch 1
+local s f32
+ push 0 get i call _ag set s get s f2i fload 16 pushf 0 fle if get i get cx get cy
+call example_fireworks_launch
+ end get i pushf 1 fadd set i jump 0 end end end push 2 call _rf call host_draw_stroke pushf 0 set i block loop get i global_get COUNT flt eqz branch 1 push 0 get i call _ag set s
+ get s f2i fload 16 pushf 0 fgt if
+local ox f32
+ get s f2i fload 0 set ox
+local oy f32
+ get s f2i fload 4 set oy get s f2i dup fload 12 global_get G get d fmul fadd fstore 12 get s f2i dup fload 0 get s f2i fload 8 get d fmul fadd fstore 0 get s
+ f2i dup fload 4 get s f2i fload 12 get d fmul fadd fstore 4 get s f2i dup fload 16 get d fsub fstore 16
+local fade f32
+ pushf 1 get s f2i fload 16 pushf 2 fmul fmin set fade
+local bright f32
+ get fade pushf 0.5 call _pw set bright get bright call _aa get s f2i fload 20 get bright fmul get s f2i fload 24 get bright fmul get s f2i fload 28 get bright fmul call _fi
+local sz f32
+ pushf 1 get bright pushf 3 fmul fmax set sz get s f2i fload 0 get s f2i fload 4 get sz call _ci end get i pushf 1 fadd set i jump 0 end end pushf 1 call _aa
+ push 1 call _rf call host_draw_stroke call _te
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _sn -> f32
+param a f32
+local b f32
+get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+get a pushf 1.5707963 fgt
+if
+pushf 3.1415927 get a fsub set a
+end
+get a pushf -1.5707963 flt
+if
+pushf -3.1415927 get a fsub set a
+end
+get a get a fmul set b
+get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+get b fmul pushf 8.3333333e-3 fadd
+get b fmul pushf -0.16666667 fadd
+get b fmul pushf 1 fadd  get a fmul
+end
+
+
+func _cs -> f32
+param a f32
+get a pushf 1.5707963 fadd call _sn
+end
+
+
+func _ln -> f32
+param a f32
+local e f32
+local s f32
+local z f32
+get a pushf 0 fle
+if
+pushf -3.4e38 return
+end
+get a push 23 shr_u push 255 and push 127 sub i2f set e
+get a push 8388607 and push 1065353216 or set a
+get a pushf 1.4142135 fgt
+if
+get a pushf 0.5 fmul set a
+get e pushf 1 fadd set e
+end
+get a pushf 1 fsub  get a pushf 1 fadd  fdiv set s
+get s get s fmul set z
+get z pushf 0.14285714 fmul pushf 0.2 fadd
+get z fmul pushf 0.33333333 fadd
+get z fmul pushf 1 fadd  get s fmul pushf 2 fmul
+get e pushf 0.69314718 fmul fadd
+end
+
+
+func _ex -> f32
+param a f32
+local k f32
+local r f32
+get a pushf 88 fgt
+if
+pushf 3.4e38 return
+end
+get a pushf -87 flt
+if
+pushf 0 return
+end
+get a pushf 1.442695 fmul pushf 0.5 fadd call _fl set k
+get a  get k pushf 0.69314718 fmul  fsub set r
+get r pushf 0.0013888889 fmul pushf 0.0083333333 fadd
+get r fmul pushf 0.041666667 fadd
+get r fmul pushf 0.16666667 fadd
+get r fmul pushf 0.5 fadd
+get r fmul pushf 1 fadd
+get r fmul pushf 1 fadd
+get k f2i push 127 add push 23 shl  fmul
+end
+
+
+func _pw -> f32
+param a f32
+param b f32
+local r f32
+local n
+get b f2i set n
+get n i2f get b feq  get n push 64 lt and  get n push -64 gt and
+if
+pushf 1 set r
+get n push 0 lt
+if
+push 0 get n sub set n
+pushf 1 get a fdiv set a
+end
+block loop
+get n eqz branch 1
+get r get a fmul set r
+get n push 1 sub set n
+jump 0
+end end
+get r return
+end
+get a pushf 0 fle
+if
+pushf 0 return
+end
+get b  get a call _ln  fmul call _ex
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nw -> f32
+param s
+param n
+local p
+push 3072 get s push 2 shl add load set p
+get p
+if
+push 3072 get s push 2 shl add  get p load  store
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p get n push 2 shl add push 0 store
+jump 0
+end end
+else
+get n push 2 shl push 4 add call _al set p
+get p get s store
+get p push 4 add set p
+end
+get p i2f
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_fireworks_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: fireworks
+//| // Fireworks - dt, alpha, pow, min/max, func return
+//| struct spark x y vx vy life r g b
+//| 
+//| const COUNT = 200
+//| const G = 400
+//| 
+//| func rng lo hi,
+//|   return lo + rand * (hi - lo)
+//| .
+//| 
+//| func init,
+//|   array sparks COUNT
+//|   for i 0 to COUNT,
+//|     let s = new spark 0 0 0 0 0 0 0 0
+//|     set sparks i = s
+//|   .
+//| .
+//| 
+//| func launch i cx cy,
+//|   let s = get sparks i
+//|   let angle = rng 0 6.28
+//|   let speed = rng 60 250
+//|   s.x = cx
+//|   s.y = cy
+//|   s.vx = cos angle * speed
+//|   s.vy = sin angle * speed - 80
+//|   s.life = rng 0.5 1.5
+//|   s.r = rng 100 255
+//|   s.g = rng 50 255
+//|   s.b = rng 50 255
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let d = dt
+//| 
+//|   // Fade background
+//|   alpha 0.15
+//|   fill 0 0 0
+//|   rect 0 0 W H
+//|   alpha 1
+//| 
+//|   // Click or auto-launch
+//|   if click,
+//|     for i 0 to COUNT,
+//|       launch i mousex mousey
+//|     .
+//|   .
+//| 
+//|   // Random auto-launch
+//|   if rand < 0.02,
+//|     let cx = rng 100 (W - 100)
+//|     let cy = rng 50 (H / 2)
+//|     for i 0 to COUNT,
+//|       let s = get sparks i
+//|       if s.life <= 0,
+//|         launch i cx cy
+//|       .
+//|     .
+//|   .
+//| 
+//|   // Update + draw sparks
+//|   stroke 2
+//|   for i 0 to COUNT,
+//|     let s = get sparks i
+//|     if s.life > 0,
+//|       let ox = s.x
+//|       let oy = s.y
+//|       s.vy += G * d
+//|       s.x += s.vx * d
+//|       s.y += s.vy * d
+//|       s.life -= d
+//| 
+//|       let fade = min 1 (s.life * 2)
+//|       let bright = pow fade 0.5
+//|       alpha bright
+//|       fill (s.r * bright) (s.g * bright) (s.b * bright)
+//|       let sz = max 1 (bright * 3)
+//|       circle s.x s.y sz
+//|     .
+//|   .
+//|   alpha 1
+//|   stroke 1
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

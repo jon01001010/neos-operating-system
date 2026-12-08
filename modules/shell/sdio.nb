@@ -1,0 +1,719 @@
+// cas9: 1
+// name: sdio
+// version: 1
+// category: device
+// description: the SDIO bus on the EMMC controller (the Arasan SDHCI): the pins, the controller, CMD52 and CMD53 for a chip on it
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 200000000
+// init:
+// public: sdio_setup sdio_start sdio_rw8 sdio_get sdio_put sdio_clock sdio_err sdio_status
+// host:
+// extern i32 host_mmio_read(i32)
+// extern void host_mmio_write(i32, i32)
+// extern i32 host_fw_prop(i32, i32, i32)
+// extern i32 wifi_say(buf, i32)
+//
+// THE BUS, NOT THE CHIP. On the Pi 3B+ the wifi chip sits on the EMMC
+// controller (GPIO 34-39); the SD card must then be on the other one,
+// SDHOST. This module only knows SDIO: any chip on these pins uses it.
+// The chip's own steps (its power, its clocks, its firmware) are in the
+// chip's module (cyw43.nb for the CYW43455); the wifi module (wifi.nb)
+// is what people use. Each step is printed through wifi_say.
+//
+//   sdio_setup()   the SD card must be on SDHOST (GPIO 48 ALT0); GPIO
+//                  34-39 to ALT3 (EMMC), pull-ups on 35-39. 0, or -1
+//   sdio_start()   the controller reset, its clock at 400 kHz; CMD0,
+//                  CMD5 until the chip is ready, CMD3 (its address), CMD7
+//                  (select); the CIS read: returns the maker (0x2D0 is
+//                  Broadcom), or -4 (controller) / -5 (no chip)
+//   sdio_rw8(fn, addr, w, v)       CMD52: one byte (written if w is 1);
+//                                  the byte, or < 0
+//   sdio_get(fn, bsz, a, out, n)   CMD53 read of n bytes (a multiple of
+//   sdio_put(fn, bsz, a, buf, n)   4) from address a of function fn,
+//                                  whose block size is bsz: whole blocks
+//                                  when n is a multiple of bsz, else one
+//                                  piece of at most 512. 0, or < 0
+//   sdio_clock(hz)   the bus clock at hz or below; the clock set
+//   sdio_err()       the INTERRUPT bits of the last CMD53 that failed
+//   sdio_status()    the controller's STATUS register
+
+const EMMC 0x3F300000
+const GPIO 0x3F200000
+const CLO 0x3F003004
+
+const LINE 256
+const LINE_MAX 200
+const NUMB 512
+const FW 600
+const XINT 936
+const S_BASE 1008
+const LL 1020
+
+string T_SDEMMC "the SD card is on the EMMC controller, which the wifi chip needs: stop"
+string T_SDHOST "SD card on SDHOST (GPIO 48 ALT0): EMMC is free for wifi"
+string T_SD48 "GPIO 48 function "
+string T_PINS "GPIO 34-39 were function "
+string T_ALT3 "GPIO 34-39 now ALT3 (EMMC), pull-ups on 35-39"
+string T_CLK "EMMC base clock Hz "
+string T_VER "controller reset, version "
+string T_RSTERR "controller did not come out of reset"
+string T_CLKERR "controller clock did not settle"
+string T_C400 "SD clock 400 kHz, divider "
+string T_CMD "CMD"
+string T_FAIL " failed, interrupt "
+string T_NOCHIP "no answer to CMD5: no SDIO chip, or it is not powered"
+string T_OCR "OCR "
+string T_FUNCS " functions "
+string T_READY "chip ready, OCR "
+string T_NOTREADY "chip never said ready"
+string T_RCA "address (RCA) "
+string T_SEL "selected"
+string T_CCCR "CCCR revision "
+string T_CIS "CIS at "
+string T_MAKER "maker "
+string T_CARD " card "
+string T_BRCM "  (Broadcom)"
+
+// ── printing ─────────────────────────────────────────────────────────
+// ── printing ─────────────────────────────────────────────────────────
+func ladd
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    push LL  load  push LINE_MAX  ge  branch 1
+    push LINE  push LL  load  add  get c  store8
+    push LL  push LL  load  push 1  add  store
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push LINE  push LL  load  add  push 0  store8
+end
+
+func ldec
+  param v
+  local n
+  local i
+  get v  push 0  lt
+  if
+    push NUMB  push 45  store8
+    push NUMB  push 1  add  push 0  store8
+    push NUMB  call ladd
+    push 0  get v  sub  set v
+  end
+  push NUMB  push 20  add  set n
+  get n  push 0  store8
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get n  call ladd
+end
+
+func lhex
+  param v
+  param digits
+  local i
+  local d
+  push NUMB  push 48  store8
+  push NUMB  push 1  add  push 120  store8
+  push 0  set i
+  block loop
+    get i  get digits  ge  branch 1
+    get v  get digits  get i  sub  push 1  sub  push 4  mul  shr_u  push 15  and  set d
+    get d  push 10  lt
+    if
+      get d  push 48  add  set d
+    else
+      get d  push 55  add  set d
+    end
+    push NUMB  push 2  add  get i  add  get d  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NUMB  push 2  add  get digits  add  push 0  store8
+  push NUMB  call ladd
+end
+
+// the line so far to wifi_say (the wifi module's log and window, the
+// terminal and serial), and a new one begun
+func lend
+  push LINE  push LL  load  call wifi_say  drop
+  push LL  push 0  store
+  push LINE  push 0  store8
+end
+
+func say
+  param s
+  get s  call ladd
+  call lend
+end
+
+// ── time and registers ───────────────────────────────────────────────
+// ── time and registers ───────────────────────────────────────────────
+func wait_us
+  param n
+  local t
+  push CLO  call host_mmio_read  set t
+  block loop
+    push CLO  call host_mmio_read  get t  sub  get n  ge_u  branch 1
+    jump 0
+  end end
+end
+
+func rd -> i32
+  param off
+  push EMMC  get off  add  call host_mmio_read
+end
+
+func wr
+  param off
+  param v
+  push EMMC  get off  add  get v  call host_mmio_write
+end
+
+// wait until (reg & mask) == want, at most us microseconds; 1 if it did
+func wait_bits -> i32
+  param off
+  param mask
+  param want
+  param us
+  local t
+  push CLO  call host_mmio_read  set t
+  block loop
+    get off  call rd  get mask  and  get want  eq
+    if
+      push 1  return
+    end
+    push CLO  call host_mmio_read  get t  sub  get us  ge_u  branch 1
+    jump 0
+  end end
+  push 0
+end
+
+// a firmware property: tag with two words (a, b) in; the second word
+// back, or the error (< 0) in FW+8
+func fw2 -> i32
+  param tag
+  param a
+  param b
+  local r
+  push FW  get a  store
+  push FW  push 4  add  get b  store
+  get tag  push FW  push 2  call host_fw_prop  set r
+  push FW  push 8  add  get r  store
+  get r  push 0  lt
+  if
+    get r  return
+  end
+  push FW  push 4  add  load
+end
+
+// ── SDIO commands ───────────────────────────────────────────────────
+// ── SDIO commands ───────────────────────────────────────────────────
+// send command idx with arg; flags: the CMDTM response bits. 0 when
+// done, else the INTERRUPT register's error bits (or -1: no answer)
+func cmd -> i32
+  param idx
+  param arg
+  param flags
+  local t
+  local v
+  push 0x24  push 1  push 0  push 100000  call wait_bits  drop
+  push 0x30  push -1  call wr
+  push 0x08  get arg  call wr
+  push 0x0C  get idx  push 24  shl  get flags  or  call wr
+  push CLO  call host_mmio_read  set t
+  block loop
+    push 0x30  call rd  set v
+    get v  push 0x8001  and
+    if
+      // only the command's bits (done, errors) are cleared: a data
+      // transfer's "ready" bits may already be there, for x53
+      push 0x30  get v  push 0xFFFF8001  and  call wr
+      get v  push 0x8000  and
+      if
+        get v  return
+      end
+      push 0  return
+    end
+    push CLO  call host_mmio_read  get t  sub  push 200000  ge_u
+    if
+      push -1  return
+    end
+    jump 0
+  end end
+  push -1
+end
+
+// response kinds for cmd
+const R_NONE 0
+// 48 bits, no CRC or index check (R4: CMD5)
+const R_48 0x20000
+// 48 bits, CRC and index checked (R1, R5, R6)
+const R_48C 0x1A0000
+// 48 bits with busy, checked (R1b)
+const R_48B 0x1B0000
+
+func cmd_failed -> i32
+  param idx
+  param e
+  push T_CMD  call ladd
+  get idx  call ldec
+  push T_FAIL  call ladd
+  get e  push 8  call lhex
+  call lend
+  get e
+end
+
+// CMD52: one byte of function fn at addr; write v if w is 1. The byte
+// read back, or < 0
+func io -> i32
+  param fn
+  param addr
+  param w
+  param v
+  local e
+  get w  push 31  shl  get fn  push 28  shl  or  get addr  push 9  shl  or  get v  push 255  and  or
+  set v
+  push 52  get v  push R_48C  call cmd  set e
+  get e
+  if
+    push -1000  return
+  end
+  push 0x10  call rd  push 255  and
+end
+
+// the SD clock at hz or below (the base clock is kept by the probe)
+func clock_to -> i32
+  param hz
+  local d
+  local c1
+  push 1  set d
+  block loop
+    get d  push 0x3FF  ge  branch 1
+    push S_BASE  load  get d  push 2  mul  div_u  get hz  le_u  branch 1
+    get d  push 2  mul  set d
+    jump 0
+  end end
+  push 0x2C  push 0x2C  call rd  push 4  push -1  xor  and  call wr
+  push 0x2C  call rd  push 0xFFE0  push -1  xor  and  set c1
+  get c1  get d  push 255  and  push 8  shl  or  get d  push 0x300  and  push 2  shr_u  or  set c1
+  push 0x2C  get c1  call wr
+  push 0x2C  push 2  push 2  push 100000  call wait_bits  drop
+  push 0x2C  push 0x2C  call rd  push 4  or  call wr
+  push 100  call wait_us
+  push S_BASE  load  get d  push 2  mul  div_u
+end
+
+// wait for interrupt bits mask, at most us; the bits, 0 on time out,
+// or the error bits (bit 15 and up)
+func wait_int -> i32
+  param mask
+  param us
+  local t
+  local v
+  push CLO  call host_mmio_read  set t
+  block loop
+    push 0x30  call rd  set v
+    get v  get mask  and
+    if
+      push 0x30  get v  get mask  and  call wr
+      get v  get mask  and  return
+    end
+    get v  push 0x8000  and
+    if
+      push 0x30  get v  call wr
+      get v  return
+    end
+    push CLO  call host_mmio_read  get t  sub  get us  ge_u  branch 1
+    jump 0
+  end end
+  push 0
+end
+
+// CMD53 on function fn whose block size is bsz: len bytes (a multiple of
+// 4) between buf and sdio address a, incrementing; blocks when len is a
+// multiple of bsz, else bytes (at most 512)
+func x53g -> i32
+  param fn
+  param bsz
+  param w
+  param a
+  param buf
+  param len
+  local blk
+  local n
+  local bs
+  local arg
+  local fl
+  local i
+  local j
+  local e
+  get len  get bsz  rem_u  eqz  get len  get bsz  ge  and  set blk
+  get blk
+  if
+    get len  get bsz  div_u  set n
+    get bsz  set bs
+    get w  push 31  shl  get fn  push 28  shl  or  push 0x0C000000  or  get a  push 0x1FFFF  and  push 9  shl  or  get n  or  set arg
+    push 0x04  get n  push 16  shl  get bsz  or  call wr
+    push R_48C  push 0x200000  or  push 2  or  set fl
+    get n  push 1  gt
+    if
+      get fl  push 0x20  or  set fl
+    end
+  else
+    push 1  set n
+    get len  set bs
+    get w  push 31  shl  get fn  push 28  shl  or  push 0x04000000  or  get a  push 0x1FFFF  and  push 9  shl  or  get len  push 511  and  or  set arg
+    push 0x04  push 0x10000  get len  or  call wr
+    push R_48C  push 0x200000  or  set fl
+  end
+  get w  eqz
+  if
+    get fl  push 0x10  or  set fl
+  end
+  push 0x24  push 3  push 0  push 100000  call wait_bits  drop
+  push 53  get arg  get fl  call cmd  set e
+  get e
+  if
+    push XINT  get e  store
+    push -1  return
+  end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get w
+    if
+      push 0x10  push 200000  call wait_int  set e
+      get e  push 0x10  ne
+      if
+        push XINT  get e  store
+        push -2  return
+      end
+      push 0  set j
+      block loop
+        get j  get bs  ge  branch 1
+        push EMMC  push 0x20  add  get buf  get i  get bs  mul  add  get j  add  load  call host_mmio_write
+        get j  push 4  add  set j
+        jump 0
+      end end
+    else
+      push 0x20  push 200000  call wait_int  set e
+      get e  push 0x20  ne
+      if
+        push XINT  get e  store
+        push -3  return
+      end
+      push 0  set j
+      block loop
+        get j  get bs  ge  branch 1
+        get buf  get i  get bs  mul  add  get j  add  push EMMC  push 0x20  add  call host_mmio_read  store
+        get j  push 4  add  set j
+        jump 0
+      end end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0x02  push 200000  call wait_int  set e
+  get e  push 0x02  ne
+  if
+    push XINT  get e  store
+    push -4  return
+  end
+  push 0
+end
+
+// ── the pins ────────────────────────────────────────────────────────
+export func sdio_setup -> i32
+  local v
+  local f
+  push LL  push 0  store
+  // 1 where the SD card is
+  push GPIO  push 0x10  add  call host_mmio_read  push 24  shr_u  push 7  and  set f
+  push T_SD48  call ladd  get f  call ldec  call lend
+  get f  push 7  eq
+  if
+    push T_SDEMMC  call say
+    push -1  return
+  end
+  get f  push 4  eq
+  if
+    push T_SDHOST  call say
+  end
+
+  // 2 the pins: GPFSEL3 holds GPIO 30-39, three bits each
+  push GPIO  push 0x0C  add  call host_mmio_read  set v
+  push T_PINS  call ladd  get v  push 12  shr_u  push 7  and  call ldec  call lend
+  get v  push 0x3FFFF000  push -1  xor  and  push 0x3FFFF000  or  set v
+  push GPIO  push 0x0C  add  get v  call host_mmio_write
+  push GPIO  push 0x94  add  push 2  call host_mmio_write
+  push 150  call wait_us
+  push GPIO  push 0x9C  add  push 0xF8  call host_mmio_write
+  push 150  call wait_us
+  push GPIO  push 0x94  add  push 0  call host_mmio_write
+  push GPIO  push 0x9C  add  push 0  call host_mmio_write
+  push T_ALT3  call say
+  push 0
+end
+
+// ── the controller and the chip on it ────────────────────────────────
+export func sdio_start -> i32
+  local v
+  local base
+  local d
+  local c1
+  local e
+  local ocr
+  local i
+  local rca
+  local cis
+  local t
+  local maker
+  local card
+  // 4 the controller
+  push 0x30002  push 1  push 0  call fw2  set base
+  get base  push 1  lt
+  if
+    push 200000000  set base
+  end
+  push T_CLK  call ladd  get base  call ldec  call lend
+  push S_BASE  get base  store
+  push 0x28  push 0  call wr
+  push 0x2C  push 0x1000000  call wr
+  push 0x2C  push 0x1000000  push 0  push 100000  call wait_bits  eqz
+  if
+    push T_RSTERR  call say
+    push -4  return
+  end
+  push 0x30  push -1  call wr
+  push 0x38  push -1  call wr
+  push 0x34  push -1  call wr
+  push T_VER  call ladd  push 0xFC  call rd  push 8  call lhex  call lend
+  push 1  set d
+  block loop
+    get d  push 0x3FF  ge  branch 1
+    get base  get d  push 2  mul  div_u  push 400000  le_u  branch 1
+    get d  push 2  mul  set d
+    jump 0
+  end end
+  push 0x2C  call rd  push 0xFFE0  push -1  xor  and  set c1
+  get c1  get d  push 255  and  push 8  shl  or  get d  push 0x300  and  push 2  shr_u  or
+  push 1  or  push 11  push 16  shl  or  set c1
+  push 0x2C  get c1  call wr
+  push 0x2C  push 2  push 2  push 100000  call wait_bits  eqz
+  if
+    push T_CLKERR  call say
+    push -4  return
+  end
+  push 0x2C  push 0x2C  call rd  push 4  or  call wr
+  push 2000  call wait_us
+  push T_C400  call ladd  get d  call ldec  call lend
+
+  // 5 SDIO bring-up
+  push 0  push 0  push R_NONE  call cmd  drop
+  push 1000  call wait_us
+  // the chip may still be starting: up to five tries, 50 ms apart
+  push 0  set i
+  block loop
+    push 5  push 0  push R_48  call cmd  set e
+    get e  eqz  branch 1
+    get i  push 1  add  set i
+    get i  push 5  ge  branch 1
+    push 50000  call wait_us
+    push 0  push 0  push R_NONE  call cmd  drop
+    jump 0
+  end end
+  get e
+  if
+    push 5  get e  call cmd_failed  drop
+    push T_NOCHIP  call say
+    push -5  return
+  end
+  push 0  set i
+  push 0x10  call rd  set ocr
+  push T_OCR  call ladd  get ocr  push 8  call lhex
+  push T_FUNCS  call ladd  get ocr  push 28  shr_u  push 7  and  call ldec  call lend
+  push 0  set i
+  block loop
+    get i  push 100  ge  branch 1
+    push 5  push 0x300000  push R_48  call cmd  set e
+    get e  eqz
+    if
+      push 0x10  call rd  set ocr
+      get ocr  push 0x80000000  and  branch 2
+    end
+    push 10000  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get ocr  push 0x80000000  and  eqz
+  if
+    push T_NOTREADY  call say
+    push -5  return
+  end
+  push T_READY  call ladd  get ocr  push 8  call lhex  call lend
+  push 3  push 0  push R_48C  call cmd  set e
+  get e
+  if
+    push 3  get e  call cmd_failed  drop
+    push -5  return
+  end
+  push 0x10  call rd  push 16  shr_u  set rca
+  push T_RCA  call ladd  get rca  push 4  call lhex  call lend
+  push 7  get rca  push 16  shl  push R_48B  call cmd  set e
+  get e
+  if
+    push 7  get e  call cmd_failed  drop
+    push -5  return
+  end
+  push T_SEL  call say
+
+  // 6 who made it
+  push 0  push 0  push 0  push 0  call io  set v
+  push T_CCCR  call ladd  get v  push 2  call lhex  call lend
+  push 0  push 9  push 0  push 0  call io
+  push 0  push 10  push 0  push 0  call io  push 8  shl  or
+  push 0  push 11  push 0  push 0  call io  push 16  shl  or  set cis
+  push T_CIS  call ladd  get cis  push 6  call lhex  call lend
+  // walk the tuples: code, link, body; 0x20 is MANFID, 0xFF the end
+  push 0  set i
+  block loop
+    get i  push 64  ge  branch 1
+    push 0  get cis  push 0  push 0  call io  set t
+    get t  push 0xFF  eq  get t  push 0  lt  or  branch 1
+    get t  push 0x20  eq
+    if
+      push 0  get cis  push 2  add  push 0  push 0  call io
+      push 0  get cis  push 3  add  push 0  push 0  call io  push 8  shl  or  set maker
+      push 0  get cis  push 4  add  push 0  push 0  call io
+      push 0  get cis  push 5  add  push 0  push 0  call io  push 8  shl  or  set card
+      push T_MAKER  call ladd  get maker  push 4  call lhex
+      push T_CARD  call ladd  get card  push 4  call lhex
+      get maker  push 0x2D0  eq
+      if
+        push T_BRCM  call ladd
+      end
+      call lend
+      jump 2
+    end
+    get cis  push 2  add  push 0  get cis  push 1  add  push 0  push 0  call io  add  set cis
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get maker
+end
+
+export func sdio_rw8 -> i32
+  param fn
+  param addr
+  param w
+  param v
+  get fn  get addr  get w  get v  call io
+end
+
+export func sdio_get -> i32
+  param fn
+  param bsz
+  param a
+  param buf
+  param len
+  get fn  get bsz  push 0  get a  get buf  get len  call x53g
+end
+
+export func sdio_put -> i32
+  param fn
+  param bsz
+  param a
+  param buf
+  param len
+  get fn  get bsz  push 1  get a  get buf  get len  call x53g
+end
+
+export func sdio_clock -> i32
+  param hz
+  get hz  call clock_to
+end
+
+export func sdio_err -> i32
+  push XINT  load
+end
+
+export func sdio_status -> i32
+  push 0x24  call rd
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// mmio: 3F003000 3F003008 3F200000 3F2000A0 3F300000 3F300100
+// fw_tags: 00030002                    

@@ -1,0 +1,583 @@
+// cas9: 1
+// name: example_pong
+// version: 1
+// category: example
+// description: Pong vs AI
+// format: nb
+// decoder: kernel
+// init: example_pong__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named pong.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern i32 host_pointer(i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_key_held(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0003
+
+global PW f32 0
+global PH f32 0
+global BS f32 0
+global PS f32 0
+global SPD f32 0
+global AIS f32 0
+global p_score f32 0
+global ai_score f32 0
+
+global example_pong__ran 0
+export func example_pong__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 15 global_set PW pushf 80 global_set PH pushf 10 global_set BS pushf 6 global_set PS pushf 5 global_set SPD pushf 3.5 global_set AIS pushf 0 global_set p_score pushf 0 global_set ai_score
+end
+
+export func example_pong_init
+
+local p f32
+ push 0 push 4 call _nw set p get p f2i pushf 30 fstore 0 get p f2i call _gh i2f pushf 2 fdiv pushf 40 fsub fstore 4 get p f2i pushf 0 fstore 8 get p f2i pushf 0
+ fstore 12 push 0 push 2 shl push 65532 and get p fstore 4096
+local ai f32
+ push 0 push 4 call _nw set ai get ai f2i call _gw i2f pushf 45 fsub fstore 0 get ai f2i call _gh i2f pushf 2 fdiv pushf 40 fsub fstore 4 get ai f2i pushf 0 fstore 8
+ get ai f2i pushf 0 fstore 12 push 1 push 2 shl push 65532 and get ai fstore 4096
+local b f32
+ push 0 push 4 call _nw set b get b f2i call _gw i2f pushf 2 fdiv fstore 0 get b f2i call _gh i2f pushf 2 fdiv fstore 4 get b f2i global_get SPD fstore 8 get b f2i
+ call _rn pushf 0.5 fsub pushf 6 fmul fstore 12 push 2 push 2 shl push 65532 and get b fstore 4096
+end
+
+export func example_pong_tick
+  global_get example_pong__ran
+  eqz
+  if
+  push 1
+  global_set example_pong__ran
+  call example_pong_init
+  end
+ call _tb
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local p f32
+ push 0 push 2 shl push 65532 and fload 4096 set p
+local ai f32
+ push 1 push 2 shl push 65532 and fload 4096 set ai
+local b f32
+ push 2 push 2 shl push 65532 and fload 4096 set b push 38 call _dn pushf 0 fne if get p f2i dup fload 4 global_get PS fsub fstore 4 end push 40 call _dn pushf 0 fne if
+ get p f2i dup fload 4 global_get PS fadd fstore 4 end
+local my f32
+ push 1 call _rf call host_pointer i2f set my get my pushf 0 fgt if get p f2i get my global_get PH pushf 2 fdiv fsub fstore 4 end get p f2i fload 4 pushf 0 flt if
+ get p f2i pushf 0 fstore 4 end get p f2i fload 4 get H global_get PH fsub fgt if get p f2i get H global_get PH fsub fstore 4 end get ai f2i fload 4 global_get PH pushf 2
+ fdiv fadd get b f2i fload 4 pushf 10 fsub flt if get ai f2i dup fload 4 global_get AIS fadd fstore 4 end get ai f2i fload 4 global_get PH pushf 2 fdiv fadd get b f2i fload 4
+ pushf 10 fadd fgt if get ai f2i dup fload 4 global_get AIS fsub fstore 4 end get ai f2i fload 4 pushf 0 flt if get ai f2i pushf 0 fstore 4 end get ai f2i fload 4
+ get H global_get PH fsub fgt if get ai f2i get H global_get PH fsub fstore 4 end get b f2i dup fload 0 get b f2i fload 8 fadd fstore 0 get b f2i dup fload 4 get b
+ f2i fload 12 fadd fstore 4 get b f2i fload 4 pushf 0 flt if get b f2i pushf 0 fstore 4 get b f2i dup fload 12 pushf -1 fmul fstore 12 end get b f2i fload 4
+ get H global_get BS fsub fgt if get b f2i get H global_get BS fsub fstore 4 get b f2i dup fload 12 pushf -1 fmul fstore 12 end get b f2i fload 0 pushf 20 fgt get b
+ f2i fload 0 pushf 45 flt and get b f2i fload 4 global_get BS fadd get p f2i fload 4 fgt and get b f2i fload 4 get p f2i fload 4 global_get PH fadd flt
+ and if get b f2i get b f2i fload 8 fabs fstore 8 get b f2i get b f2i fload 4 get p f2i fload 4 fsub global_get PH fdiv pushf 0.5 fsub pushf 8 fmul fstore 12
+ end get b f2i fload 0 global_get BS fadd get ai f2i fload 0 fgt get b f2i fload 0 get ai f2i fload 0 global_get PW fadd flt and get b f2i fload 4 global_get BS
+ fadd get ai f2i fload 4 fgt and get b f2i fload 4 get ai f2i fload 4 global_get PH fadd flt and if get b f2i pushf 0 get b f2i fload 8 fabs fsub
+ fstore 8 get b f2i get b f2i fload 4 get ai f2i fload 4 fsub global_get PH fdiv pushf 0.5 fsub pushf 8 fmul fstore 12 end get b f2i fload 0 pushf 0 flt if global_get ai_score
+ pushf 1 fadd global_set ai_score get b f2i get W pushf 2 fdiv fstore 0 get b f2i get H pushf 2 fdiv fstore 4 get b f2i global_get SPD fstore 8 get b f2i call _rn pushf 0.5 fsub
+ pushf 6 fmul fstore 12 end get b f2i fload 0 get W fgt if global_get p_score pushf 1 fadd global_set p_score get b f2i get W pushf 2 fdiv fstore 0 get b f2i get H pushf 2
+ fdiv fstore 4 get b f2i pushf 0 global_get SPD fsub fstore 8 get b f2i call _rn pushf 0.5 fsub pushf 6 fmul fstore 12 end pushf 10 pushf 10 pushf 20 call _fi pushf 0 pushf 0 get W
+ get H call _rc pushf 40 pushf 40 pushf 60 call _fi
+local dy f32
+ pushf 0 set dy block loop get dy get H flt eqz branch 1 get W pushf 2 fdiv pushf 1 fsub get dy pushf 2 pushf 15 call _rc get dy pushf 25 fadd set dy jump 0
+ end end pushf 100 pushf 200 pushf 255 call _fi get p f2i fload 0 get p f2i fload 4 global_get PW global_get PH call _rc pushf 255 pushf 100 pushf 100 call _fi get ai f2i fload 0 get ai
+ f2i fload 4 global_get PW global_get PH call _rc pushf 255 pushf 220 pushf 80 call _fi get b f2i fload 0 get b f2i fload 4 global_get BS global_get BS call _rc pushf 100 pushf 200 pushf 255 call _fi
+ get W pushf 2 fdiv pushf 50 fsub f2i push 20 push 8 sub global_get p_score call _nf call _ff call host_draw_str pushf 255 pushf 100 pushf 100 call _fi get W pushf 2 fdiv pushf 30 fadd f2i push 20
+ push 8 sub global_get ai_score call _nf call _ff call host_draw_str call _te
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _nw -> f32
+param s
+param n
+local p
+push 3072 get s push 2 shl add load set p
+get p
+if
+push 3072 get s push 2 shl add  get p load  store
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p get n push 2 shl add push 0 store
+jump 0
+end end
+else
+get n push 2 shl push 4 add call _al set p
+get p get s store
+get p push 4 add set p
+end
+get p i2f
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _dn -> f32
+param c
+local h
+call _rf
+get c call host_key_held set h
+get h push 0 ge
+if
+get h i2f return
+end
+global_get _kl get c eq  call _tm global_get _kt sub push 300 lt  and
+i2f
+end
+
+
+export func example_pong_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_pong_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 69632
+global _hl 172032
+
+// data source
+//| // name: pong
+//| // Pong vs AI
+//| struct obj x y vx vy
+//| const PW = 15 ; const PH = 80 ; const BS = 10
+//| const PS = 6 ; const SPD = 5 ; const AIS = 3.5
+//| let p_score = 0 ; let ai_score = 0
+//| 
+//| func init,
+//|   showpad
+//|   let p = new obj 30 (height / 2 - 40) 0 0
+//|   store 0 = p
+//|   let ai = new obj (width - 45) (height / 2 - 40) 0 0
+//|   store 1 = ai
+//|   let b = new obj (width / 2) (height / 2) SPD ((rand - 0.5) * 6)
+//|   store 2 = b
+//| .
+//| 
+//| func tick,
+//|   let W = width ; let H = height
+//|   let p = load 0 ; let ai = load 1 ; let b = load 2
+//| 
+//|   // Player - keys or touch
+//|   if down 38, p.y -= PS .
+//|   if down 40, p.y += PS .
+//|   let my = mousey
+//|   if my > 0, p.y = my - PH / 2 .
+//|   if p.y < 0, p.y = 0 .
+//|   if p.y > H - PH, p.y = H - PH .
+//| 
+//|   // AI
+//|   if ai.y + PH / 2 < b.y - 10, ai.y += AIS .
+//|   if ai.y + PH / 2 > b.y + 10, ai.y -= AIS .
+//|   if ai.y < 0, ai.y = 0 .
+//|   if ai.y > H - PH, ai.y = H - PH .
+//| 
+//|   // Ball
+//|   b.x += b.vx ; b.y += b.vy
+//|   if b.y < 0, b.y = 0 ; b.vy *= -1 .
+//|   if b.y > H - BS, b.y = H - BS ; b.vy *= -1 .
+//| 
+//|   // Player paddle hit
+//|   if b.x > 20 and b.x < 45 and b.y + BS > p.y and b.y < p.y + PH,
+//|     b.vx = abs b.vx
+//|     b.vy = ((b.y - p.y) / PH - 0.5) * 8
+//|   .
+//| 
+//|   // AI paddle hit
+//|   if b.x + BS > ai.x and b.x < ai.x + PW and b.y + BS > ai.y and b.y < ai.y + PH,
+//|     b.vx = 0 - abs b.vx
+//|     b.vy = ((b.y - ai.y) / PH - 0.5) * 8
+//|   .
+//| 
+//|   // Score
+//|   if b.x < 0,
+//|     ai_score += 1 ; b.x = W / 2 ; b.y = H / 2
+//|     b.vx = SPD ; b.vy = (rand - 0.5) * 6
+//|   .
+//|   if b.x > W,
+//|     p_score += 1 ; b.x = W / 2 ; b.y = H / 2
+//|     b.vx = 0 - SPD ; b.vy = (rand - 0.5) * 6
+//|   .
+//| 
+//|   // Draw
+//|   fill 10 10 20 ; rect 0 0 W H
+//|   fill 40 40 60
+//|   let dy = 0 ; loop dy < H, rect (W / 2 - 1) dy 2 15 ; dy += 25 .
+//|   fill 100 200 255 ; rect p.x p.y PW PH
+//|   fill 255 100 100 ; rect ai.x ai.y PW PH
+//|   fill 255 220 80  ; rect b.x b.y BS BS
+//|   fill 100 200 255 ; drawnum (W / 2 - 50) 20 p_score
+//|   fill 255 100 100 ; drawnum (W / 2 + 30) 20 ai_score
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

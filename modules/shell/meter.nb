@@ -1,0 +1,533 @@
+// cas9: 1
+// name: meter
+// version: 1
+// category: service
+// description: the rate clamps: pixels painted, card read and written, network in and out, a second per module, handed out as memory is; built, off until used
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: meter_use meter_ask meter_allow meter_got meter_held
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_time_ms()
+//
+// BUILT, NOT WIRED (the person, 2026-12-06: "built but not implemented
+// ... can be used later. If every part has the clamp option it will
+// help later. Nothing can just run wild"; "read write draw call mem
+// network in/out"). ONE module for every clamp that is an amount a
+// second; nothing calls it yet, and every kind is off (`on_KIND: 0`):
+// every answer is "go ahead". Calls a second stay the guard's (the
+// kernel counts them), memory the memory allocator's.
+//
+// Kinds (the number passed as kind):
+//   0 pixels   pixels painted (area x frames: the visual clamp; the
+//              drawbatch note)
+//   1 read     bytes read from the card
+//   2 write    bytes written to the card
+//   3 net_in   bytes received from the network
+//   4 net_out  bytes sent to the network
+//
+// Handed out as memory is: each module starts with `start_KIND` a
+// second; it may ask for more (meter_ask), given at once up to
+// `max_KIND`; past that only if the person allowed it (meter_allow,
+// kept in the footer's `allowed`, by name: all kinds), else it gets
+// max_KIND and the HELD line says so (meter_held: the guard or the
+// desktop shows it, a pop-up). Over its amount, a use is held until the
+// next second; the first use in a second always goes (never stuck).
+//
+//   meter_use(name, kind, n) -> 1 go ahead, 0 held: asked before NAME
+//       paints n pixels / reads, writes, receives or sends n bytes
+//   meter_ask(name, kind, per_s) -> the amount a second it now has
+//   meter_allow(name) -> 1: NAME may have more than max_KIND
+//   meter_got(name, kind) -> the amount a second NAME has
+//   meter_held(out, max) -> the last HELD line's length (0 none)
+//
+// To wire one (later): the desktop asks meter_use(NAME, 0, w * h)
+// before it paints a window; the card and network host services ask
+// with the bytes; the guard shows meter_held; on_KIND: 1.
+
+string SELF "meter"
+string K_ALLOWED "allowed"
+string P_ON "on_"
+string P_START "start_"
+string P_MAX "max_"
+string N_0 "pixels"
+string N_1 "read"
+string N_2 "write"
+string N_3 "net_in"
+string N_4 "net_out"
+string H_1 "HELD: "
+string H_2 " asked for "
+string H_3 " a second, "
+string H_4 " allowed. Allow it here (meter_allow) or raise max_"
+string H_5 " went past its "
+string H_6 " a second: held until the next second."
+string H_SP " "
+
+// an entry: name (32), kind, amount a second given, used this second,
+// the second
+const TAB 1024
+const ENT 48
+const MAXENT 128
+const E_KIND 32
+const E_GOT 36
+const E_USED 40
+const E_SEC 44
+const NENT 0
+const HELDN 4
+const HELD 8192
+const BUF 8704
+const KEYB 8960
+
+func kname -> i32
+  param k
+  get k  eqz
+  if
+    push N_0  return
+  end
+  get k  push 1  eq
+  if
+    push N_1  return
+  end
+  get k  push 2  eq
+  if
+    push N_2  return
+  end
+  get k  push 3  eq
+  if
+    push N_3  return
+  end
+  push N_4
+end
+
+// the footer key prefix + the kind's name, at KEYB
+func key -> i32
+  param pre
+  param k
+  local n
+  local s
+  local c
+  block loop
+    get pre  get n  add  load8  set c
+    get c  eqz  branch 1
+    push KEYB  get n  add  get c  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get k  call kname  set s
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    push KEYB  get n  add  get c  store8
+    get n  push 1  add  set n
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push KEYB  get n  add  push 0  store8
+  push KEYB
+end
+
+func fnum -> i32
+  param pre
+  param k
+  param d
+  push SELF  get pre  get k  call key  push 0  get d  call host_cas10_num
+end
+
+// the defaults when the footer has no line for a kind
+func dstart -> i32
+  param k
+  get k  eqz
+  if
+    push 11520000  return
+  end
+  get k  push 1  eq  get k  push 3  eq  or
+  if
+    push 1048576  return
+  end
+  push 262144
+end
+
+func dmax -> i32
+  param k
+  get k  eqz
+  if
+    push 23040000  return
+  end
+  get k  push 1  eq
+  if
+    push 8388608  return
+  end
+  get k  push 2  eq
+  if
+    push 2097152  return
+  end
+  get k  push 3  eq
+  if
+    push 4194304  return
+  end
+  push 1048576
+end
+
+// 1 if the 0-ended names at a and b are the same
+func same -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// is NAME a word of the footer's `allowed`?
+func allowed -> i32
+  param name
+  local n
+  local i
+  local j
+  local c
+  push SELF  push K_ALLOWED  push BUF  push 200  call host_cas10_str  set n
+  block loop
+    get i  get n  ge  branch 1
+    push BUF  get i  add  load8  push 32  eq
+    if
+      get i  push 1  add  set i
+      jump 1
+    end
+    push 0  set j
+    block loop
+      get name  get j  add  load8  eqz  branch 1
+      push BUF  get i  add  get j  add  load8  get name  get j  add  load8  ne  branch 1
+      get j  push 1  add  set j
+      jump 0
+    end end
+    push BUF  get i  get j  add  add  load8  set c
+    get name  get j  add  load8  eqz
+    get c  eqz  get c  push 32  eq  or  and
+    if
+      push 1  return
+    end
+    block loop
+      get i  get n  ge  branch 1
+      push BUF  get i  add  load8  push 32  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    jump 0
+  end end
+  push 0
+end
+
+// the HELD line, a string at a time
+func hput
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    push HELDN  load  push 400  ge  branch 1
+    push HELD  push HELDN  load  add  get c  store8
+    push HELDN  push HELDN  load  push 1  add  store
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push HELD  push HELDN  load  add  push 0  store8
+end
+
+func hnum
+  param v
+  local d
+  local p
+  push 1000000000  set d
+  block loop
+    get d  push 1  le  branch 1
+    get v  get d  div  get p  or  eqz
+    if
+      get d  push 10  div  set d
+      jump 1
+    end
+    push 1  set p
+    push BUF  get v  get d  div  push 10  mod  push 48  add  store8
+    push BUF  push 1  add  push 0  store8
+    push BUF  call hput
+    get d  push 10  div  set d
+    jump 0
+  end end
+  push BUF  get v  push 10  mod  push 48  add  store8
+  push BUF  push 1  add  push 0  store8
+  push BUF  call hput
+end
+
+
+// NAME's entry for kind k, made with start_KIND if new; 0 table full
+func entry -> i32
+  param name
+  param k
+  local i
+  local e
+  local n
+  block loop
+    get i  push NENT  load  ge  branch 1
+    push TAB  get i  push ENT  mul  add  set e
+    get e  push E_KIND  add  load  get k  eq
+    if
+      get e  get name  call same
+      if
+        get e  return
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NENT  load  push MAXENT  ge
+  if
+    push 0  return
+  end
+  push TAB  push NENT  load  push ENT  mul  add  set e
+  block loop
+    get n  push 31  ge  branch 1
+    get name  get n  add  load8  eqz  branch 1
+    get e  get n  add  get name  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get e  get n  add  push 0  store8
+  get e  push E_KIND  add  get k  store
+  get e  push E_GOT  add  push P_START  get k  get k  call dstart  call fnum  store
+  get e  push E_USED  add  push 0  store
+  get e  push E_SEC  add  push -1  store
+  push NENT  push NENT  load  push 1  add  store
+  get e
+end
+
+export func meter_use -> i32
+  param name
+  param k
+  param amt
+  local e
+  local s
+  get k  push 0  lt  get k  push 4  gt  or
+  if
+    push 1  return
+  end
+  push P_ON  get k  push 0  call fnum  eqz
+  if
+    push 1  return
+  end
+  get name  get k  call entry  set e
+  get e  eqz
+  if
+    push 1  return
+  end
+  call host_time_ms  push 1000  div  set s
+  get e  push E_SEC  add  load  get s  ne
+  if
+    get e  push E_SEC  add  get s  store
+    get e  push E_USED  add  push 0  store
+  end
+  get e  push E_USED  add  load  get amt  add  get e  push E_GOT  add  load  gt
+  get e  push E_USED  add  load  push 0  gt  and
+  if
+    push HELDN  push 0  store
+    push H_1  call hput
+    get e  call hput
+    push H_SP  call hput
+    get k  call kname  call hput
+    push H_5  call hput
+    get e  push E_GOT  add  load  call hnum
+    push H_6  call hput
+    push 0  return
+  end
+  get e  push E_USED  add  get e  push E_USED  add  load  get amt  add  store
+  push 1
+end
+
+export func meter_ask -> i32
+  param name
+  param k
+  param per
+  local e
+  local mx
+  get k  push 0  lt  get k  push 4  gt  or
+  if
+    get per  return
+  end
+  get name  get k  call entry  set e
+  get e  eqz
+  if
+    get per  return
+  end
+  push P_MAX  get k  get k  call dmax  call fnum  set mx
+  get per  get mx  gt  get name  call allowed  eqz  and
+  if
+    push HELDN  push 0  store
+    push H_1  call hput
+    get name  call hput
+    push H_2  call hput
+    get per  call hnum
+    push H_SP  call hput
+    get k  call kname  call hput
+    push H_3  call hput
+    get mx  call hnum
+    push H_4  call hput
+    get k  call kname  call hput
+    get mx  set per
+  end
+  get e  push E_GOT  add  get per  store
+  get per
+end
+
+export func meter_got -> i32
+  param name
+  param k
+  local e
+  get name  get k  call entry  set e
+  get e  eqz
+  if
+    push P_START  get k  get k  call dstart  call fnum  return
+  end
+  get e  push E_GOT  add  load
+end
+
+export func meter_allow -> i32
+  param name
+  local n
+  local i
+  get name  call allowed
+  if
+    push 1  return
+  end
+  push SELF  push K_ALLOWED  push BUF  push 200  call host_cas10_str  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  get n  push 0  gt
+  if
+    push BUF  get n  add  push 32  store8
+    get n  push 1  add  set n
+  end
+  block loop
+    get name  get i  add  load8  eqz  branch 1
+    get n  push 78  ge  branch 1
+    push BUF  get n  add  get name  get i  add  load8  store8
+    get n  push 1  add  set n
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push BUF  get n  add  push 0  store8
+  push SELF  push K_ALLOWED  push BUF  call host_cas10_put
+  push 1
+end
+
+export func meter_held -> i32
+  param out
+  param max
+  local i
+  block loop
+    get i  push HELDN  load  ge  branch 1
+    get i  get max  push 1  sub  ge  branch 1
+    get out  get i  add  push HELD  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get out  get i  add  push 0  store8
+  get i
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// on_pixels: 0                         
+// start_pixels: 11520000               
+// max_pixels: 23040000                 
+// on_read: 0                           
+// start_read: 1048576                  
+// max_read: 8388608                    
+// on_write: 0                          
+// start_write: 262144                  
+// max_write: 2097152                   
+// on_net_in: 0                         
+// start_net_in: 1048576                
+// max_net_in: 4194304                  
+// on_net_out: 0                        
+// start_net_out: 262144                
+// max_net_out: 1048576                 
+// allowed:                             

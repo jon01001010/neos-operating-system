@@ -1,0 +1,624 @@
+// cas9: 1
+// name: example_fractal_tree
+// version: 1
+// category: example
+// description: Fractal Tree - recursive branching with wind
+// format: nb
+// decoder: kernel
+// init: example_fractal_tree__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named fractal_tree.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_draw_stroke(i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global season f32 0
+global clickCool f32 0
+
+global example_fractal_tree__ran 0
+export func example_fractal_tree__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd call _rf call host_time_ms global_set _t0 pushf 0 global_set season pushf 0 global_set clickCool
+end
+
+export func example_fractal_tree_branch
+param x f32
+param y f32
+param angle f32
+param depth f32
+param maxD f32
+ get depth get maxD fgt if return end
+local windT f32
+ call _tm global_get _t0 sub i2f pushf 1000 fdiv set windT
+local wind f32
+ get windT pushf 0.8 fmul get y pushf 0.01 fmul fadd call _sn pushf 3 fmul get depth get maxD fdiv fmul set wind
+local a f32
+ get angle get wind fadd set a
+local brLen f32
+ pushf 80 get depth pushf 7 fmul fsub set brLen
+local x2 f32
+ get x get a call _sn get brLen fmul fadd set x2
+local y2 f32
+ get y get a call _cs get brLen fmul fsub set y2
+local thick f32
+ get maxD get depth fsub pushf 1 fadd set thick get thick f2i call _rf call host_draw_stroke global_get season pushf 0 feq if
+local g f32
+ pushf 80 get depth pushf 15 fmul fadd set g pushf 60 get g pushf 40 call _fi else global_get season pushf 1 feq if
+local r f32
+ pushf 180 get depth pushf 8 fmul fadd set r pushf 100 get depth pushf 8 fmul fsub set g get r get g pushf 30 call _fi else global_get season pushf 2 feq if pushf 90 pushf 70
+ pushf 55 call _fi else pushf 140 pushf 135 pushf 130 call _fi end end end get x get y get x2 get y2 call _li push 1 call _rf call host_draw_stroke get depth get maxD pushf 1 fsub fge
+ if global_get season pushf 0 feq if pushf 50 pushf 180 pushf 60 call _fi pushf 0.6 call _aa get x2 get y2 pushf 5 get depth pushf 0.3 fmul fsub call _ci else global_get season pushf 1
+ feq if
+local h f32
+ pushf 10 call _rn pushf 40 fmul fadd set h get h pushf 80 pushf 50 call _hs pushf 0.7 call _aa get x2 get y2 pushf 4 call _ci pushf 1 call _aa else global_get season pushf 3 feq
+ if pushf 230 pushf 240 pushf 255 call _fi pushf 0.8 call _aa get x2 get y2 pushf 3 call _ci end end end end
+local spread f32
+ pushf 0.4 get depth pushf 0.05 fmul fadd set spread get x2 get y2 get a get spread fsub get depth pushf 1 fadd get maxD
+call example_fractal_tree_branch
+ get x2 get y2 get a get spread fadd get depth pushf 1 fadd get maxD
+call example_fractal_tree_branch
+
+end
+
+export func example_fractal_tree_init
+ pushf 0 global_set season
+end
+
+export func example_fractal_tree_tick
+  global_get example_fractal_tree__ran
+  eqz
+  if
+  push 1
+  global_set example_fractal_tree__ran
+  call example_fractal_tree_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H global_get season pushf 0 feq if pushf 20 pushf 30 pushf 60 call _fi else global_get season pushf 1 feq if pushf 40 pushf 25 pushf 20 call _fi else global_get season pushf 2
+ feq if pushf 25 pushf 25 pushf 35 call _fi else pushf 35 pushf 40 pushf 55 call _fi end end end pushf 0 pushf 0 get W get H call _rc global_get season pushf 3 feq if
+ pushf 200 pushf 210 pushf 225 call _fi else pushf 30 pushf 50 pushf 25 call _fi end pushf 0 get H pushf 0.85 fmul get W get H pushf 0.15 fmul call _rc
+local maxDepth f32
+ pushf 8 set maxDepth get W pushf 2 fdiv get H pushf 0.85 fmul pushf 0 pushf 0 get maxDepth
+call example_fractal_tree_branch
+ global_get clickCool global_get _dt fsub global_set clickCool global_get _ck i2f pushf 0 fgt global_get clickCool pushf 0 fle and if global_get season pushf 1 fadd pushf 4 call _md global_set season pushf 0.5 global_set clickCool end call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _sn -> f32
+param a f32
+local b f32
+get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+get a pushf 1.5707963 fgt
+if
+pushf 3.1415927 get a fsub set a
+end
+get a pushf -1.5707963 flt
+if
+pushf -3.1415927 get a fsub set a
+end
+get a get a fmul set b
+get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+get b fmul pushf 8.3333333e-3 fadd
+get b fmul pushf -0.16666667 fadd
+get b fmul pushf 1 fadd  get a fmul
+end
+
+
+func _cs -> f32
+param a f32
+get a pushf 1.5707963 fadd call _sn
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _hc -> f32
+param n f32
+param h f32
+param l f32
+param a f32
+get n  get h pushf 30 fdiv  fadd pushf 12 call _md set n
+get l  get a  get n pushf 3 fsub  pushf 9 get n fsub  fmin pushf 1 fmin pushf -1 fmax  fmul  fsub
+pushf 255 fmul pushf 0.5 fadd
+end
+
+
+func _hs
+param a f32
+param b f32
+param c f32
+get a f2i i2f pushf 360 call _md set a
+get b f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set b
+get c f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set c
+get b  get c  pushf 1 get c fsub  fmin  fmul set b
+pushf 0 get a get c get b call _hc
+pushf 8 get a get c get b call _hc
+pushf 4 get a get c get b call _hc
+call _fi
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _li
+param a f32
+param b f32
+param c f32
+param d f32
+call _fk
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+call host_draw_line
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_fractal_tree_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _fk
+call _rf
+global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+if
+global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+call host_draw_stroke_color
+global_get _qs global_set _qb
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: fractal_tree
+//| // Fractal Tree - recursive branching with wind
+//| // Click to cycle seasons: green - autumn - bare - snow
+//| 
+//| let season = 0
+//| let clickCool = 0
+//| 
+//| // Recursive branch drawing
+//| func branch x y angle depth maxD,
+//|   if depth > maxD, return .
+//| 
+//|   let windT = time
+//|   let wind = sin (windT * 0.8 + y * 0.01) * 3 * (depth / maxD)
+//|   let a = angle + wind
+//| 
+//|   let brLen = 80 - depth * 7
+//|   let x2 = x + sin a * brLen
+//|   let y2 = y - cos a * brLen
+//| 
+//|   // Branch thickness
+//|   let thick = maxD - depth + 1
+//|   stroke thick
+//| 
+//|   // Branch color by season
+//|   if season == 0,
+//|     let g = 80 + depth * 15
+//|     fill 60 g 40
+//|   .
+//|   elif season == 1,
+//|     let r = 180 + depth * 8
+//|     let g = 100 - depth * 8
+//|     fill r g 30
+//|   .
+//|   elif season == 2,
+//|     fill 90 70 55
+//|   .
+//|   else,
+//|     fill 140 135 130
+//|   .
+//| 
+//|   line x y x2 y2
+//|   stroke 1
+//| 
+//|   // Leaves at tips
+//|   if depth >= maxD - 1,
+//|     if season == 0,
+//|       rgba 50 180 60 0.6
+//|       circle x2 y2 (5 - depth * 0.3)
+//|     .
+//|     elif season == 1,
+//|       let h = 10 + rand * 40
+//|       hsl h 80 50
+//|       alpha 0.7
+//|       circle x2 y2 4
+//|       alpha 1
+//|     .
+//|     elif season == 3,
+//|       rgba 230 240 255 0.8
+//|       circle x2 y2 3
+//|     .
+//|   .
+//| 
+//|   // Recurse - two branches
+//|   let spread = 0.4 + depth * 0.05
+//|   branch x2 y2 (a - spread) (depth + 1) maxD
+//|   branch x2 y2 (a + spread) (depth + 1) maxD
+//| .
+//| 
+//| func init,
+//|   season = 0
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//| 
+//|   // Sky by season
+//|   if season == 0, fill 20 30 60 .
+//|   elif season == 1, fill 40 25 20 .
+//|   elif season == 2, fill 25 25 35 .
+//|   else, fill 35 40 55 .
+//|   rect 0 0 W H
+//| 
+//|   // Ground
+//|   if season == 3,
+//|     fill 200 210 225
+//|   . else,
+//|     fill 30 50 25
+//|   .
+//|   rect 0 (H * 0.85) W (H * 0.15)
+//| 
+//|   // Tree
+//|   let maxDepth = 8
+//|   branch (W / 2) (H * 0.85) 0 0 maxDepth
+//| 
+//|   // Click to change season
+//|   clickCool -= dt
+//|   if click > 0 and clickCool <= 0,
+//|     season = (season + 1) % 4
+//|     clickCool = 0.5
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

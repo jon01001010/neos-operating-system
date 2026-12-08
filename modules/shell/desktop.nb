@@ -1,0 +1,5531 @@
+// cas9: 1
+// name: desktop
+// version: 4
+// category: service
+// description: window compositor, key router and launcher
+// format: nb
+// decoder: kernel
+// public: desktop_pump desktop_open_editor desktop_open desktop_close desktop_layout desktop_again desktop_win desktop_win_front desktop_win_close
+// memory: 6
+// init:
+// unload: no
+// host:
+// extern i32 button_touch()
+// extern void host_draw_alpha(i32)
+// extern void host_draw_clip(i32, i32, i32, i32)
+// extern void host_draw_limit(i32, i32, i32, i32)
+// extern void host_draw_origin(i32, i32)
+// extern void host_draw_present()
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern i32 host_time_ms()
+// extern i32 host_key_poll()
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kfn_count(i32)
+// extern i32 host_kfn_name(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_post(i32, i32, i32)
+// extern i32 host_call_ok()
+// extern i32 host_providers(i32)
+// extern i32 host_load_source(i32, i32)
+// extern i32 host_mod_unload(i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_has(i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern void host_draw_clip_poly(i32, i32, i32, i32, i32)
+// extern void host_draw_text_scale(i32)
+// extern void host_draw_face(i32)
+// extern i32 host_mod_lines(i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern i32 host_pointer_event()
+// extern i32 host_dirty_seq()
+//
+// The desktop owns the screen and the keyboard. The boot loop calls
+// desktop_pump; it returns how many milliseconds may pass before it
+// needs to run again, so nothing executes while the system is idle.
+//
+// APPS ARE DISCOVERED, NOT LISTED. Any module registered with the kernel
+// that exports <p>_set_pos(x, y) and <p>_tick() is an app and shows up
+// in the launcher. Optional exports add behaviour:
+//   <p>_set_size(w, h)      told the client area size before each paint
+//   <p>_handle_key(ch)      receives keys while its window has focus
+//   <p>_interval() -> ms    repaint period (a clock returns 1000)
+//   <p>_pref_w/_pref_h()    preferred client size for a new window
+//   <p>_buf_len/_byte_at(i) source text that Ctrl-G loads as a module
+// A module exporting only tick() is hosted too: it draws with (0,0) at
+// the top-left of its window.
+//
+// EVERY OTHER MODULE OPENS IN A WINDOW TOO, drawn by the winedit module
+// from the module's own Cas10 footer. Modules need no drawing code of
+// their own. Ctrl-O opens the winedit window of the focused app; in a
+// window that already shows a parameter form, winedit takes Ctrl-O and
+// shows the list of all modules instead. Every NB module, the desktop
+// included, has an entry here, so any of them can be opened.
+//
+// OTHER MODULES ASK FOR WINDOWS THROUGH THE KERNEL:
+//   desktop_open_editor(name)   the module's parameter window (Ctrl-O)
+//   desktop_open(name)          its own window, as the Ctrl-L menu opens it
+// both return the module's entry, or -1 if there is no such module.
+//   desktop_close(name)         every window of it closed
+// THE OPEN WINDOWS are the desktop's own table (one list); the open
+// windows list (openlist.nb, opened by a hold on the NEos badge, a right
+// click on it, or Ctrl-K) reads it through:
+//   desktop_win(n, out, max)    the n-th open window in the bar's order:
+//                               its module's name into out; what it
+//                               shows: 0 or 1 the module's own window,
+//                               2 its parameter page; -1 none
+//   desktop_win_front(n)        that window to the front (shown)
+//   desktop_win_close(n)        that window closed, as its close mark or
+//                               Ctrl-W does (never an unload: the
+//                               module's park key decides its memory)
+//
+// THE MODULE MENU (Ctrl-L) lists every entry: apps first, then documents
+// and pictures, then what is still to do, then the rest (system and
+// library modules), each group by name; its title says how many there
+// are. Up/Down move, Left/Right move a page, a letter or digit jumps to
+// the next name starting with it, Enter opens.
+//
+// A MODULE THAT IS NOT NB TEXT IS DRAWN BY ITS DECODER. If the Cas9
+// header names a decoder other than the kernel (a picture says
+// `format: png`, `decoder: png`), the window's content is painted by
+// calling <decoder>_paint(name, x, y, w, h) through the kernel.
+//
+// Every call into another module goes through the kernel and names
+// only the function (host_call): the kernel finds the module that
+// provides it, so the desktop knows no other module by name.
+// The calls that paint a self-drawn app (set_pos, set_size, redraw,
+// tick) are posted (host_post): if the kernel runs the app on
+// another core, the desktop does not wait for it, and what the app drew
+// in its last finished tick is drawn in its window instead. On the
+// desktop's own core a posted call is an ordinary call.
+//
+// HOW A WINDOW LOOKS COMES FROM THE MODULE'S CAS10, and each part is
+// drawn by its own module:
+//   frame   the frame, title bar, shadow and glow (sides, frame_style,
+//           frame_color, title, label_color, hint_color, shadow_*, glow)
+//   scroller  how far the content is scrolled, both ways, and the
+//           scrollbars (scroll_x, scroll_y, scrollbar, follow_end)
+//   source  the module's .nb text instead of its content (show_source);
+//           Ctrl-S switches it
+// The colours are the background and the font colour: bg (or a gradient
+// from bg_top to bg_bot) fills the window, and label_color is the colour
+// text starts in; hint_color is for secondary text. font chooses the
+// typeface (see the fonts module) and font_size the size (8 = normal,
+// 16 = double). No two windows need look alike.
+//
+// ICONS. A module whose footer says icon_show: 1 has an icon on the
+// desktop, drawn by the icon module. THE ICON RULE (one place: here,
+// icon_wanted; the same on the Pi and the watch): icon_show 1 shows it
+// (a tap opens its window, or its parameter page when it has none, as a
+// service's); 0 hides it on purpose (a folder's members say 0 and
+// group: NAME, and are in their folder); auto (the default cas10.nb
+// gives every footer) shows it when it has a window (draws itself, has
+// a view, or a decoder draws it), is an app, system tool, document,
+// picture or program, is not a stub and is in no folder group; services,
+// libraries, data, devices, faces, examples never on their own. Ctrl-P moves to the icons: arrows
+// choose one, Enter opens it. A click opens one; dragged, it goes to the
+// cell where it is let go (the icon there swaps with it), and its place
+// is kept in its own footer as `icon_place: col row` (empty: placed
+// automatically, in order). The first drag keeps every icon where it is
+// then. The compact layout's home screen ignores icon_place.
+//
+// FOLDERS. A module of category folder (decoder: folder) is drawn by the
+// folder module: its window shows the icons of the modules whose footer
+// says `group: <folder name>`, and a click on one opens it
+// (<decoder>_click). A group that names no module yet gets a folder made
+// for it (folder_sync, when a footer changes).
+//
+// THE REST OF THE SCREEN IS DRAWN BY ITS OWN MODULES TOO, each with its
+// look in its own Cas10 footer. The desktop decides what is shown and
+// tells them; it draws none of it and holds none of their colours:
+//   wallpaper  the background, and the hint when no window is open
+//   taskbar    the bar at the bottom; it also says how high the bar is
+//   launcher   the Ctrl-L module menu; it also says how many rows fit
+//
+// THE POINTER. A module that draws something also says what is where:
+// the desktop asks taskbar_hit, launcher_hit, frame_hit and icon_hit what
+// is under the pointer and decides what a click there does. Left press:
+// focus, move by the title bar, resize by the corner grip, close, open an
+// icon or a menu row. Right press: the parameters of what is under it.
+// The wheel scrolls the window under the pointer (or the focused one),
+// or the menu while it is open. The scroller module says what of its
+// scrollbars is under the pointer: a click on a track pages, a thumb is
+// dragged.
+//
+// SCROLLING. Every window's content is scrolled by the scroller module
+// (one slot per window). Before a paint the desktop tells it the content
+// area and asks how much of it the content may use and at what offsets;
+// the module that draws the content returns how tall it is (and says how
+// wide with <drawer>_content_w), and the desktop passes that on. If that
+// changes what is visible (a bar appears, the end moved), the content is
+// drawn again at once.
+// A module whose header names `// click: fn` is told about clicks in its
+// window's content: winedit_hit says which cell of what it drew is under
+// the pointer, and fn(col, row) is called with it, again for each new
+// cell while the button is held.
+//
+// WINDOW LAYOUT IS NOT STORED HERE. Whether an app's window is open, and
+// where, are parameters in that app's own Cas10 footer (open, x, y, w, h,
+// focus). The desktop reads them when it opens a window and writes them
+// when the window is moved, resized, opened or closed.
+//
+// THE COMPACT LAYOUT is for small screens (a 480x320 panel, a 170x320
+// portrait one). This module's own footer key `layout` says which layout
+// is used: desktop, compact, or auto (the default): compact when the
+// screen is narrower than 640 pixels or taller than wide. It is read at
+// boot and again whenever a footer changes, so changing it switches at
+// once; desktop_layout(n) sets it (0 auto, 1 desktop, 2 compact; -1 only
+// asks) and says whether the compact layout is in use, for a settings
+// module or the terminal (`call desktop_layout 2`). In the compact layout:
+//   - one window at a time, full screen above the bar, whatever its
+//     footer's x, y, w, h say (they are kept, not changed, for the
+//     desktop layout); Ctrl-N shows the next window, Ctrl-W closes and
+//     the window under it is shown; moving and resizing do nothing
+//   - the home screen: with no window open, or after Ctrl-P or a click
+//     on the NEos badge, the icons fill the screen as a grid sized to it
+//     (a page at a time; arrows choose, Enter opens, Ctrl-N or Esc go
+//     back to the window). By touch (home_touch_step): a tap opens, a
+//     swipe left or right turns the page (dots at the bottom, drawn by
+//     wallpaper_dots), a hold then a move drags an icon; let go on
+//     another icon it goes into that folder, or a folder of the two is
+//     made (folder_merge in the folder module)
+//   - the bar shows only the badge, the shown window's name, a close
+//     mark (unless the taskbar's `marks: 0`: the watch), the status
+//     icons and the time (taskbar_title); a click on the name shows the
+//     next window, on the close mark (taskbar_hit -5) closes the window
+//     shown (its frame is bare: no close mark)
+//   - THE BADGE, either layout: a tap (let go before this footer's
+//     hold_ms, 400) does what it always did (compact: the home screen;
+//     the desktop layout: the Ctrl-L menu); held that long, the open
+//     windows list opens (openlist.nb: each window's name, its
+//     parameters, close). A right click on the badge and Ctrl-K open
+//     it too (badge_step)
+//   - a click on a status icon (taskbar_hit -10-k, either layout) opens
+//     the window of the module named by word k of the taskbar's
+//     status_icons
+//   - a sideways swipe on the window shown (a tap waits for its release,
+//     up or down scrolls) turns to the next or previous module of the
+//     same category, when that category is a word of this footer's
+//     `swipe` (default: face, the watch faces); their `open` keys
+//     remember which is shown (win_swipe). Otherwise it is a tap.
+//   - the Ctrl-L menu fills the screen (launcher_full)
+//   - the footers' places are not scaled to the screen (scale_layout)
+
+// ── State ────────────────────────────────────────────────────────────
+const S_NAPPS 0
+const S_FOCUS 4
+const S_DIRTY 8
+const S_MODE 12
+const S_SEL 16
+const S_W 20
+const S_H 24
+const S_ZTOP 28
+const S_MIN 32
+const S_BOOT 36
+const S_BARDIRTY 40
+const S_WD 44
+const S_PAINTED 48
+// 1 once the module menu's scroller slot is open (MENU_SLOT: the
+// windows use 0-11, their side panels 16-27)
+const S_MOPEN 52
+const MENU_SLOT 15
+const S_ISEL 56
+const S_NICON 60
+const S_BARH 64
+const S_DSEQ 92
+const S_KMODS 88
+const S_DRAG 68
+const S_DOX 72
+const S_DOY 76
+const S_MROWS 80
+const S_DKIND 84
+const S_CWID 100
+// 1 while the compact layout is in use (see "THE COMPACT LAYOUT")
+const S_COMPACT 104
+// the home screen's grid in the compact layout (grid_layout)
+const S_GCW 108
+const S_GCH 112
+const S_GCOLS 116
+const S_GROWS 120
+const S_GX 124
+const S_GY 128
+// an icon held by the left button (app index, -1 none); whether it has
+// moved from where it was pressed, where it was pressed, and where the
+// pointer is now
+const S_IDRAG 132
+const S_IMOVED 136
+const S_IPX0 140
+const S_IPY0 144
+const S_IPX 148
+const S_IPY 152
+// the desktop layout's icon grid: columns, rows (icon_layout)
+const S_ICOLS 156
+const S_IROWS 160
+// the folder an icon being dragged came out of (app index), -1 none
+const S_IFROM 164
+// a window asked to be painted once more (desktop_again), and the pass count
+const S_AGAIN 168
+const S_PASS 172
+// the compact home screen's touch: held, a swipe, when it was pressed
+const S_HHELD 176
+const S_HSWIPE 180
+const S_HT0 184
+// the on-screen keyboard (compact layout): shown, and its height
+const S_KBD 188
+const S_KBH 192
+// whether the window shown took text at the last tap (1), and which
+const S_KTT 196
+// a tap in a compact window waits for the release: a move first scrolls
+// (S_REPLAY: the tap given again, as it was, once let go in place)
+const S_REPLAY 200
+const S_TAPX 204
+const S_TAPY 208
+const S_TMOVED 216
+// the scroller's slot the finger, a bar or the wheel moves: the window's,
+// or its second part (a side panel: scroller_at)
+const S_TSLOT 212
+// BACKGROUND JOBS (a general mechanism): a module exporting
+// <name>_background is called while its footer's `background` is above
+// 0, that many ms apart, window or not; it sets 0 when its job is done
+// (wifi joining a saved network after boot). Quiet: nothing is called
+// while every `background` is 0.
+const BGN 220
+// a press on the NEos badge, waiting to be a tap or a hold (badge_step):
+// held (1), and when it was pressed
+const S_BHELD 300
+const S_BT0 304
+const BGL 224
+const BG_MAX 8
+const BGD 256
+
+const APPS 131072
+const OLDAPPS 229376
+const ORDER 327680
+// the icons' order: system modules, then apps, then the rest, by name
+const IORDER 331776
+// the desktop layout's icon cells: CELLS[cell] is 1 + the icon number
+// placed there (0: empty); ICELL[n] is icon n's cell (-1: no room).
+// Cell c is column c / rows, row c mod rows.
+const CELLS 339968
+const ICELL 344064
+const MAX_CELLS 1024
+// the name of the newest module, to notice one replacing another
+const KLASTB 348160
+const APP_SZ 96
+const MAX_APPS 1000
+const A_PFX 24
+const A_FLAGS 48
+const A_IVAL 52
+const A_PW 56
+const A_PH 60
+const A_RANK 64
+const A_ICON 68
+const A_IGRP 72
+
+const WINS 8192
+const WIN_SZ 64
+const MAX_WINS 12
+const W_APP 4
+const W_X 8
+const W_Y 12
+const W_W 16
+const W_H 20
+const W_Z 24
+const W_DUE 28
+const W_DEAD 32
+const W_KIND 36
+const W_TH 44
+// the window's place in the desktop layout, kept while the compact
+// layout shows it full screen
+const W_DX 48
+
+const FNBUF 9216
+const ARGS 9344
+const DECBUF 9600
+const DECFN 9632
+const TITLEB 9700
+// win_swipe: the shown module's category, and this footer's `swipe` words
+const SWCAT 10240
+const SWLIST 10272
+// icon_wanted: a footer's icon_show, a header's category
+const ICONB 11264
+const ICATB 11296
+// host_dirty_seq + 1 when the icons were last read (0: never)
+const ISEQ 11328
+const SRCBUF 16384
+const SRCMAX 16000
+
+const F_SIZE 1
+const F_KEY 2
+const F_IVAL 4
+const F_PREF 8
+const F_SRC 16
+const F_BARE 32
+const F_STUB 64
+const F_EDIT 128
+const F_REDRAW 256
+const F_DECODE 512
+const F_CONTENT 1024
+
+const TITLE_H 24
+
+// keys the console and the USB keyboard give for keys that have no
+// character (see host/host_sys.c and init/kernel_main.c)
+const K_HOME 256
+const K_END 257
+const K_PGUP 258
+const K_PGDN 259
+const K_SLEFT 260
+const K_SRIGHT 261
+
+string SFX_SET_POS "_set_pos"
+string SFX_TICK "_tick"
+string SFX_GLOBALS "__globals_init"
+string P_GLOW "glow"
+string P_FSLICE "frame_slice"
+string K_TEMP "temp"
+string SFX_SET_SIZE "_set_size"
+string SFX_KEY "_handle_key"
+string SFX_IVAL "_interval"
+string SFX_PW "_pref_w"
+string SFX_PH "_pref_h"
+string SFX_BUFLEN "_buf_len"
+string SFX_BYTEAT "_byte_at"
+string SFX_STUB "_stub"
+string SFX_REDRAW "_redraw"
+string SFX_CONTENT_H "_content_h"
+string SFX_CONTENT_W "_content_w"
+string P_SIDES "sides"
+string P_ICON "icon_show"
+string P_IPLACE "icon_place"
+string STR_FOLDER_SYNC "folder_sync"
+string STR_FOLDER_NEW "folder_new"
+string STR_FOLDER_MERGE "folder_merge"
+string STR_KB_HEIGHT "keyboard_height"
+string STR_KB_DRAW "keyboard_draw"
+string STR_KB_HIT "keyboard_hit"
+string STR_PASTE_CH "paste_char"
+string K_KEYBOARD "keyboard"
+string V_TEXTV "text "
+string V_PIXELS "pixels"
+string STR_WALL_DOTS "wallpaper_dots"
+string STR_WIFI "wifi"
+// the taskbar's list of status icons (a click on one opens its module)
+string STR_TASKBAR "taskbar"
+string K_STATUS_ICONS "status_icons"
+string STR_STATUS_DEF "wifi battery bluetooth"
+string K_GROUP "group"
+string V_FOLDER "folder"
+string V_NONE ""
+string SFX_CLICK "_click"
+string STR_TICK "tick"
+string STR_SELF "desktop"
+string STR_APPS "All modules: "
+string STR_HINT "^L open ^P icons ^N next ^W close ^E move ^O edit ^S source"
+string STR_MOVE "Arrows move  -/+ width  [/] height  Enter done"
+string STR_MENU "Enter open  a-z jump  Esc cancel"
+string STR_EMPTY "Press Ctrl-L to open an application"
+string STR_RUNFN "run_focused_line"
+string K_OPEN "open"
+string K_X "x"
+string K_Y "y"
+string K_W "w"
+string K_H "h"
+string K_LAYW "layout_w"
+string K_LAYH "layout_h"
+string K_FOCUS "focus"
+string K_VIEW "view"
+string K_FORMAT "format"
+string K_DECODER "decoder"
+string V_KERNEL "kernel"
+string SFX_PAINT "_paint"
+string SFX_LAUNCH "_launch"
+string SFX_DKEY "_key"
+string K_CATEGORY "category"
+string K_INTERVAL "interval"
+string K_STUB "stub"
+string V_APP "app"
+string V_SYSTEM "system"
+string V_DOCUMENT "document"
+string V_PICTURE "picture"
+string V_PROGRAM "program"
+string V_CODE "code "
+string STR_WE_OPEN "winedit_open"
+string STR_WE_PAINT "winedit_paint"
+string STR_WE_KEY "winedit_key"
+string STR_WE_HIT "winedit_hit"
+string STR_WE_ONB "winedit_on_button"
+string STR_WE_CLICK "winedit_click"
+string K_CLICK "click"
+string SFX_CELL "_cell"
+string STR_FRAME_DRAW "frame_draw"
+string STR_FRAME_BODY "frame_body"
+string STR_FRAME_STOPPED "frame_stopped"
+string STR_FRAME_GRIP "frame_grip"
+string STR_FRAME_HIT "frame_hit"
+string STR_SOURCE_PAINT "source_paint"
+string STR_SOURCE_W "source_content_w"
+string STR_SOURCE_BACK "source_back"
+string STR_WE_W "winedit_content_w"
+string STR_SCR_OPEN "scroller_open"
+string STR_SCR_MAXY "scroller_max_y"
+string STR_SCR_MAXX "scroller_max_x"
+string STR_SCR_AREA "scroller_area"
+string STR_SCR_CONTENT "scroller_content"
+string STR_SCR_X "scroller_x"
+string STR_SCR_Y "scroller_y"
+string STR_SCR_VW "scroller_view_w"
+string STR_SCR_VH "scroller_view_h"
+string STR_SCR_DRAW "scroller_draw"
+string STR_SCR_HIT "scroller_hit"
+string STR_SCR_GRAB "scroller_grab"
+string STR_SCR_DRAG "scroller_drag"
+string STR_SCR_DROP "scroller_drop"
+string STR_SCR_BY "scroller_by"
+string STR_SCR_TOUCH "scroller_touch"
+string STR_SCR_PAN "scroller_pan"
+string STR_SCR_AT "scroller_at"
+string STR_SCR_PAGE "scroller_page"
+string STR_SCR_HOME "scroller_home"
+string STR_SCR_END "scroller_end"
+string P_SCROLLX "scroll_x"
+string P_SRC "show_source"
+string P_SCROLL "scroll_y"
+string P_FONT "font_size"
+string P_FACE "font"
+string STR_ICON_DRAW "icon_draw"
+string STR_ICON_HIT "icon_hit"
+string STR_PICK "Arrows choose  Enter open  Esc done"
+string STR_WALL_DRAW "wallpaper_draw"
+string STR_WALL_HINT "wallpaper_hint"
+string STR_BAR_HEIGHT "taskbar_height"
+string STR_BAR_BEGIN "taskbar_begin"
+string STR_BAR_COUNT "taskbar_count"
+string STR_BAR_BUTTON "taskbar_button"
+string STR_BAR_END "taskbar_end"
+string STR_BAR_HIT "taskbar_hit"
+string STR_OPENLIST "openlist"
+string K_HOLD "hold_ms"
+string STR_MENU_ROWS "launcher_rows"
+string STR_MENU_BEGIN "launcher_begin"
+string STR_MENU_ROW "launcher_row"
+string STR_MENU_END "launcher_end"
+string STR_MENU_HIT "launcher_hit"
+string STR_MENU_FULL "launcher_full"
+string STR_MENU_RH "launcher_row_h"
+string STR_MENU_NAME "launcher"
+string STR_SCR_SHOWROW "scroller_show_row"
+string STR_LIST_KEY "list_key"
+string STR_BAR_TITLE "taskbar_title"
+string STR_ICON_CW "icon_cell_w"
+string SFX_BG "_background"
+string K_BG "background"
+string STR_GRID_COLS "icon_grid_cols"
+string STR_GRID_X "icon_grid_x"
+string STR_ICON_CH "icon_cell_h"
+string STR_NONE ""
+string K_LAYOUT "layout"
+string K_SWIPE "swipe"
+string V_FACE "face"
+string K_INSET_X "inset_x"
+string K_INSET_TOP "inset_top"
+string K_HINSET_TOP "home_inset_top"
+string V_COMPACT "compact"
+string V_DESKTOP "desktop"
+string V_AUTO "auto"
+
+// ── Strings ──────────────────────────────────────────────────────────
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// copy NUL-terminated src to dst (with the NUL); returns length
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// 1 if string s (length sl) ends with t
+func ends_with -> i32
+  param s
+  param sl
+  param t
+  local tl
+  local r
+  get t  call slen  set tl
+  get sl  get tl  ge
+  if
+    get s  get sl  add  get tl  sub  get t  call seq  set r
+  end
+  get r
+end
+
+// 1 if s starts with p
+func starts_with -> i32
+  param s
+  param p
+  local i
+  local c
+  local r
+  push 1  set r
+  block loop
+    get p  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  get s  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// <0, 0 or >0 as string a sorts before, with or after string b
+func scmp -> i32
+  param a
+  param b
+  local i
+  local ca
+  local cb
+  block loop
+    get a  get i  add  load8  set ca
+    get b  get i  add  load8  set cb
+    get ca  get cb  ne
+    if
+      get ca  get cb  sub  return
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the decimal digits of v (0 or more) at addr, then a NUL
+func putnum
+  param a
+  param v
+  local d
+  local t
+  push 1  set d
+  get v  set t
+  block loop
+    get t  push 10  lt  branch 1
+    get t  push 10  div  set t
+    get d  push 1  add  set d
+    jump 0
+  end end
+  get a  get d  add  push 0  store8
+  block loop
+    get d  eqz  branch 1
+    get d  push 1  sub  set d
+    get a  get d  add  get v  push 10  mod  push 48  add  store8
+    get v  push 10  div  set v
+    jump 0
+  end end
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+// ── Tables ───────────────────────────────────────────────────────────
+func app_at -> i32
+  param i
+  push APPS  get i  push APP_SZ  mul  add
+end
+
+func win_at -> i32
+  param i
+  push WINS  get i  push WIN_SZ  mul  add
+end
+
+func app_flags -> i32
+  param app
+  get app  push A_FLAGS  add  load
+end
+
+// index of the app whose module is named `name`, or -1
+func app_find -> i32
+  param name
+  local i
+  local n
+  local r
+  push -1  set r
+  push S_NAPPS  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call app_at  get name  call seq
+    if
+      get i  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// ── Calling apps through the kernel ──────────────────────────────────
+// FNBUF = app prefix + suffix (a bare app has no prefix: "_tick" -> "tick")
+func mkfn
+  param app
+  param sfx
+  local n
+  push FNBUF  get app  push A_PFX  add  call scpy  set n
+  get n  eqz
+  if
+    get sfx  push 1  add  set sfx
+  end
+  push FNBUF  get n  add  get sfx  call scpy  drop
+end
+
+func acall -> i32
+  param app
+  param sfx
+  param n
+  get app  get sfx  call mkfn
+  push FNBUF  push ARGS  get n  push 0  call host_call
+end
+
+func acall0 -> i32
+  param app
+  param sfx
+  get app  get sfx  push 0  call acall
+end
+
+// the same, posted: the result is not needed (0, or -1 if it failed)
+func apost -> i32
+  param app
+  param sfx
+  param n
+  get app  get sfx  call mkfn
+  push FNBUF  push ARGS  get n  call host_post
+end
+
+func apost0 -> i32
+  param app
+  param sfx
+  get app  get sfx  push 0  call apost
+end
+
+func apost2 -> i32
+  param app
+  param sfx
+  param a
+  param b
+  push ARGS  get a  store
+  push ARGS  push 4  add  get b  store
+  get app  get sfx  push 2  call apost
+end
+
+func acall1 -> i32
+  param app
+  param sfx
+  param a
+  push ARGS  get a  store
+  get app  get sfx  push 1  call acall
+end
+
+func acall2 -> i32
+  param app
+  param sfx
+  param a
+  param b
+  push ARGS  get a  store
+  push ARGS  push 4  add  get b  store
+  get app  get sfx  push 2  call acall
+end
+
+// ── Calling the modules that draw the screen ─────────────────────────
+// call function fn, whichever module provides it (the kernel finds it),
+// with the n numbers in ARGS
+func mcall -> i32
+  param fn
+  param n
+  get fn  push ARGS  get n  push 0  call host_call
+end
+
+// the same, where the first of the n arguments is a string
+func mcall_s -> i32
+  param fn
+  param n
+  get fn  push ARGS  get n  push 1  call host_call
+end
+
+// ask the taskbar module how high the bar is (0 if there is no bar)
+func bar_layout
+  local h
+  push STR_BAR_HEIGHT  push 0  call mcall  set h
+  call host_call_ok  eqz  get h  push 0  lt  or
+  if
+    push 0  set h
+  end
+  push S_BARH  get h  store
+end
+
+// ── Modules shown by a decoder ───────────────────────────────────────
+// A module whose Cas9 header names a decoder other than the kernel (a
+// picture: `format: png`, `decoder: png`) has no code and is not shown
+// by winedit: the decoder module paints its window. The convention is
+// one function, <decoder>_paint(name, x, y, w, h), so a new format needs
+// only its decoder module.
+
+// 1 if the app's header names a decoder module; its name is left in DECBUF
+func decoder_of -> i32
+  param app
+  push DECBUF  push 0  store8
+  get app  push K_DECODER  push DECBUF  push 24  call host_cas9_get  push 0  le
+  if
+    push 0
+    return
+  end
+  push DECBUF  push V_KERNEL  call seq  eqz
+end
+
+// ask the app's decoder to paint it in the rectangle: how tall what it
+// drew is (its width is left in S_CWID), or -1 if it could not
+func decoder_paint -> i32
+  param app
+  param x
+  param y
+  param w
+  param h
+  local n
+  local r
+  get app  call decoder_of  eqz
+  if
+    push -1
+    return
+  end
+  push DECFN  push DECBUF  call scpy  set n
+  push DECFN  get n  add  push SFX_PAINT  call scpy  drop
+  push ARGS  get app  store
+  push ARGS  push 4  add  get x  store
+  push ARGS  push 8  add  get y  store
+  push ARGS  push 12  add  get w  store
+  push ARGS  push 16  add  get h  store
+  push DECFN  push ARGS  push 5  push 1  call host_call  set r
+  call host_call_ok  eqz
+  if
+    push -1
+    return
+  end
+  // how wide: <decoder>_content_w(), if it says
+  push DECFN  get n  add  push SFX_CONTENT_W  call scpy  drop
+  push S_CWID  push DECFN  push ARGS  push 0  push 0  call host_call  store
+  call host_call_ok  eqz
+  if
+    push S_CWID  push 0  store
+  end
+  get r
+end
+
+// the module at screen (x, y) in the window of an app drawn by its
+// decoder: <decoder>_click(name, x, y) says which one is there (a folder's
+// member), by its kernel index. Its app index, or -1.
+func decoder_member -> i32
+  param app
+  param x
+  param y
+  local n
+  local r
+  get app  call decoder_of  eqz
+  if
+    push -1  return
+  end
+  push DECFN  push DECBUF  call scpy  set n
+  push DECFN  get n  add  push SFX_CLICK  call scpy  drop
+  push ARGS  get app  store
+  push ARGS  push 4  add  get x  store
+  push ARGS  push 8  add  get y  store
+  push DECFN  push ARGS  push 3  push 1  call host_call  set r
+  call host_call_ok  eqz  get r  push 0  lt  or
+  if
+    push -1  return
+  end
+  get r  push FNBUF  push 60  call host_kmod_name  set n
+  get n  push 1  lt
+  if
+    push -1  return
+  end
+  push FNBUF  get n  add  push 0  store8
+  push FNBUF  call app_find
+end
+
+// 1 if app index ai is a folder (its header says category: folder)
+func is_folder -> i32
+  param ai
+  get ai  push 0  lt
+  if
+    push 0  return
+  end
+  push FNBUF  push 0  store8
+  get ai  call app_at  push K_CATEGORY  push FNBUF  push 16  call host_cas9_get  drop
+  push FNBUF  push V_FOLDER  call seq
+end
+
+// put module ai in folder fi: its group is the folder's name, and its
+// icon leaves the desktop (it is in the folder now)
+func into_folder
+  param ai
+  param fi
+  get ai  call app_at  push K_GROUP  get fi  call app_at  call host_cas10_put
+  get ai  call app_at  push P_ICON  push 0  call host_cas10_set
+  push S_DIRTY  push 1  store
+end
+
+// ── App discovery ────────────────────────────────────────────────────
+// 1 if FNBUF == app prefix + sfx
+func fn_is -> i32
+  param app
+  param sfx
+  local pl
+  local r
+  get app  push A_PFX  add  call slen  set pl
+  push FNBUF  get app  push A_PFX  add  call starts_with
+  if
+    push FNBUF  get pl  add  get sfx  call seq  set r
+  end
+  get r
+end
+
+func scan_apps
+  local n
+  local i
+  local app
+  local nf
+  local j
+  local l
+  local pl
+  local flags
+  local na
+  local found
+  local forge
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get na  push MAX_APPS  ge  branch 1
+    get na  call app_at  set app
+    get i  get app  push 23  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      get app  get l  add  push 0  store8
+      get app  call host_kfn_count  set nf
+      push 0  set found
+      push 0  set flags
+      get app  push A_PFX  add  push 0  store8
+
+      // pass 1: the prefix comes from <p>_set_pos; else a bare tick
+      push 0  set forge
+      push 0  set j
+      block loop
+        get j  get nf  ge  branch 1
+        get app  get j  push FNBUF  push 47  call host_kfn_name  set l
+        get l  push 0  gt
+        if
+          push FNBUF  get l  add  push 0  store8
+          push FNBUF  get l  push SFX_SET_POS  call ends_with
+          if
+            get l  push 8  sub  set pl
+            get pl  push 0  gt  get pl  push 23  lt  and
+            if
+              push FNBUF  get pl  add  push 0  store8
+              get app  push A_PFX  add  push FNBUF  call scpy  drop
+              push 1  set found
+            end
+          else
+            push FNBUF  push STR_TICK  call seq
+            if
+              get flags  push F_BARE  or  set flags
+            end
+            // <module name>__globals_init: an Opcode program made in the
+            // IDE, whose functions carry its module's name; it is an app
+            // if it has <name>_tick (pass 2)
+            push FNBUF  get app  call starts_with
+            if
+              get app  call slen  set pl
+              push FNBUF  get pl  add  push SFX_GLOBALS  call seq  get pl  push 23  lt  and
+              if
+                get app  push A_PFX  add  get app  call scpy  drop
+                push 1  set found
+                push 1  set forge
+              end
+            end
+          end
+        end
+        get j  push 1  add  set j
+        jump 0
+      end end
+
+      get found
+      if
+        // pass 2: capabilities of a <p>_* app
+        push 0  set found
+        push 0  set flags
+        push 0  set j
+        block loop
+          get j  get nf  ge  branch 1
+          get app  get j  push FNBUF  push 47  call host_kfn_name  set l
+          get l  push 0  gt
+          if
+            push FNBUF  get l  add  push 0  store8
+            get app  push SFX_TICK  call fn_is
+            if
+              push 1  set found
+            end
+            get app  push SFX_SET_SIZE  call fn_is
+            if
+              get flags  push F_SIZE  or  set flags
+            end
+            get app  push SFX_KEY  call fn_is
+            if
+              get flags  push F_KEY  or  set flags
+            end
+            get app  push SFX_IVAL  call fn_is
+            if
+              get flags  push F_IVAL  or  set flags
+            end
+            get app  push SFX_PW  call fn_is
+            if
+              get flags  push F_PREF  or  set flags
+            end
+            get app  push SFX_BUFLEN  call fn_is
+            if
+              get flags  push F_SRC  or  set flags
+            end
+            get app  push SFX_STUB  call fn_is
+            if
+              get flags  push F_STUB  or  set flags
+            end
+            get app  push SFX_REDRAW  call fn_is
+            if
+              get flags  push F_REDRAW  or  set flags
+            end
+            get app  push SFX_CONTENT_H  call fn_is
+            if
+              get flags  push F_CONTENT  or  set flags
+            end
+          end
+          get j  push 1  add  set j
+          jump 0
+        end end
+        // an Opcode program draws from its window's corner, as a bare
+        // app does (its tick is <name>_tick)
+        get forge
+        if
+          get flags  push F_BARE  or  set flags
+        end
+      else
+        // bare app: only tick()
+        get flags  push F_BARE  and
+        if
+          push 1  set found
+        else
+          // no drawing code of its own: winedit draws it, if it is an
+          // NB module (host services have no Cas9 header)
+          get app  push K_FORMAT  push FNBUF  push 16  call host_cas9_get  push 0  ge
+          if
+            push 1  set found
+            push F_EDIT  set flags
+            // not the kernel's format: its decoder module draws it
+            get app  call decoder_of
+            if
+              get flags  push F_DECODE  or  set flags
+            end
+          end
+        end
+      end
+
+      get found
+      if
+        // menu rank: 0 apps, 1 documents, 2 unfinished, 3 everything else
+        push 0  set l
+        get flags  push F_STUB  and
+        if
+          push 2  set l
+        end
+        get flags  push F_EDIT  and
+        if
+          push 3  set l
+          get app  push K_VIEW  call host_cas10_has
+          if
+            push 1  set l
+          end
+          get flags  push F_DECODE  and
+          if
+            push 1  set l
+          end
+          push FNBUF  push 0  store8
+          get app  push K_CATEGORY  push FNBUF  push 16  call host_cas9_get  drop
+          // system tools are listed with the apps
+          push FNBUF  push V_APP  call seq  push FNBUF  push V_SYSTEM  call seq  or
+          if
+            push 0  set l
+          end
+          get app  push K_STUB  call host_cas10_has
+          if
+            push 2  set l
+            get flags  push F_STUB  or  set flags
+          end
+        end
+        get app  push A_RANK  add  get l  store
+        // icon group: 0 system, 1 app, 2 anything else
+        push FNBUF  push 0  store8
+        get app  push K_CATEGORY  push FNBUF  push 16  call host_cas9_get  drop
+        push 2  set l
+        push FNBUF  push V_SYSTEM  call seq
+        if
+          push 0  set l
+        end
+        push FNBUF  push V_APP  call seq
+        if
+          push 1  set l
+        end
+        get app  push A_IGRP  add  get l  store
+        get app  push A_FLAGS  add  get flags  store
+        get app  push A_ICON  add  get app  call icon_wanted  store
+        get app  push A_IVAL  add  get app  push K_INTERVAL  push 0  call host_cas10_get  store
+        get flags  push F_IVAL  and
+        if
+          get app  push A_IVAL  add  get app  push SFX_IVAL  call acall0  store
+        end
+        get flags  push F_PREF  and
+        if
+          get app  push A_PW  add  get app  push SFX_PW  call acall0  store
+          get app  push A_PH  add  get app  push SFX_PH  call acall0  store
+        end
+        get na  push 1  add  set na
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_NAPPS  get na  store
+  push ISEQ  push 0  store
+  call build_order
+  call bg_scan
+end
+
+// the apps with a background job (<name>_background exported)
+func bg_scan
+  local i
+  local n
+  local k
+  local app
+  push S_NAPPS  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get k  push BG_MAX  ge  branch 1
+    get i  call app_at  set app
+    push DECFN  get app  call scpy  push DECFN  add  push SFX_BG  call scpy  drop
+    push DECFN  call host_providers  push 0  gt
+    if
+      push BGL  get k  push 4  mul  add  get i  store
+      push BGD  get k  push 4  mul  add  push 0  store
+      get k  push 1  add  set k
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push BGN  get k  store
+end
+
+// the background jobs due now; how long until the next one (ms), or
+// 60000 when none is on
+func bg_run -> i32
+  param now
+  local i
+  local app
+  local v
+  local due
+  local wait
+  push 60000  set wait
+  block loop
+    get i  push BGN  load  ge  branch 1
+    push BGL  get i  push 4  mul  add  load  call app_at  set app
+    get app  push K_BG  push 0  push 0  call host_cas10_num  set v
+    get v  push 0  gt
+    if
+      push BGD  get i  push 4  mul  add  load  set due
+      get now  get due  sub  push 0  ge
+      if
+        push DECFN  get app  call scpy  push DECFN  add  push SFX_BG  call scpy  drop
+        push DECFN  push ARGS  push 0  push 0  call host_call  drop
+        get app  push K_BG  push 0  push 0  call host_cas10_num  set v
+        get now  get v  push 1  call imax  add  set due
+        push BGD  get i  push 4  mul  add  get due  store
+        push S_DIRTY  push 1  store
+      end
+      get v  push 0  gt
+      if
+        get wait  get due  get now  sub  push 1  call imax  call imin  set wait
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get wait
+end
+
+// ORDER lists the apps as the menu shows them: grouped by rank, and by
+// name within a group. IORDER lists them as the icons are shown:
+// grouped by A_IGRP (system, app, the rest), by name within a group.
+func build_order
+  push ORDER  push A_RANK  push 4  call build_table
+  push IORDER  push A_IGRP  push 3  call build_table
+end
+
+// table: every app's index, grouped by the app field fld (0 .. groups-1)
+func build_table
+  param tbl
+  param fld
+  param groups
+  local r
+  local i
+  local n
+  local o
+  local start
+  local j
+  local v
+  push S_NAPPS  load  set n
+  block loop
+    get r  get groups  ge  branch 1
+    get o  set start
+    push 0  set i
+    block loop
+      get i  get n  ge  branch 1
+      get i  call app_at  get fld  add  load  get r  eq
+      if
+        // insert it among this group's names already in order
+        get o  set j
+        block loop
+          get j  get start  le  branch 1
+          get tbl  get j  push 1  sub  push 4  mul  add  load  set v
+          get v  call app_at  get i  call app_at  call scmp  push 0  le  branch 1
+          get tbl  get j  push 4  mul  add  get v  store
+          get j  push 1  sub  set j
+          jump 0
+        end end
+        get tbl  get j  push 4  mul  add  get i  store
+        get o  push 1  add  set o
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get r  push 1  add  set r
+    jump 0
+  end end
+end
+
+// ── Windows ──────────────────────────────────────────────────────────
+// the window showing app `appi` itself (not its parameter editor), or -1
+func win_find_app -> i32
+  param appi
+  local r
+  get appi  push 0  call win_find  set r
+  get r  push 0  lt
+  if
+    get appi  push 1  call win_find  set r
+  end
+  get r
+end
+
+func win_find -> i32
+  param appi
+  param kind
+  local i
+  local w
+  local r
+  push -1  set r
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set w
+    get w  load  get w  push W_APP  add  load  get appi  eq  and
+    get w  push W_KIND  add  load  get kind  eq  and
+    if
+      get i  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+func win_count -> i32
+  local i
+  local n
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  load
+    if
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n
+end
+
+// allocated window with the highest (dir=1) or lowest (dir=0) z, or -1
+// the window of app appi that is highest (used last), -1 none
+func win_last -> i32
+  param appi
+  local i
+  local w
+  local best
+  local bz
+  push -1  set best
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set w
+    get w  load  get w  push W_APP  add  load  get appi  eq  and
+    if
+      get best  push 0  lt  get w  push W_Z  add  load  get bz  gt  or
+      if
+        get i  set best
+        get w  push W_Z  add  load  set bz
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get best
+end
+
+func win_extreme -> i32
+  param dir
+  local i
+  local w
+  local z
+  local best
+  local bz
+  push -1  set best
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set w
+    get w  load
+    if
+      get w  push W_Z  add  load  set z
+      get best  push 0  lt
+      get dir  get z  get bz  gt  and  or
+      get dir  eqz  get z  get bz  lt  and  or
+      if
+        get i  set best
+        get z  set bz
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get best
+end
+
+func win_focus
+  param wi
+  local z
+  push S_ZTOP  load  push 1  add  set z
+  push S_ZTOP  get z  store
+  get wi  call win_at  push W_Z  add  get z  store
+  push S_FOCUS  get wi  store
+  push S_DIRTY  push 1  store
+  // the compact layout shows the window brought forward, even from
+  // the home screen
+  push S_COMPACT  load  push S_MODE  load  push 3  eq  and
+  if
+    push S_MODE  push 0  store
+  end
+end
+
+// ── The compact layout ───────────────────────────────────────────────
+// 1 if the compact layout is wanted: `layout` in this module's footer,
+// or (auto) a screen narrower than 640 pixels or taller than wide
+func layout_compact -> i32
+  push FNBUF  push 0  store8
+  push STR_SELF  push K_LAYOUT  push FNBUF  push 16  call host_cas10_str  drop
+  push FNBUF  push V_COMPACT  call seq
+  if
+    push 1  return
+  end
+  push FNBUF  push V_DESKTOP  call seq
+  if
+    push 0  return
+  end
+  push S_W  load  push 640  lt  push S_H  load  push S_W  load  gt  or
+end
+
+// copy a window's place (x, y, w, h) from one field group to the other
+func geom_copy
+  param p
+  param from
+  param to
+  local i
+  block loop
+    get i  push 16  ge  branch 1
+    get p  get to  add  get i  add  get p  get from  add  get i  add  load  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+end
+
+// Asked through the kernel: set `layout` (0 auto, 1 desktop, 2 compact,
+// anything else leaves it) and switch to it; 1 if the compact layout is
+// in use after that
+export func desktop_layout -> i32
+  param n
+  get n  eqz
+  if
+    push STR_SELF  push K_LAYOUT  push V_AUTO  call host_cas10_put
+  end
+  get n  push 1  eq
+  if
+    push STR_SELF  push K_LAYOUT  push V_DESKTOP  call host_cas10_put
+  end
+  get n  push 2  eq
+  if
+    push STR_SELF  push K_LAYOUT  push V_COMPACT  call host_cas10_put
+  end
+  call layout_apply
+  push S_COMPACT  load
+end
+
+// the compact layout keeps clear of a screen's rounded corners: this
+// module's footer keys inset_x (both sides) and inset_top (0: none)
+func ins_x -> i32
+  push STR_SELF  push K_INSET_X  push 0  call host_cas10_get  push 0  call imax
+end
+
+func ins_t -> i32
+  push STR_SELF  push K_INSET_TOP  push 0  call host_cas10_get  push 0  call imax
+end
+
+// the home screen's grid has its own top inset (home_inset_top, 0): its
+// icons sit inside the corners' curve, and a window's title does not
+func hins_t -> i32
+  push STR_SELF  push K_HINSET_TOP  push 0  call host_cas10_get  push 0  call imax
+end
+
+// the whole screen above the bar (the insets keep the content clear of
+// rounded corners: see win_content)
+func win_full
+  param p
+  get p  push W_X  add  push 0  store
+  get p  push W_Y  add  push 0  store
+  get p  push W_W  add  push S_W  load  store
+  get p  push W_H  add  push S_H  load  push S_BARH  load  sub  push S_KBH  load  sub  store
+end
+
+// ── The on-screen keyboard (compact layout) ──────────────────────────
+// A window that takes text (a text view, or a module whose footer says
+// keyboard: 1) opens the keyboard module's keys when tapped; they take
+// the room above the bar and the window shrinks. Its keys go through
+// on_key as a real keyboard's do. Hidden by its v key, by the home
+// screen, or by showing another window.
+func kbd_set
+  param on
+  local i
+  local p
+  local h
+  push 0  set h
+  get on
+  if
+    push ARGS  push S_H  load  store
+    push STR_KB_HEIGHT  push 1  call mcall  set h
+    call host_call_ok  eqz
+    if
+      // no keyboard module: nothing to show
+      push 0  set h
+      push 0  set on
+    end
+  end
+  get on  push S_KBD  load  eq  get h  push S_KBH  load  eq  and
+  if
+    return
+  end
+  push S_KBD  get on  store
+  push S_KBH  get h  store
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set p
+    get p  load
+    if
+      get p  call win_full
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_DIRTY  push 1  store
+end
+
+// 1 if app takes typed text: a text view, or keyboard: 1 in its footer
+func takes_text -> i32
+  param app
+  get app  push K_KEYBOARD  push 0  call host_cas10_get
+  if
+    push 1  return
+  end
+  push FNBUF  push 0  store8
+  get app  push K_VIEW  push FNBUF  push 40  call host_cas10_str  drop
+  push FNBUF  push V_TEXTV  call starts_with
+end
+
+// after a tap reached a window: if it has just come to take text (its
+// footer's `keyboard` turned 1, e.g. wifi asking for a password) the
+// keyboard comes up; if it has just stopped, the keyboard goes. Only a
+// change counts, so hiding the keyboard by its own key stays hidden.
+func kbd_follow
+  local wi
+  local t
+  push S_COMPACT  load  eqz
+  if
+    return
+  end
+  call win_shown  set wi
+  get wi  push 0  lt
+  if
+    push S_KTT  push 0  store
+    return
+  end
+  get wi  call win_at  push W_APP  add  load  call app_at  call takes_text  set t
+  get t  push S_KTT  load  ne
+  if
+    get t  call kbd_set
+    push S_DIRTY  push 1  store
+  end
+  push S_KTT  get t  store
+end
+
+func paint_kbd
+  push S_KBD  load  eqz
+  if
+    return
+  end
+  push ARGS  push 0  store
+  push ARGS  push 4  add  push S_H  load  push S_BARH  load  sub  push S_KBH  load  sub  store
+  push ARGS  push 8  add  push S_W  load  store
+  push ARGS  push 12  add  push S_KBH  load  store
+  push ARGS  push 16  add  call ins_x  store
+  push STR_KB_DRAW  push 5  call mcall  drop
+end
+
+// switch layout if `layout` (or the screen) now asks for the other one:
+// every open window goes full screen, or back to its own place
+func layout_apply
+  local c
+  local i
+  local p
+  call layout_compact  set c
+  get c  push S_COMPACT  load  eq
+  if
+    return
+  end
+  push S_COMPACT  get c  store
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set p
+    get p  load
+    if
+      get c
+      if
+        get p  push W_X  push W_DX  call geom_copy
+        get p  call win_full
+      else
+        get p  push W_DX  push W_X  call geom_copy
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_MODE  push 0  store
+  push S_DRAG  push -1  store
+  push S_DIRTY  push 1  store
+end
+
+// 1 if the compact layout shows the home screen: no window is open, or
+// the icons were asked for
+func home_shown -> i32
+  push S_COMPACT  load  eqz
+  if
+    push 0  return
+  end
+  push S_MODE  load  push 3  eq
+  call win_count  eqz  or
+end
+
+// the window the compact layout shows (the highest), -1 none or the
+// home screen
+func win_shown -> i32
+  call home_shown
+  if
+    push -1  return
+  end
+  push 1  call win_extreme
+end
+
+// the home screen's grid: cells as the icon module says, as many
+// columns as fit the screen's width and rows its height, centred
+func grid_layout
+  local cw
+  local ch
+  local cols
+  local rows
+  local ah
+  push STR_ICON_CW  push 0  call mcall  set cw
+  call host_call_ok  eqz  get cw  push 8  lt  or
+  if
+    push 88  set cw
+  end
+  push STR_ICON_CH  push 0  call mcall  set ch
+  call host_call_ok  eqz  get ch  push 8  lt  or
+  if
+    push 70  set ch
+  end
+  push S_H  load  push S_BARH  load  sub  call hins_t  sub  set ah
+  // the columns as the icon module's grid says (one place for every
+  // grid of icons: folders use it too)
+  push ARGS  push S_W  load  call ins_x  push 2  mul  sub  store
+  push STR_GRID_COLS  push 1  call mcall  set cols
+  call host_call_ok  eqz
+  if
+    push S_W  load  call ins_x  push 2  mul  sub  get cw  div  set cols
+  end
+  get cols  push 1  call imax  set cols
+  get ah  push 8  sub  get ch  div  push 1  call imax  set rows
+  push S_GCW  get cw  store
+  push S_GCH  get ch  store
+  push S_GCOLS  get cols  store
+  push S_GROWS  get rows  store
+  push ARGS  push 0  store
+  push ARGS  push 4  add  push S_W  load  call ins_x  push 2  mul  sub  store
+  push STR_GRID_X  push 2  call mcall  set ah
+  call host_call_ok
+  if
+    push S_GX  call ins_x  get ah  add  store
+  else
+    push S_GX  push S_W  load  get cols  get cw  mul  sub  push 2  div  push 0  call imax  store
+  end
+  push S_H  load  push S_BARH  load  sub  call hins_t  sub  set ah
+  push S_GY  call hins_t  get ah  get rows  get ch  mul  sub  push 2  div  push 0  call imax  add  store
+end
+
+// the first icon of the page that holds the selected one
+func grid_first -> i32
+  local per
+  push S_GCOLS  load  push S_GROWS  load  mul  set per
+  push S_ISEL  load  get per  div  get per  mul
+end
+
+func win_open
+  param appi
+  param kind
+  param x
+  param y
+  param w
+  param h
+  local i
+  local p
+  local slot
+  get appi  get kind  call win_find  set slot
+  get slot  push 0  ge
+  if
+    get slot  call win_focus
+    return
+  end
+  push -1  set slot
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  load  eqz
+    if
+      get i  set slot
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get slot  push 0  lt
+  if
+    return
+  end
+  get slot  call win_at  set p
+  get p  push 1  store
+  get p  push W_APP  add  get appi  store
+  get p  push W_X  add  get x  store
+  get p  push W_Y  add  get y  store
+  get p  push W_W  add  get w  store
+  get p  push W_H  add  get h  store
+  get p  push W_DUE  add  push 0  store
+  get p  push W_DEAD  add  push 0  store
+  get p  push W_KIND  add  get kind  store
+  get p  push W_TH  add  push TITLE_H  store
+  get p  push W_X  push W_DX  call geom_copy
+  push S_COMPACT  load
+  if
+    get p  call win_full
+  end
+  get slot  call scroll_open
+  get kind
+  if
+    // tell winedit which module this window shows (the name is copied
+    // into its memory by the kernel-side string bridge); kind 2 is the
+    // parameter editor
+    push ARGS  get slot  store
+    push ARGS  push 4  add  get appi  call app_at  store
+    push ARGS  push 8  add  get kind  push 2  eq  store
+    push STR_WE_OPEN  push ARGS  push 3  push 2  call host_call  drop
+  end
+  get slot  call win_focus
+end
+
+// 1 if this window is the one whose place is kept in the app's footer
+func win_primary -> i32
+  param p
+  get p  push W_KIND  add  load  push 2  ne
+end
+
+func win_close
+  param wi
+  local app
+  local ai
+  get wi  push 0  lt
+  if
+    return
+  end
+  get wi  call win_at  push W_APP  add  load  set ai
+  get ai  call app_at  set app
+  get wi  call win_at  call win_primary
+  if
+    get app  push K_OPEN  push 0  call host_cas10_set
+  end
+  get wi  call win_at  push 0  store
+  push S_FOCUS  push 1  call win_extreme  store
+  push S_DIRTY  push 1  store
+  // a program the IDE ran (temp: 1) is gone once its last window is
+  get app  push K_TEMP  push 0  call host_cas10_get
+  if
+    get ai  call win_last  push 0  lt
+    if
+      get app  call host_mod_unload  drop
+      call rescan
+    end
+  end
+end
+
+// a place or size from the app's footer; 0 there means automatic: d
+// a module's footer x, y, w or h changed while its window is open (the
+// parameter page, settings, the agent): the window follows at once (the
+// person, 2026-12-07: "the numbers change but no effect"). Only when some
+// footer changed (host_dirty_seq), never polled; 0 in the footer means
+// automatic and leaves that side as it is. Not in the compact layout
+// (the screen is the window there) nor for a parameter window.
+func win_refit
+  local i
+  local p
+  local app
+  local x
+  local y
+  local w
+  local h
+  push S_COMPACT  load
+  if
+    return
+  end
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set p
+    get p  load  get p  call win_primary  and
+    if
+      get p  push W_APP  add  load  call app_at  set app
+      get app  push K_X  get p  push W_X  add  load  call footer_or  set x
+      get app  push K_Y  get p  push W_Y  add  load  call footer_or  set y
+      get app  push K_W  get p  push W_W  add  load  call footer_or  set w
+      get app  push K_H  get p  push W_H  add  load  call footer_or  set h
+      get w  push 40  call imax  push S_W  load  call imin  set w
+      get h  push 40  call imax  push S_H  load  push S_BARH  load  sub  call imin  set h
+      get x  push S_W  load  get w  sub  call imin  push 0  call imax  set x
+      get y  push S_H  load  push S_BARH  load  sub  get h  sub  call imin  push 0  call imax  set y
+      // the drag saves x and y as at least 1 (0 is automatic): 1 is 0
+      get x  get p  push W_X  add  load  sub  call iabs1
+      get y  get p  push W_Y  add  load  sub  call iabs1  or
+      get w  get p  push W_W  add  load  ne  or
+      get h  get p  push W_H  add  load  ne  or
+      if
+        get p  push W_X  add  get x  store
+        get p  push W_Y  add  get y  store
+        get p  push W_W  add  get w  store
+        get p  push W_H  add  get h  store
+        get i  call scroll_open
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// 1 if d is more than 1 either way
+func iabs1 -> i32
+  param d
+  get d  push 1  gt  get d  push -1  lt  or
+end
+
+func footer_or -> i32
+  param app
+  param key
+  param d
+  local v
+  get app  get key  push 0  call host_cas10_get  set v
+  get v  eqz
+  if
+    get d  return
+  end
+  get v
+end
+
+// open an app's window at its preferred size, cascading the position
+// launch, only if the module has a window of its own (a view in its
+// footer, or its own drawing): a service's parameter page is not what
+// a tap on the bar asks for
+func launch_own
+  param appi
+  get appi  push 0  lt
+  if
+    return
+  end
+  // a view in its footer, or drawing code of its own (not left to the
+  // shared view): else it has no window, only its parameter page
+  get appi  call app_at  call app_flags  push F_EDIT  and
+  if
+    get appi  call app_at  push K_VIEW  push FNBUF  push 60  call host_cas10_str  push 0  gt  eqz
+    if
+      return
+    end
+  end
+  get appi  call launch
+end
+
+func launch
+  param appi
+  local app
+  local w
+  local h
+  local n
+  local x
+  local y
+  local kind
+  get appi  push 0  lt
+  if
+    return
+  end
+  // a module with a decoder: the decoder may open it its own way
+  // (<decoder>_launch(name) -> 1: done, e.g. the IDE runs an example)
+  get appi  call app_at  set app
+  get app  call decoder_of
+  if
+    push DECFN  push DECBUF  call scpy  set n
+    push DECFN  get n  add  push SFX_LAUNCH  call scpy  drop
+    push ARGS  get app  store
+    push DECFN  push ARGS  push 1  push 1  call host_call  push 1  eq
+    call host_call_ok  and
+    if
+      push S_DIRTY  push 1  store
+      return
+    end
+  end
+  // a window of it is open already: the one used last comes to the front
+  get appi  call win_last  set n
+  get n  push 0  ge
+  if
+    get n  call win_focus
+    push S_DIRTY  push 1  store
+    return
+  end
+  get appi  call app_at  set app
+  push 360  set w
+  push 240  set h
+  get app  call app_flags  push F_EDIT  and
+  if
+    push 1  set kind
+    push 400  set w
+  end
+  get app  call app_flags  push F_PREF  and
+  if
+    get app  push A_PW  add  load  set w
+    get app  push A_PH  add  load  set h
+  end
+  get h  push TITLE_H  add  set h
+  call win_count  push 6  mod  set n
+  push 48  get n  push 36  mul  add  set x
+  push 40  get n  push 30  mul  add  set y
+  // the app's Cas10 footer overrides the defaults (0 there: automatic)
+  get app  push K_X  get x  call footer_or  set x
+  get app  push K_Y  get y  call footer_or  set y
+  get app  push K_W  get w  call footer_or  set w
+  get app  push K_H  get h  call footer_or  set h
+  // keep the whole window on the screen
+  get w  push S_W  load  call imin  set w
+  get h  push S_H  load  push S_BARH  load  sub  call imin  set h
+  get x  push S_W  load  get w  sub  call imin  push 0  call imax  set x
+  get y  push S_H  load  push S_BARH  load  sub  get h  sub  call imin  push 0  call imax  set y
+  get appi  get kind  get x  get y  get w  get h  call win_open
+  get app  push K_OPEN  push 1  call host_cas10_set
+end
+
+// Ctrl-O: the winedit window of an app that also draws itself
+func open_editor
+  param appi
+  local n
+  local y
+  get appi  push 0  lt
+  if
+    return
+  end
+  call win_count  push 6  mod  set n
+  push 70  get n  push 30  mul  add  set y
+  // no taller than the room above the taskbar
+  get appi  push 2  push 96  get n  push 36  mul  add  get y  push 420
+  push 420  push S_H  load  push S_BARH  load  sub  get y  sub  call imin
+  call win_open
+end
+
+// Asked through the kernel by other modules (winedit's list of all
+// modules): the parameter window of the module called `name`
+export func desktop_open_editor -> i32
+  param name
+  local a
+  get name  call app_find  set a
+  get a  call open_editor
+  push S_DIRTY  push 1  store
+  get a
+end
+
+// ... and its own window, as the Ctrl-L menu opens it
+export func desktop_open -> i32
+  param name
+  local a
+  // look at the modules again first: one loaded since the table was
+  // made (the IDE's run) is new; one that was replaced is found again
+  // where it now is
+  call rescan
+  get name  call app_find  set a
+  get a  push 0  lt
+  if
+    get a  return
+  end
+  get a  call launch
+  push S_DIRTY  push 1  store
+  get a
+end
+
+// ... and every window of it closed (the IDE's STOP of an example it
+// opened): how many closed
+export func desktop_close -> i32
+  param name
+  local a
+  local n
+  local wi
+  get name  call app_find  set a
+  get a  push 0  lt
+  if
+    push 0  return
+  end
+  block loop
+    get n  push MAX_WINS  ge  branch 1
+    get a  call win_last  set wi
+    get wi  push 0  lt  branch 1
+    get wi  call win_close
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push S_DIRTY  push 1  store
+  get n
+end
+
+// 1 if a higher window (or its shadow) covers part of window wi
+func win_covered -> i32
+  param wi
+  local i
+  local a
+  local b
+  local r
+  get wi  call win_at  set a
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set b
+    get b  load
+    get b  push W_Z  add  load  get a  push W_Z  add  load  gt  and
+    if
+      get b  push W_X  add  load  push 2  sub
+      get a  push W_X  add  load  get a  push W_W  add  load  add  lt
+      get a  push W_X  add  load  push 2  sub
+      get b  push W_X  add  load  get b  push W_W  add  load  add  push 8  add  lt  and
+      get b  push W_Y  add  load  push 2  sub
+      get a  push W_Y  add  load  get a  push W_H  add  load  add  lt  and
+      get a  push W_Y  add  load  push 2  sub
+      get b  push W_Y  add  load  get b  push W_H  add  load  add  push 8  add  lt  and
+      if
+        push 1  set r
+        jump 3
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// number of sides of an app's window (4 unless its footer says otherwise)
+func win_sides -> i32
+  param app
+  local n
+  get app  push P_SIDES  push 0  push 4  call host_cas10_num  set n
+  get n  push 3  lt  get n  push 24  gt  or
+  if
+    push 4  set n
+  end
+  get n
+end
+
+// limit drawing to the inside of a polygon window (no-op for rectangles)
+func shape_clip
+  param p
+  param sides
+  param on
+  get sides  push 4  eq
+  if
+    return
+  end
+  get on  eqz
+  if
+    push 0  push 0  push 0  push 0  push 0  call host_draw_clip_poly
+    return
+  end
+  get p  push W_X  add  load  get p  push W_W  add  load  push 2  div  add
+  get p  push W_Y  add  load  get p  push W_H  add  load  push 2  div  add
+  get p  push W_W  add  load  push 2  div  push 1  sub
+  get p  push W_H  add  load  push 2  div  push 1  sub
+  get sides  call host_draw_clip_poly
+end
+
+// the background, drawn by the wallpaper module
+func paint_wall
+  push ARGS  push S_W  load  store
+  push ARGS  push 4  add  push S_H  load  store
+  push STR_WALL_DRAW  push 2  call mcall  drop
+  call win_count  eqz  push S_COMPACT  load  eqz  and
+  if
+    push ARGS  push STR_EMPTY  store
+    push ARGS  push 4  add  push S_W  load  store
+    push ARGS  push 8  add  push S_H  load  push S_BARH  load  sub  store
+    push STR_WALL_HINT  push 3  call mcall_s  drop
+  end
+end
+
+// ── Scrolling: the scroller module keeps it ─────────────────────────
+// call fn of the scroller with window wi and the numbers a, b (n in all)
+func scr_call -> i32
+  param fn
+  param wi
+  param a
+  param b
+  param n
+  push ARGS  get wi  store
+  push ARGS  push 4  add  get a  store
+  push ARGS  push 8  add  get b  store
+  get fn  push ARGS  get n  push 0  call host_call
+end
+
+// the scroller's slot for window wi at (x, y): the window's own, or its
+// part there (a side panel that scrolls by itself)
+func scr_slot -> i32
+  param wi
+  param x
+  param y
+  local s
+  push STR_SCR_AT  get wi  get x  get y  push 3  call scr_call  set s
+  call host_call_ok  eqz
+  if
+    get wi  return
+  end
+  get s
+end
+
+// the window wi needs painting again
+func win_dirty
+  param wi
+  push S_WD  push S_WD  load  push 1  get wi  shl  or  store
+end
+
+// a scroll command for window wi; it is repainted if it moved
+func scroll_cmd
+  param wi
+  param fn
+  param a
+  param b
+  param n
+  get wi  push 0  lt
+  if
+    return
+  end
+  get fn  get wi  get a  get b  get n  call scr_call
+  if
+    get wi  push 15  and  call win_dirty
+  end
+end
+
+// A window opens on its module: the scroller takes its saved offsets
+// (only the window whose place is kept in the footer keeps them there)
+// and may follow the end of its content. Neither while the window shows
+// the module's own text: saving the offset there would change the text
+// being read, and Ctrl-S starts it at the top anyway.
+func scroll_open
+  param wi
+  local p
+  local app
+  local fl
+  get wi  call win_at  set p
+  get p  push W_APP  add  load  call app_at  set app
+  get app  push P_SRC  push 0  push 0  call host_cas10_num  eqz
+  if
+    get p  call win_primary  set fl
+    get p  push W_KIND  add  load  push 2  ne
+    if
+      get fl  push 2  or  set fl
+    end
+  end
+  push ARGS  get app  store
+  push ARGS  push 4  add  get wi  store
+  push ARGS  push 8  add  get fl  store
+  push STR_SCR_OPEN  push ARGS  push 3  push 1  call host_call  drop
+end
+
+// Paint what the window shows into (x, y, w, h), scrolled by (ox, oy).
+// Returns how tall the content is; how wide is left in S_CWID. 0 means
+// it fits (or the drawer does not say).
+func content_paint -> i32
+  param wi
+  param x
+  param y
+  param w
+  param h
+  param ox
+  param oy
+  local p
+  local app
+  local fl
+  local k
+  local r
+  get wi  call win_at  set p
+  get p  push W_APP  add  load  call app_at  set app
+  get app  call app_flags  set fl
+  push S_CWID  push 0  store
+  get app  push P_FONT  push 0  push 8  call host_cas10_num  push 8  div  call host_draw_text_scale
+  get app  push P_FACE  push 0  push 0  call host_cas10_num  call host_draw_face
+
+  get app  push P_SRC  push 0  push 0  call host_cas10_num
+  if
+    // the module's own text, drawn by the source module
+    push 1  call host_draw_text_scale
+    push 0  call host_draw_face
+    push ARGS  get app  store
+    push ARGS  push 4  add  get x  store
+    push ARGS  push 8  add  get y  store
+    push ARGS  push 12  add  get w  store
+    push ARGS  push 16  add  get h  store
+    push ARGS  push 20  add  get oy  store
+    push ARGS  push 24  add  get ox  store
+    push STR_SOURCE_PAINT  push ARGS  push 7  push 1  call host_call  set r
+    push S_CWID  push STR_SOURCE_W  push ARGS  push 0  push 0  call host_call  store
+    get r  return
+  end
+  get p  push W_KIND  add  load
+  if
+    // a picture or other decoded format is painted by its decoder
+    // module (its parameter window, kind 2, is still winedit's). If
+    // its footer names a view, winedit draws that view and the
+    // decoder only fills it (winedit calls <decoder>_view). A decoder
+    // draws its content from (x, y): the offsets move that corner.
+    get fl  push F_DECODE  and  push 0  ne  get p  push W_KIND  add  load  push 1  eq  and
+    get app  push K_VIEW  call host_cas10_has  eqz  and
+    if
+      get app  get x  get ox  sub  get y  get oy  sub  get w  get h  call decoder_paint  set r
+      get r  push 0  ge
+      if
+        get r  return
+      end
+    end
+    // drawn by winedit from the module's Cas10 footer
+    push ARGS  get wi  store
+    push ARGS  push 4  add  get x  store
+    push ARGS  push 8  add  get y  store
+    push ARGS  push 12  add  get w  store
+    push ARGS  push 16  add  get h  store
+    push ARGS  push 20  add  get oy  store
+    push ARGS  push 24  add  get ox  store
+    push STR_WE_PAINT  push ARGS  push 7  push 0  call host_call  set r
+    push ARGS  get wi  store
+    push S_CWID  push STR_WE_W  push ARGS  push 1  push 0  call host_call  store
+    get r  return
+  end
+  get p  push W_DEAD  add  load
+  if
+    push ARGS  get x  store
+    push ARGS  push 4  add  get y  store
+    push STR_FRAME_STOPPED  push ARGS  push 2  push 0  call host_call  drop
+    push 0  return
+  end
+  get fl  push F_BARE  and
+  if
+    get x  get y  call host_draw_origin
+    // it draws only inside its window, and is told how large that is
+    get x  get y  get w  get h  call host_draw_clip
+    get fl  push F_SIZE  and
+    if
+      get app  push SFX_SET_SIZE  get w  get h  call acall2  drop
+    end
+    get app  push SFX_TICK  call acall0  drop
+    push 0  push 0  push 0  push 0  call host_draw_clip
+    call host_call_ok  eqz
+    if
+      get p  push W_DEAD  add  push 1  store
+    end
+    push 0  push 0  call host_draw_origin
+    push 0  return
+  end
+  get app  push SFX_SET_POS  get x  get ox  sub  get y  get oy  sub  call apost2  drop
+  get fl  push F_SIZE  and
+  if
+    get app  push SFX_SET_SIZE  get w  get h  call apost2  drop
+  end
+  // an app that only repaints when its content changed is told
+  // that the window was cleared
+  get fl  push F_REDRAW  and
+  if
+    get app  push SFX_REDRAW  call apost0  drop
+  end
+  get app  push SFX_TICK  call apost0  drop
+  call host_call_ok  eqz
+  if
+    get p  push W_DEAD  add  push 1  store
+  end
+  // an app may say how large its content is: <p>_content_h, _content_w
+  get fl  push F_CONTENT  and
+  if
+    get app  push SFX_CONTENT_W  call acall0  set k
+    call host_call_ok
+    if
+      push S_CWID  get k  store
+    end
+    get app  push SFX_CONTENT_H  call acall0  set r
+    call host_call_ok  eqz
+    if
+      push 0  set r
+    end
+  end
+  get r
+end
+
+// the window's content, clipped to the client area and scrolled
+func win_content
+  param wi
+  local p
+  local app
+  local cx
+  local cy
+  local cw
+  local ch
+  local th
+  local iw
+  local ih
+  local ox
+  local oy
+  local r
+  local pass
+  local bx
+  local by
+  local bw
+  local bh
+  get wi  call win_at  set p
+  get p  push W_APP  add  load  call app_at  set app
+  get p  push W_TH  add  load  set th
+  get p  push W_X  add  load  set cx
+  get p  push W_Y  add  load  get th  add  set cy
+  get p  push W_W  add  load  set cw
+  get p  push W_H  add  load  get th  sub  set ch
+  // the background fills the window; in the compact layout the content
+  // keeps inside the insets (a watch's rounded corners)
+  get cx  set bx
+  get cy  set by
+  get cw  set bw
+  get ch  set bh
+  push S_COMPACT  load
+  if
+    get cx  call ins_x  add  set cx
+    get cw  call ins_x  push 2  mul  sub  set cw
+    get cy  call ins_t  add  set cy
+    get ch  call ins_t  sub  set ch
+  end
+  // the scroller: the area, and what of it the content may use
+  push ARGS  get wi  store
+  push ARGS  push 4  add  get cx  store
+  push ARGS  push 8  add  get cy  store
+  push ARGS  push 12  add  get cw  store
+  push ARGS  push 16  add  get ch  store
+  push STR_SCR_AREA  push ARGS  push 5  push 0  call host_call  drop
+  block loop
+    push STR_SCR_VW  get wi  push 0  push 0  push 1  call scr_call  set iw
+    push STR_SCR_VH  get wi  push 0  push 0  push 1  call scr_call  set ih
+    push STR_SCR_X  get wi  push 0  push 0  push 1  call scr_call  set ox
+    push STR_SCR_Y  get wi  push 0  push 0  push 1  call scr_call  set oy
+    call host_call_ok  eqz
+    if
+      // no scroller module: the whole area, not scrolled
+      get cw  set iw
+      get ch  set ih
+      push 0  set ox
+      push 0  set oy
+    end
+    // background and starting text colour, from the module's footer
+    push 0  push 0  push 0  push 0  call host_draw_clip
+    push ARGS  get app  store
+    push ARGS  push 4  add  get bx  store
+    push ARGS  push 8  add  get by  store
+    push ARGS  push 12  add  get bw  store
+    push ARGS  push 16  add  get bh  store
+    push STR_FRAME_BODY  push ARGS  push 5  push 1  call host_call  drop
+    get cx  get cy  get iw  get ih  call host_draw_clip
+    get wi  get cx  get cy  get iw  get ih  get ox  get oy  call content_paint  set r
+    push 1  call host_draw_text_scale
+    push 0  call host_draw_face
+    push 255  call host_draw_alpha
+    // how large that was; if it changes what is visible, again
+    push STR_SCR_CONTENT  get wi  push S_CWID  load  get r  push 3  call scr_call  eqz  branch 1
+    get pass  push 2  ge
+    if
+      // still settling: once more at the next pump
+      get wi  call win_dirty
+      jump 2
+    end
+    get pass  push 1  add  set pass
+    jump 0
+  end end
+  // the scrollbars, over the strip the content left free
+  get cx  get cy  get cw  get ch  call host_draw_clip
+  push STR_SCR_DRAW  get wi  push 0  push 0  push 1  call scr_call  drop
+  push 0  push 0  push 0  push 0  call host_draw_clip
+  push 255  call host_draw_alpha
+end
+
+// frame (drawn by the frame module) and content
+func win_draw
+  param wi
+  param full
+  local p
+  local app
+  local sides
+  local th
+  get wi  call win_at  set p
+  get p  push W_APP  add  load  call app_at  set app
+  push ARGS  get app  store
+  push ARGS  push 4  add  get p  push W_X  add  load  store
+  push ARGS  push 8  add  get p  push W_Y  add  load  store
+  push ARGS  push 12  add  get p  push W_W  add  load  store
+  push ARGS  push 16  add  get p  push W_H  add  load  store
+  push ARGS  push 20  add  get wi  push S_FOCUS  load  eq  get full  push 2  mul  or  store
+  push STR_FRAME_DRAW  push ARGS  push 6  push 1  call host_call  set th
+  get th  push 0  lt
+  if
+    push TITLE_H  set th
+  end
+  get p  push W_TH  add  get th  store
+  get app  call win_sides  set sides
+  get p  get sides  push 1  call shape_clip
+  get wi  call win_content
+  get p  get sides  push 0  call shape_clip
+  // the resize grip goes on top of the content (none where windows
+  // are not resized: the compact layout)
+  push S_COMPACT  load
+  if
+    return
+  end
+  push ARGS  get app  store
+  push ARGS  push 4  add  get p  push W_X  add  load  store
+  push ARGS  push 8  add  get p  push W_Y  add  load  store
+  push ARGS  push 12  add  get p  push W_W  add  load  store
+  push ARGS  push 16  add  get p  push W_H  add  load  store
+  push STR_FRAME_GRIP  push 5  call mcall_s  drop
+end
+
+// repainted in place: no shadow or glow, which would build up
+func win_body
+  param wi
+  get wi  push 0  call win_draw
+end
+
+func win_paint
+  param wi
+  get wi  push 1  call win_draw
+end
+
+// A window that repaints by itself, under others: drawing is limited to
+// its rectangle (host_draw_limit, which no clip inside can leave), it is
+// painted, then every window above it that overlaps it, lowest first;
+// the wallpaper, icons and other windows are not touched. 0 (nothing
+// done) for a window that is not a plain rectangle or has a glow: its
+// edges show what is under it.
+func win_region -> i32
+  param wi
+  local a
+  local b
+  local app
+  local last
+  local best
+  local bz
+  local i
+  local z
+  get wi  call win_at  set a
+  get a  push W_APP  add  load  call app_at  set app
+  get app  call win_sides  push 4  ne
+  get app  push P_GLOW  push 0  push 0  call host_cas10_num  push 0  gt  or
+  // a slice frame reaches outside the window too
+  push FNBUF  push 0  store8
+  get app  push P_FSLICE  push FNBUF  push 40  call host_cas10_str  push 0  gt  or
+  if
+    push 0  return
+  end
+  get a  push W_X  add  load  get a  push W_Y  add  load
+  get a  push W_W  add  load  get a  push W_H  add  load  call host_draw_limit
+  get wi  call win_paint
+  get a  push W_Z  add  load  set last
+  block loop
+    push -1  set best
+    push 0  set i
+    block loop
+      get i  push MAX_WINS  ge  branch 1
+      get i  call win_at  set b
+      get b  load
+      if
+        get b  push W_Z  add  load  set z
+        get z  get last  gt
+        get best  push 0  lt  get z  get bz  lt  or  and
+        if
+          get i  set best
+          get z  set bz
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get best  push 0  lt  branch 1
+    get best  call win_at  set b
+    // only those that reach into it (their shadow too)
+    get b  push W_X  add  load  push 2  sub
+    get a  push W_X  add  load  get a  push W_W  add  load  add  lt
+    get a  push W_X  add  load  push 2  sub
+    get b  push W_X  add  load  get b  push W_W  add  load  add  push 8  add  lt  and
+    get b  push W_Y  add  load  push 2  sub
+    get a  push W_Y  add  load  get a  push W_H  add  load  add  lt  and
+    get a  push W_Y  add  load  push 2  sub
+    get b  push W_Y  add  load  get b  push W_H  add  load  add  push 8  add  lt  and
+    if
+      get best  call win_paint
+    end
+    get bz  set last
+    jump 0
+  end end
+  push 0  push 0  push 0  push 0  call host_draw_limit
+  push 1
+end
+
+// app index of the n-th desktop icon (system, apps, the rest; by name),
+// or -1; also counts them when n is past the end
+func icon_nth -> i32
+  param n
+  local i
+  local total
+  local ai
+  local k
+  local r
+  push -1  set r
+  push S_NAPPS  load  set total
+  block loop
+    get i  get total  ge  branch 1
+    push IORDER  get i  push 4  mul  add  load  set ai
+    get ai  call app_at  push A_ICON  add  load
+    if
+      get k  get n  eq
+      if
+        get ai  set r
+        jump 3
+      end
+      get k  push 1  add  set k
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_NICON  get k  store
+  get r
+end
+
+// THE ICON RULE (see ICONS at the top): 1 if app has an icon of its own
+// on the desktop or the home screen. Its flags must be known (scan_apps).
+func icon_wanted -> i32
+  param app
+  local f
+  local c
+  push ICONB  push 0  store8
+  get app  push P_ICON  push ICONB  push 16  call host_cas10_str  drop
+  push ICONB  load8  set c
+  // a number: 0 hidden, any other shown
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  ne  return
+  end
+  // auto (or empty): a window, the right kind, not a stub, no folder
+  get app  call app_flags  set f
+  get f  push F_STUB  and
+  if
+    push 0  return
+  end
+  get app  push K_STUB  call host_cas10_has  get app  push K_GROUP  call host_cas10_has  or
+  if
+    push 0  return
+  end
+  get f  push F_EDIT  and
+  if
+    get app  push K_VIEW  call host_cas10_has  get f  push F_DECODE  and  or  eqz
+    if
+      push 0  return
+    end
+  end
+  push ICATB  push 0  store8
+  get app  push K_CATEGORY  push ICATB  push 16  call host_cas9_get  drop
+  push ICATB  push V_APP  call seq  push ICATB  push V_SYSTEM  call seq  or
+  push ICATB  push V_DOCUMENT  call seq  or  push ICATB  push V_PICTURE  call seq  or
+  push ICATB  push V_PROGRAM  call seq  or
+end
+
+// icons run down the left edge, wrapping into further columns
+// icon_show can be changed at any time (winedit, settings): read it again
+// for every module before the icons are drawn
+func refresh_icons
+  local i
+  local n
+  local app
+  // only when a footer changed since (a page swiped by a finger paints
+  // the icons every frame)
+  call host_dirty_seq  push 1  add  push ISEQ  load  eq
+  if
+    return
+  end
+  push ISEQ  call host_dirty_seq  push 1  add  store
+  push S_NAPPS  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call app_at  set app
+    get app  push A_ICON  add  get app  call icon_wanted  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func paint_icons
+  local n
+  local ai
+  local rows
+  local sel
+  local c
+  call refresh_icons
+  push S_COMPACT  load
+  if
+    call paint_home
+    return
+  end
+  push -1  set sel
+  push S_MODE  load  push 3  eq
+  if
+    push S_ISEL  load  set sel
+  end
+  call icon_layout
+  push S_IROWS  load  set rows
+  block loop
+    get n  call icon_nth  set ai
+    get ai  push 0  lt  branch 1
+    push ICELL  get n  push 4  mul  add  load  set c
+    // the icon being dragged is drawn under the pointer instead
+    get c  push 0  ge  get ai  push S_IDRAG  load  eq  push S_IMOVED  load  and  eqz  and
+    if
+      push ARGS  get ai  call app_at  store
+      push ARGS  push 4  add  push 10  get c  get rows  div  push 88  mul  add  store
+      push ARGS  push 8  add  push 12  get c  get rows  mod  push 70  mul  add  store
+      push ARGS  push 12  add  get n  get sel  eq  store
+      push STR_ICON_DRAW  push ARGS  push 4  push 1  call host_call  drop
+    end
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push 255  call host_draw_alpha
+end
+
+// the icon being dragged, under the pointer, over everything
+func paint_ghost
+  push S_IDRAG  load  push 0  ge  push S_IMOVED  load  and  eqz
+  if
+    return
+  end
+  push 0  push 0  push 0  push 0  call host_draw_limit
+  push 0  push 0  call host_draw_origin
+  push 0  push 0  push S_W  load  push S_H  load  call host_draw_clip
+  push ARGS  push S_IDRAG  load  call app_at  store
+  push ARGS  push 4  add  push S_IPX  load  push 44  sub  store
+  push ARGS  push 8  add  push S_IPY  load  push 30  sub  store
+  push ARGS  push 12  add  push 1  store
+  push STR_ICON_DRAW  push ARGS  push 4  push 1  call host_call  drop
+  push 255  call host_draw_alpha
+end
+
+// Where each icon goes in the desktop layout: a grid down the left edge,
+// a column at a time. An icon whose footer has `icon_place: col row`
+// (inside the grid, and the cell still free) is put there; the others
+// fill the free cells in order (system, apps, the rest; by name).
+func icon_layout
+  local rows
+  local cols
+  local cells
+  local n
+  local i
+  local ai
+  local app
+  local c
+  local r
+  local free
+  push S_H  load  push S_BARH  load  sub  push 20  sub  push 70  div  push 1  call imax  set rows
+  push S_W  load  push 10  sub  push 88  div  push 1  call imax  set cols
+  get rows  get cols  mul  push MAX_CELLS  call imin  set cells
+  get cells  get rows  div  set cols
+  push S_IROWS  get rows  store
+  push S_ICOLS  get cols  store
+  block loop
+    get i  get cells  ge  branch 1
+    push CELLS  get i  push 4  mul  add  push 0  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 9999  call icon_nth  drop
+  push S_NICON  load  push MAX_APPS  call imin  set n
+  // the icons with a place of their own
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push ICELL  get i  push 4  mul  add  push -1  store
+    get i  call icon_nth  set ai
+    get ai  push 0  ge
+    if
+      get ai  call app_at  set app
+      get app  push P_IPLACE  push 0  push -1  call host_cas10_num  set c
+      get app  push P_IPLACE  push 1  push -1  call host_cas10_num  set r
+      get c  push 0  ge  get c  get cols  lt  and  get r  push 0  ge  and  get r  get rows  lt  and
+      if
+        get c  get rows  mul  get r  add  set c
+        push CELLS  get c  push 4  mul  add  load  eqz
+        if
+          push CELLS  get c  push 4  mul  add  get i  push 1  add  store
+          push ICELL  get i  push 4  mul  add  get c  store
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // the rest, in order, into the free cells
+  push 0  set i
+  push 0  set free
+  block loop
+    get i  get n  ge  branch 1
+    push ICELL  get i  push 4  mul  add  load  push 0  lt
+    if
+      block loop
+        get free  get cells  ge  branch 1
+        push CELLS  get free  push 4  mul  add  load  eqz  branch 1
+        get free  push 1  add  set free
+        jump 0
+      end end
+      get free  get cells  lt
+      if
+        push CELLS  get free  push 4  mul  add  get i  push 1  add  store
+        push ICELL  get i  push 4  mul  add  get free  store
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the desktop layout's cell at (x, y), or -1 off the grid
+func icon_cell_at -> i32
+  param x
+  param y
+  local c
+  local r
+  get x  push 10  lt  get y  push 12  lt  or
+  if
+    push -1  return
+  end
+  get x  push 10  sub  push 88  div  set c
+  get y  push 12  sub  push 70  div  set r
+  get c  push S_ICOLS  load  ge  get r  push S_IROWS  load  ge  or
+  if
+    push -1  return
+  end
+  get c  push S_IROWS  load  mul  get r  add
+end
+
+// app's icon_place set to cell c
+func put_place
+  param app
+  param c
+  local l
+  push TITLEB  get c  push S_IROWS  load  div  call putnum
+  push TITLEB  call slen  set l
+  push TITLEB  get l  add  push 32  store8
+  push TITLEB  get l  add  push 1  add  get c  push S_IROWS  load  mod  call putnum
+  get app  push P_IPLACE  push TITLEB  call host_cas10_put
+end
+
+// an icon held by the left button: it follows the pointer once it has
+// moved a little; let go, it takes the cell under the pointer (the icon
+// there, if any, takes the cell it came from) and keeps it in its
+// footer's icon_place. Let go where it was pressed, it is opened.
+func icon_drag_step
+  local x
+  local y
+  local ai
+  local c
+  local from
+  local n
+  local other
+  push S_IDRAG  load  set ai
+  get ai  push 0  lt
+  if
+    return
+  end
+  push 0  call host_pointer  set x
+  push 1  call host_pointer  set y
+  get x  push S_IPX0  load  sub  call iabs  get y  push S_IPY0  load  sub  call iabs  add  push 6  gt
+  if
+    push S_IMOVED  push 1  store
+  end
+  push S_IMOVED  load
+  if
+    get x  push S_IPX  load  ne  get y  push S_IPY  load  ne  or
+    if
+      push S_IPX  get x  store
+      push S_IPY  get y  store
+      push S_DIRTY  push 1  store
+    end
+  end
+  push 2  call host_pointer  push 1  and
+  if
+    return
+  end
+  push S_IDRAG  push -1  store
+  push S_DIRTY  push 1  store
+  push S_IMOVED  load  eqz
+  if
+    get ai  call launch
+    return
+  end
+  push S_IMOVED  push 0  store
+  call icon_layout
+  // let go over a window: into it if it is a folder's
+  get x  get y  call win_under  set n
+  get n  push 0  ge
+  if
+    get n  call win_at  push W_APP  add  load  set other
+    get other  call is_folder  get other  get ai  ne  and  get other  push S_IFROM  load  ne  and
+    if
+      get ai  get other  call into_folder
+    end
+    return
+  end
+  get x  get y  call icon_cell_at  set c
+  // let go on a folder's icon: into that folder
+  get c  push 0  ge
+  if
+    push CELLS  get c  push 4  mul  add  load  set other
+    get other
+    if
+      get other  push 1  sub  call icon_nth  set other
+      get other  call is_folder  get other  get ai  ne  and
+      if
+        get ai  get other  call into_folder
+        return
+      end
+    end
+  end
+  // out of a folder onto the desktop: out of the folder, its icon back
+  push S_IFROM  load  push 0  ge
+  if
+    get ai  call app_at  push K_GROUP  push V_NONE  call host_cas10_put
+    get ai  call app_at  push P_ICON  push 1  call host_cas10_set
+    get c  push 0  ge
+    if
+      push CELLS  get c  push 4  mul  add  load  eqz
+      if
+        get ai  call app_at  get c  call put_place
+      end
+    end
+    push S_IFROM  push -1  store
+    return
+  end
+  get c  push 0  lt
+  if
+    return
+  end
+  push 0  set n
+  // the cell it came from
+  push -1  set from
+  block loop
+    get n  push S_NICON  load  ge  branch 1
+    get n  call icon_nth  get ai  eq
+    if
+      push ICELL  get n  push 4  mul  add  load  set from
+    end
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get c  get from  eq
+  if
+    return
+  end
+  // the arrangement is kept as it is now: every icon that was placed
+  // automatically gets its cell in its footer, so none moves up to fill
+  // the gap (a module whose icon is turned on later takes a free cell)
+  push 0  set n
+  block loop
+    get n  push S_NICON  load  ge  branch 1
+    push ICELL  get n  push 4  mul  add  load  push 0  ge
+    if
+      get n  call icon_nth  call app_at  push P_IPLACE  push 0  push -1  call host_cas10_num  push 0  lt
+      if
+        get n  call icon_nth  call app_at  push ICELL  get n  push 4  mul  add  load  call put_place
+      end
+    end
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push CELLS  get c  push 4  mul  add  load  set other
+  get other
+  if
+    get other  push 1  sub  call icon_nth  set other
+    get other  push 0  ge  get from  push 0  ge  and
+    if
+      get other  call app_at  get from  call put_place
+    end
+  end
+  get ai  call app_at  get c  call put_place
+end
+
+func iabs -> i32
+  param v
+  get v  push 0  lt
+  if
+    push 0  get v  sub  return
+  end
+  get v
+end
+
+// the compact layout's home screen: the icons as a grid filling the
+// screen, a page at a time (the page of the selected one)
+func paint_home
+  local n
+  local i
+  local per
+  local first
+  local ai
+  push 9999  call icon_nth  drop
+  push S_NICON  load  set n
+  get n  push 1  lt
+  if
+    return
+  end
+  push S_ISEL  load  get n  push 1  sub  call imin  push 0  call imax  set i
+  push S_ISEL  get i  store
+  call grid_layout
+  push S_GCOLS  load  push S_GROWS  load  mul  set per
+  call grid_first  set first
+  push 0  set i
+  block loop
+    get i  get per  ge  branch 1
+    get first  get i  add  call icon_nth  set ai
+    get ai  push 0  lt  branch 1
+    push ARGS  get ai  call app_at  store
+    push ARGS  push 4  add  push S_GX  load  get i  push S_GCOLS  load  mod  push S_GCW  load  mul  add  store
+    push ARGS  push 8  add  push S_GY  load  get i  push S_GCOLS  load  div  push S_GCH  load  mul  add  store
+    // the chosen icon is marked for keys and a mouse; a finger chooses
+    // by touching, so no mark then (as no cursor)
+    push ARGS  push 12  add  get first  get i  add  push S_ISEL  load  eq  call button_touch  eqz  and  store
+    push STR_ICON_DRAW  push ARGS  push 4  push 1  call host_call  drop
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 255  call host_draw_alpha
+  // the page dots (the wallpaper module draws them; one page: none)
+  push ARGS  get n  get per  add  push 1  sub  get per  div  store
+  push ARGS  push 4  add  get first  get per  div  store
+  push ARGS  push 8  add  push S_H  load  push S_BARH  load  sub  push 12  sub  store
+  push ARGS  push 12  add  push S_W  load  store
+  push STR_WALL_DOTS  push 4  call mcall  drop
+end
+
+// all windows, lowest z first
+func paint_windows
+  local last
+  local best
+  local bz
+  local i
+  local w
+  local z
+  push -1  set last
+  block loop
+    push -1  set best
+    push 0  set i
+    block loop
+      get i  push MAX_WINS  ge  branch 1
+      get i  call win_at  set w
+      get w  load
+      if
+        get w  push W_Z  add  load  set z
+        get z  get last  gt
+        get best  push 0  lt  get z  get bz  lt  or  and
+        if
+          get i  set best
+          get z  set bz
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get best  push 0  lt  branch 1
+    get best  call win_paint
+    get bz  set last
+    jump 0
+  end end
+end
+
+// the bar at the bottom, drawn by the taskbar module: the desktop says
+// which windows there are and which keys apply
+func paint_bar
+  local i
+  local p
+  local hint
+  push ARGS  push S_W  load  store
+  push ARGS  push 4  add  push S_H  load  store
+  push STR_BAR_BEGIN  push 2  call mcall  drop
+
+  push S_COMPACT  load
+  if
+    // the compact layout: the name of the window shown (none on the
+    // home screen) and the time; no buttons, no key hints
+    push ARGS  push STR_NONE  store
+    call win_shown  set i
+    get i  push 0  ge
+    if
+      push ARGS  get i  call win_at  push W_APP  add  load  call app_at  store
+    end
+    push STR_BAR_TITLE  push 1  call mcall_s  drop
+    push ARGS  push STR_NONE  store
+    push ARGS  push 4  add  push 0  store
+    push STR_BAR_END  push 2  call mcall_s  drop
+    return
+  end
+
+  // one button per window; the bar is told how many first, so they all
+  // fit before its status icons
+  push ARGS  call win_count  store
+  push STR_BAR_COUNT  push 1  call mcall  drop
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set p
+    get p  load
+    if
+      push ARGS  get p  push W_APP  add  load  call app_at  store
+      push ARGS  push 4  add  get i  push S_FOCUS  load  eq  store
+      push STR_BAR_BUTTON  push 2  call mcall_s  drop
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  push STR_HINT  set hint
+  push S_MODE  load  push 2  eq
+  if
+    push STR_MOVE  set hint
+  end
+  push S_MODE  load  push 3  eq
+  if
+    push STR_PICK  set hint
+  end
+  push ARGS  get hint  store
+  push ARGS  push 4  add  push S_MODE  load  push 2  ge  store
+  push STR_BAR_END  push 2  call mcall_s  drop
+end
+
+// the module menu, drawn by the menu module: the desktop keeps the list,
+// the selection and the scrolling
+func paint_menu
+  local n
+  local rows
+  local top
+  local i
+  local ai
+  local app
+  local fl
+  push S_NAPPS  load  set n
+  // the compact layout's menu fills the screen
+  push ARGS  push S_COMPACT  load  store
+  push STR_MENU_FULL  push 1  call mcall  drop
+  // as many rows as the menu module says fit, scrolled to keep the
+  // selection in view
+  push ARGS  push S_H  load  push S_BARH  load  sub  store
+  push ARGS  push 4  add  get n  store
+  push STR_MENU_ROWS  push 2  call mcall  set rows
+  get rows  get n  call imin  set rows
+  push S_MROWS  get rows  store
+  get rows  push 1  lt
+  if
+    return
+  end
+  // the rows are scrolled by the scroller, as every window: a row at a
+  // time, the chosen one kept in view
+  get n  get rows  call menu_scroll  set top
+
+  push TITLEB  push STR_APPS  call scpy  set i
+  push TITLEB  get i  add  get n  call putnum
+  push 0  set i
+  push ARGS  push TITLEB  store
+  push ARGS  push 4  add  push S_W  load  store
+  push ARGS  push 8  add  push S_H  load  push S_BARH  load  sub  store
+  push ARGS  push 12  add  get n  store
+  push ARGS  push 16  add  push S_SEL  load  store
+  push ARGS  push 20  add  get rows  store
+  push STR_MENU_BEGIN  push 6  call mcall_s  drop
+
+  block loop
+    get i  get rows  ge  branch 1
+    push ORDER  get top  get i  add  push 4  mul  add  load  set ai
+    get ai  call app_at  set app
+    // 1 selected, 2 its window is open, 4 still to do, 8 less important
+    get top  get i  add  push S_SEL  load  eq  set fl
+    get ai  call win_find_app  push 0  ge
+    if
+      get fl  push 2  or  set fl
+    end
+    get app  call app_flags  push F_STUB  and
+    if
+      get fl  push 4  or  set fl
+    end
+    get app  push A_RANK  add  load  push 3  eq
+    if
+      get fl  push 8  or  set fl
+    end
+    push ARGS  get app  store
+    push ARGS  push 4  add  get i  store
+    push ARGS  push 8  add  get fl  store
+    push STR_MENU_ROW  push 3  call mcall_s  drop
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  push ARGS  push STR_MENU  store
+  push STR_MENU_END  push 1  call mcall_s  drop
+end
+
+func paint_all
+  local i
+  call bar_layout
+  call paint_wall
+  push S_COMPACT  load
+  if
+    // one thing at a time: the home screen or the window shown
+    call win_shown  set i
+    get i  push 0  lt
+    if
+      call paint_icons
+    else
+      get i  call win_paint
+      call paint_kbd
+    end
+  else
+    call paint_icons
+    call paint_windows
+  end
+  call paint_bar
+  push S_MODE  load  push 1  eq
+  if
+    call paint_menu
+  end
+  call paint_ghost
+  push S_DIRTY  push 0  store
+  push S_BARDIRTY  push 0  store
+  push S_WD  push 0  store
+  push S_PAINTED  push 1  store
+end
+
+// ── Loading a module from the focused app's text (Ctrl-G) ────────────
+func remap_windows
+  local i
+  local w
+  local ni
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set w
+    get w  load
+    if
+      push OLDAPPS  get w  push W_APP  add  load  push APP_SZ  mul  add  call app_find  set ni
+      get ni  push 0  lt
+      if
+        get w  push 0  store
+      else
+        get w  push W_APP  add  get ni  store
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_FOCUS  push 1  call win_extreme  store
+end
+
+func rescan
+  local i
+  local n
+  // keep the old table so windows can be matched to apps by name
+  push MAX_APPS  push APP_SZ  mul  set n
+  block loop
+    get i  get n  ge  branch 1
+    push OLDAPPS  get i  add  push APPS  get i  add  load  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  call scan_apps
+  call remap_windows
+  // a module that came opens nothing by itself (a program's save made
+  // a document and a folder that took the focus): what should show is
+  // opened by whoever wants it, with desktop_open (the IDE's RUN,
+  // notes' SAVE-AS, a module received)
+  push S_DIRTY  push 1  store
+end
+
+func load_from_focus
+  local f
+  local app
+  local n
+  local i
+  push S_FOCUS  load  set f
+  get f  push 0  lt
+  if
+    return
+  end
+  get f  call win_at  push W_APP  add  load  call app_at  set app
+  // a module shown as code: its text is the block its footer names
+  push FNBUF  push 0  store8
+  get app  push K_VIEW  push FNBUF  push 40  call host_cas10_str  drop
+  push FNBUF  push V_CODE  call starts_with
+  if
+    get app  push FNBUF  push 5  add  push SRCBUF  push SRCMAX  call host_data_read  set n
+    get n  push 1  lt
+    if
+      return
+    end
+    push SRCBUF  get n  add  push 0  store8
+    push SRCBUF  get n  call host_load_source  eqz
+    if
+      call rescan
+    end
+    return
+  end
+  get app  call app_flags  push F_SRC  and  eqz
+  if
+    return
+  end
+  get app  push SFX_BUFLEN  call acall0  set n
+  get n  push SRCMAX  gt
+  if
+    push SRCMAX  set n
+  end
+  get n  push 1  lt
+  if
+    return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push SRCBUF  get i  add  get app  push SFX_BYTEAT  get i  call acall1  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SRCBUF  get n  add  push 0  store8
+  push SRCBUF  get n  call host_load_source  eqz
+  if
+    call rescan
+  end
+end
+
+// ── Keys ─────────────────────────────────────────────────────────────
+func key_menu
+  param k
+  local n
+  local s
+  local r
+  local i
+  local j
+  local c
+  push S_NAPPS  load  set n
+  push S_SEL  load  set s
+  // the list's keys are the list module's (Up/Down, Home/End, pages;
+  // Left/Right a page)
+  get k  push 4  eq
+  if
+    push K_PGUP  set r
+  else
+    get k  push 3  eq
+    if
+      push K_PGDN  set r
+    else
+      get k  set r
+    end
+  end
+  push ARGS  get s  store
+  push ARGS  push 4  add  get n  store
+  push ARGS  push 8  add  get r  store
+  push STR_LIST_KEY  push 3  call mcall  set r
+  get r  push 0  ge  call host_call_ok  and
+  if
+    get r  set s
+  end
+  // a letter or digit: the next module whose name starts with it
+  get k  push 65  ge  get k  push 90  le  and
+  if
+    get k  push 32  add  set k
+  end
+  get k  push 97  ge  get k  push 122  le  and
+  get k  push 48  ge  get k  push 57  le  and  or
+  if
+    push 1  set i
+    block loop
+      get i  get n  gt  branch 1
+      get s  get i  add  get n  mod  set j
+      push ORDER  get j  push 4  mul  add  load  call app_at  load8  set c
+      get c  push 65  ge  get c  push 90  le  and
+      if
+        get c  push 32  add  set c
+      end
+      get c  get k  eq
+      if
+        get j  set s
+        jump 2
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  push S_SEL  get s  store
+  get k  push 13  eq
+  if
+    push S_MODE  push 0  store
+    get n  push 0  gt
+    if
+      push ORDER  get s  push 4  mul  add  load  call launch
+    end
+  end
+  get k  push 27  eq  get k  push 12  eq  or
+  if
+    push S_MODE  push 0  store
+  end
+  push S_DIRTY  push 1  store
+end
+
+func key_move
+  param k
+  local app
+  local p
+  local x
+  local y
+  local w
+  local h
+  push S_FOCUS  load  push 0  lt
+  if
+    push S_MODE  push 0  store
+    return
+  end
+  push S_FOCUS  load  call win_at  set p
+  get p  push W_X  add  load  set x
+  get p  push W_Y  add  load  set y
+  get p  push W_W  add  load  set w
+  get p  push W_H  add  load  set h
+  get k  push 1  eq
+  if
+    get y  push 16  sub  set y
+  end
+  get k  push 2  eq
+  if
+    get y  push 16  add  set y
+  end
+  get k  push 3  eq
+  if
+    get x  push 16  add  set x
+  end
+  get k  push 4  eq
+  if
+    get x  push 16  sub  set x
+  end
+  get k  push 45  eq
+  if
+    get w  push 16  sub  set w
+  end
+  get k  push 43  eq  get k  push 61  eq  or
+  if
+    get w  push 16  add  set w
+  end
+  get k  push 91  eq
+  if
+    get h  push 16  sub  set h
+  end
+  get k  push 93  eq
+  if
+    get h  push 16  add  set h
+  end
+  get w  push 120  call imax  push S_W  load  call imin  set w
+  get h  push 64  call imax  push S_H  load  push S_BARH  load  sub  call imin  set h
+  get x  push S_W  load  get w  sub  call imin  push 0  call imax  set x
+  get y  push S_H  load  push S_BARH  load  sub  get h  sub  call imin  push 0  call imax  set y
+  get p  push W_X  add  get x  store
+  get p  push W_Y  add  get y  store
+  get p  push W_W  add  get w  store
+  get p  push W_H  add  get h  store
+  get k  push 13  eq  get k  push 27  eq  or  get k  push 5  eq  or
+  if
+    push S_MODE  push 0  store
+    // the new place is saved in the app's Cas10 footer
+    get p  call win_primary
+    if
+      get p  push W_APP  add  load  call app_at  set app
+      // 0 in the footer means automatic: a window at the edge keeps 1
+      get app  push K_X  get x  push 1  call imax  call host_cas10_set
+      get app  push K_Y  get y  push 1  call imax  call host_cas10_set
+      get app  push K_W  get w  call host_cas10_set
+      get app  push K_H  get h  call host_cas10_set
+    end
+  end
+  push S_DIRTY  push 1  store
+end
+
+// choosing a desktop icon
+func key_icons
+  param k
+  local s
+  local n
+  local rows
+  push 9999  call icon_nth  drop
+  push S_NICON  load  set n
+  push S_ISEL  load  set s
+  push S_H  load  push S_BARH  load  sub  push 20  sub  push 70  div  set rows
+  push S_COMPACT  load
+  if
+    // the home screen's grid runs across, then down
+    call grid_layout
+    get k  push 1  eq
+    if
+      get s  push S_GCOLS  load  sub  set s
+    end
+    get k  push 2  eq
+    if
+      get s  push S_GCOLS  load  add  set s
+    end
+    get k  push 3  eq
+    if
+      get s  push 1  add  set s
+    end
+    get k  push 4  eq
+    if
+      get s  push 1  sub  set s
+    end
+  else
+  get k  push 1  eq
+  if
+    get s  push 1  sub  set s
+  end
+  get k  push 2  eq
+  if
+    get s  push 1  add  set s
+  end
+  get k  push 3  eq
+  if
+    get s  get rows  add  set s
+  end
+  get k  push 4  eq
+  if
+    get s  get rows  sub  set s
+  end
+  end
+  get s  push 0  lt
+  if
+    get n  push 1  sub  set s
+  end
+  get s  get n  ge
+  if
+    push 0  set s
+  end
+  push S_ISEL  get s  store
+  get k  push 13  eq
+  if
+    push S_MODE  push 0  store
+    get s  call icon_nth  call launch
+  end
+  get k  push 27  eq  get k  push 16  eq  or
+  if
+    push S_MODE  push 0  store
+  end
+  push S_DIRTY  push 1  store
+end
+
+// the keyboard's paste key: what the paste module holds (text sent from
+// a phone, paste.nb), typed into the window as its keys, one by one
+func paste_keys
+  local i
+  local c
+  block loop
+    get i  push 8192  ge  branch 1
+    push ARGS  get i  store
+    push STR_PASTE_CH  push 1  call mcall  set c
+    call host_call_ok  eqz  branch 1
+    get c  push 0  le  branch 1
+    get c  call on_key
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func on_key
+  param k
+  local f
+  local app
+  push S_COMPACT  load
+  if
+    // no moving or resizing
+    get k  push 5  eq
+    if
+      return
+    end
+    // the menu from the home screen too
+    push S_MODE  load  push 3  eq  get k  push 12  eq  and
+    if
+      push S_MODE  push 0  store
+    end
+    // from the home screen back to the window
+    push S_MODE  load  push 3  eq  get k  push 14  eq  and
+    if
+      push S_MODE  push 0  store
+      push S_DIRTY  push 1  store
+      return
+    end
+    // no window: the arrows and Enter choose on the home screen
+    push S_MODE  load  eqz  call win_count  eqz  and
+    get k  push 1  ge  get k  push 4  le  and  get k  push 13  eq  or  and
+    if
+      get k  call key_icons
+      return
+    end
+  end
+  // Ctrl-K: the open windows list (as a hold on the badge), from any
+  // mode
+  get k  push 11  eq
+  if
+    push S_MODE  push 0  store
+    call open_list
+    return
+  end
+  push S_MODE  load  push 1  eq
+  if
+    get k  call key_menu
+    return
+  end
+  push S_MODE  load  push 3  eq
+  if
+    get k  call key_icons
+    return
+  end
+  get k  push 16  eq
+  if
+    push 9999  call icon_nth  drop
+    push S_NICON  load  push 0  gt
+    if
+      push S_MODE  push 3  store
+      push S_DIRTY  push 1  store
+    end
+    return
+  end
+  push S_MODE  load  push 2  eq
+  if
+    get k  call key_move
+    return
+  end
+  push S_FOCUS  load  set f
+  get k  push 12  eq
+  if
+    push S_MODE  push 1  store
+    push S_SEL  push 0  store
+    push S_DIRTY  push 1  store
+    return
+  end
+  get k  push 14  eq
+  if
+    push 0  call win_extreme  set f
+    get f  push 0  ge
+    if
+      get f  call win_focus
+    end
+    return
+  end
+  get k  push 23  eq
+  if
+    get f  call win_close
+    return
+  end
+  get k  push 5  eq
+  if
+    get f  push 0  ge
+    if
+      push S_MODE  push 2  store
+      push S_DIRTY  push 1  store
+    end
+    return
+  end
+  get k  push 7  eq
+  if
+    call load_from_focus
+    return
+  end
+  get k  push 20  eq
+  if
+    push STR_RUNFN  push ARGS  push 0  push 0  call host_call  drop
+    push S_DIRTY  push 1  store
+    return
+  end
+  get k  push 15  eq
+  if
+    get f  push 0  ge
+    if
+      // in a window showing a parameter form, winedit takes it and lists
+      // all modules (or goes back from that list)
+      // (not while the window shows the module's .nb text)
+      push 0  set app
+      get f  call win_at  push W_KIND  add  load  push 0  ne
+      get f  call win_at  push W_APP  add  load  call app_at  push P_SRC  push 0  push 0  call host_cas10_num  eqz  and
+      if
+        push ARGS  get f  store
+        push ARGS  push 4  add  get k  store
+        push STR_WE_KEY  push ARGS  push 2  push 0  call host_call  set app
+        call host_call_ok  eqz
+        if
+          push 0  set app
+        end
+      end
+      get app
+      if
+        push S_WD  push S_WD  load  push 1  get f  shl  or  store
+      else
+        get f  call win_at  push W_APP  add  load  call open_editor
+      end
+    end
+    return
+  end
+  // a key that also scrolls goes to the window first: a list (the list
+  // module: Home, End, pages) or a typed line (the field module: Home,
+  // End, Ctrl-U) takes it; one the window does not use scrolls it
+  get f  push 0  ge
+  get k  push 21  eq  get k  push K_PGUP  eq  or  get k  push 6  eq  or  get k  push K_PGDN  eq  or
+  get k  push K_HOME  eq  or  get k  push K_END  eq  or  and
+  if
+    get f  get k  call key_first
+    if
+      push S_WD  push S_WD  load  push 1  get f  shl  or  store
+      return
+    end
+  end
+  // scrolling the focused window (the scroller keeps where it is):
+  // Ctrl-U / PgUp a page up, Ctrl-F / PgDn a page down, Home the top,
+  // End the end, Shift-Left / Shift-Right a step left or right
+  get k  push 21  eq  get k  push K_PGUP  eq  or
+  if
+    get f  push STR_SCR_PAGE  push 0  push -1  push 3  call scroll_cmd
+    return
+  end
+  get k  push 6  eq  get k  push K_PGDN  eq  or
+  if
+    get f  push STR_SCR_PAGE  push 0  push 1  push 3  call scroll_cmd
+    return
+  end
+  get k  push K_HOME  eq
+  if
+    get f  push STR_SCR_HOME  push 0  push 0  push 1  call scroll_cmd
+    return
+  end
+  get k  push K_END  eq
+  if
+    get f  push STR_SCR_END  push 0  push 0  push 1  call scroll_cmd
+    return
+  end
+  get k  push K_SLEFT  eq
+  if
+    get f  push STR_SCR_BY  push -48  push 0  push 3  call scroll_cmd
+    return
+  end
+  get k  push K_SRIGHT  eq
+  if
+    get f  push STR_SCR_BY  push 48  push 0  push 3  call scroll_cmd
+    return
+  end
+  // Ctrl-S switches between the content and the .nb text; Esc on the
+  // text goes back too
+  get k  push 19  eq
+  get k  push 27  eq  get f  push 0  ge  and  get f  call src_on  and  or
+  if
+    get f  push 0  ge
+    if
+      get f  call src_flip
+    end
+    return
+  end
+  get f  push 0  lt
+  if
+    return
+  end
+  get f  call dec_window
+  if
+    get f  get k  call dec_key  drop
+    push S_WD  push S_WD  load  push 1  get f  shl  or  store
+    return
+  end
+  get f  call win_at  push W_KIND  add  load
+  if
+    // a winedit window: the editor handles the key
+    push ARGS  get f  store
+    push ARGS  push 4  add  get k  store
+    push STR_WE_KEY  push ARGS  push 2  push 0  call host_call  drop
+    push S_WD  push S_WD  load  push 1  get f  shl  or  store
+    return
+  end
+  get f  call win_at  push W_APP  add  load  call app_at  set app
+  get app  call app_flags  push F_KEY  and
+  if
+    get app  push SFX_KEY  get k  call acall1  drop
+    push S_WD  push S_WD  load  push 1  get f  shl  or  store
+  end
+end
+
+// window f is drawn by its decoder alone (a folder: no view of its
+// own; its parameter form is a winedit slot underneath that must not
+// take the keys): 1
+func dec_window -> i32
+  param f
+  local app
+  get f  call win_at  push W_APP  add  load  call app_at  set app
+  get f  call win_at  push W_KIND  add  load  push 1  eq
+  get app  call app_flags  push F_DECODE  and  push 0  ne  and
+  get app  push K_VIEW  call host_cas10_has  eqz  and
+end
+
+// key k to such a window: its decoder's <decoder>_key(name, k) if it
+// has one; 1 if it used it (none: the key does nothing there)
+func dec_key -> i32
+  param f
+  param k
+  local app
+  local n
+  local r
+  get f  call win_at  push W_APP  add  load  call app_at  set app
+  get app  call decoder_of  eqz
+  if
+    push 0  return
+  end
+  push DECFN  push DECBUF  call scpy  set n
+  push DECFN  get n  add  push SFX_DKEY  call scpy  drop
+  push DECFN  call host_providers  eqz
+  if
+    push 0  return
+  end
+  push ARGS  get app  store
+  push ARGS  push 4  add  get k  store
+  push DECFN  push ARGS  push 2  push 1  call host_call  set r
+  call host_call_ok  get r  push 0  ne  and
+end
+
+// key k given to window f's content; 1 if it used it
+func key_first -> i32
+  param f
+  param k
+  local app
+  local r
+  get f  call dec_window
+  if
+    get f  get k  call dec_key  return
+  end
+  get f  call win_at  push W_KIND  add  load
+  if
+    push ARGS  get f  store
+    push ARGS  push 4  add  get k  store
+    push STR_WE_KEY  push ARGS  push 2  push 0  call host_call  set r
+    call host_call_ok  get r  push 0  ne  and  return
+  end
+  get f  call win_at  push W_APP  add  load  call app_at  set app
+  get app  call app_flags  push F_KEY  and
+  if
+    get app  push SFX_KEY  get k  call acall1  set r
+    call host_call_ok  get r  push 0  ne  and  return
+  end
+  push 0
+end
+
+// one region of the scroll module for each window slot
+// ── Pointer ──────────────────────────────────────────────────────────
+// the open window with the highest z that contains (x, y), or -1
+func win_under -> i32
+  param x
+  param y
+  local i
+  local w
+  local best
+  local bz
+  local z
+  // the compact layout shows one window: only it can be under a tap
+  // (the others are full size behind it, and would take a tap that
+  // lands where it is not, e.g. under the keyboard)
+  push S_COMPACT  load
+  if
+    call win_shown  set best
+    get best  push 0  lt
+    if
+      push -1  return
+    end
+    get best  call win_at  set w
+    get x  get w  push W_X  add  load  ge
+    get x  get w  push W_X  add  load  get w  push W_W  add  load  add  lt  and
+    get y  get w  push W_Y  add  load  ge  and
+    get y  get w  push W_Y  add  load  get w  push W_H  add  load  add  lt  and
+    if
+      get best  return
+    end
+    push -1  return
+  end
+  push -1  set best
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set w
+    get w  load
+    get x  get w  push W_X  add  load  ge  and
+    get x  get w  push W_X  add  load  get w  push W_W  add  load  add  lt  and
+    get y  get w  push W_Y  add  load  ge  and
+    get y  get w  push W_Y  add  load  get w  push W_H  add  load  add  lt  and
+    if
+      get w  push W_Z  add  load  set z
+      get best  push 0  lt  get z  get bz  gt  or
+      if
+        get i  set best
+        get z  set bz
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get best
+end
+
+// the n-th open window in taskbar order, or -1
+func win_nth -> i32
+  param n
+  local i
+  local k
+  local r
+  push -1  set r
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  load
+    if
+      get k  get n  eq
+      if
+        get i  set r
+        jump 3
+      end
+      get k  push 1  add  set k
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// what the taskbar module says is at (x, y): -1 not on the bar, -2 the
+// badge, -3 empty bar, otherwise the number of a window button
+func bar_hit -> i32
+  param x
+  param y
+  local hit
+  push ARGS  get x  store
+  push ARGS  push 4  add  get y  store
+  push STR_BAR_HIT  push 2  call mcall  set hit
+  call host_call_ok  eqz
+  if
+    push -1  set hit
+  end
+  get hit
+end
+
+// the app named by word k of the taskbar's status_icons (its hit -10-k:
+// a status icon), or -1
+func bar_icon_app -> i32
+  param k
+  local p
+  local e
+  local n
+  push FNBUF  push 0  store8
+  push STR_TASKBAR  push K_STATUS_ICONS  push FNBUF  push 120  call host_cas10_str  push 0  le
+  if
+    push FNBUF  push STR_STATUS_DEF  call scpy  drop
+  end
+  push FNBUF  set p
+  block loop
+    block loop
+      get p  load8  push 32  ne  branch 1
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get p  load8  eqz
+    if
+      push -1  return
+    end
+    get p  set e
+    block loop
+      get e  load8  eqz  get e  load8  push 32  eq  or  branch 1
+      get e  push 1  add  set e
+      jump 0
+    end end
+    get n  get k  eq
+    if
+      get e  push 0  store8
+      get p  call app_find  return
+    end
+    get e  set p
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push -1
+end
+
+// app index of the desktop icon at (x, y), or -1. The desktop places the
+// cells (see paint_icons); the icon module says whether a point of a
+// cell is on the icon.
+func icon_at -> i32
+  param x
+  param y
+  local rows
+  local row
+  local on
+  push S_COMPACT  load
+  if
+    get x  get y  call home_icon_at  return
+  end
+  call icon_layout
+  get x  get y  call icon_cell_at  set row
+  get row  push 0  lt
+  if
+    push -1  return
+  end
+  push ARGS  get x  push 10  sub  push 88  mod  store
+  push ARGS  push 4  add  get y  push 12  sub  push 70  mod  store
+  push STR_ICON_HIT  push 2  call mcall  set on
+  call host_call_ok  get on  eqz  and
+  if
+    push -1  return
+  end
+  push CELLS  get row  push 4  mul  add  load  push 1  sub  set rows
+  get rows  push 0  lt
+  if
+    push -1  return
+  end
+  get rows  call icon_nth
+end
+
+// the same on the compact layout's home screen (see paint_home)
+func home_icon_at -> i32
+  param x
+  param y
+  local col
+  local row
+  local on
+  call grid_layout
+  get x  push S_GX  load  sub  set x
+  get y  push S_GY  load  sub  set y
+  get x  push 0  lt  get y  push 0  lt  or
+  if
+    push -1  return
+  end
+  get x  push S_GCW  load  div  set col
+  get y  push S_GCH  load  div  set row
+  get col  push S_GCOLS  load  ge  get row  push S_GROWS  load  ge  or
+  if
+    push -1  return
+  end
+  push ARGS  get x  push S_GCW  load  mod  store
+  push ARGS  push 4  add  get y  push S_GCH  load  mod  store
+  push STR_ICON_HIT  push 2  call mcall  set on
+  call host_call_ok  get on  eqz  and
+  if
+    push -1  return
+  end
+  call grid_first  get row  push S_GCOLS  load  mul  add  get col  add  call icon_nth
+end
+
+// the compact home screen: the page d pages on (+1 next, -1 back); the
+// selection moves to its first icon
+func home_page
+  param d
+  local per
+  local first
+  push 9999  call icon_nth  drop
+  call grid_layout
+  push S_GCOLS  load  push S_GROWS  load  mul  set per
+  call grid_first  get d  get per  mul  add  set first
+  get first  push 0  lt  get first  push S_NICON  load  ge  or
+  if
+    return
+  end
+  push S_ISEL  get first  store
+  push S_DIRTY  push 1  store
+end
+
+// the compact home screen while the left button is held (pressed in
+// on_click). A move before a hold is a swipe (left: the next page,
+// right: the one before); a finger kept still on an icon for 400 ms
+// is a drag (the icon follows the pointer). Let go:
+// a swipe of 40 pixels or more, mostly sideways, turns the page; a drag
+// let go on another icon puts it in that folder, or (not a folder)
+// makes a folder of the two (the folder module, folder_merge); no move
+// at all is a tap: the icon opens.
+func home_touch_step
+  local x
+  local y
+  local dx
+  local dy
+  local ai
+  local b
+  push 0  call host_pointer  set x
+  push 1  call host_pointer  set y
+  get x  push S_IPX0  load  sub  set dx
+  get y  push S_IPY0  load  sub  set dy
+  // what the press is, decided once: a move before a hold is seen is a
+  // swipe; a finger seen still on an icon 400 ms after the press is a
+  // drag (the icon lifts). Decided by what the desktop has seen, not by
+  // when the move came: on a slow machine (the watch's interpreter) the
+  // desktop may look late, and a quick swipe must stay a swipe.
+  push S_IMOVED  load  push S_HSWIPE  load  or  eqz
+  if
+    get dx  call iabs  get dy  call iabs  add  push 8  gt
+    if
+      push S_HSWIPE  push 1  store
+    else
+      call host_time_ms  push S_HT0  load  sub  call hold_ms  ge  push S_IDRAG  load  push 0  ge  and
+      if
+        push S_IMOVED  push 1  store
+        push S_DIRTY  push 1  store
+      end
+    end
+  end
+  push S_IMOVED  load
+  if
+    get x  push S_IPX  load  ne  get y  push S_IPY  load  ne  or
+    if
+      push S_IPX  get x  store
+      push S_IPY  get y  store
+      push S_DIRTY  push 1  store
+    end
+  end
+  push 2  call host_pointer  push 1  and
+  if
+    return
+  end
+  // let go
+  push S_HHELD  push 0  store
+  push S_IDRAG  load  set ai
+  push S_IDRAG  push -1  store
+  push S_DIRTY  push 1  store
+  push S_HSWIPE  load
+  if
+    push S_HSWIPE  push 0  store
+    get dx  call iabs  push 40  ge  get dx  call iabs  get dy  call iabs  gt  and
+    if
+      get dx  push 0  lt
+      if
+        push 1  call home_page
+      else
+        push -1  call home_page
+      end
+    end
+    return
+  end
+  push S_IMOVED  load  eqz
+  if
+    get ai  push 0  ge
+    if
+      push S_MODE  push 0  store
+      get ai  call launch
+    end
+    return
+  end
+  push S_IMOVED  push 0  store
+  // held, but let go where it was pressed: a slow tap, it opens
+  get dx  call iabs  get dy  call iabs  add  push 8  le  get ai  push 0  ge  and
+  if
+    push S_MODE  push 0  store
+    get ai  call launch
+    return
+  end
+  get x  get y  call home_icon_at  set b
+  get b  push 0  lt  get b  get ai  eq  or
+  if
+    return
+  end
+  get b  call is_folder
+  if
+    get ai  get b  call into_folder
+    return
+  end
+  push ARGS  get ai  call app_at  store
+  push ARGS  push 4  add  get b  call app_at  store
+  push STR_FOLDER_MERGE  push ARGS  push 2  push 3  call host_call  drop
+end
+
+// the menu's list in the scroller's slot MENU_SLOT: rows rows of n
+// shown, the chosen one brought into view; the first row shown
+func menu_scroll -> i32
+  param n
+  param rows
+  local rh
+  push STR_MENU_RH  push 0  call mcall  push 1  call imax  set rh
+  push S_MOPEN  load  eqz
+  if
+    push ARGS  push STR_MENU_NAME  store
+    push ARGS  push 4  add  push MENU_SLOT  store
+    push ARGS  push 8  add  push 0  store
+    push STR_SCR_OPEN  push 3  call mcall_s  drop
+    push S_MOPEN  push 1  store
+  end
+  push ARGS  push MENU_SLOT  store
+  push ARGS  push 4  add  push 0  store
+  push ARGS  push 8  add  push 0  store
+  push ARGS  push 12  add  push 4096  store
+  push ARGS  push 16  add  get rows  get rh  mul  store
+  push STR_SCR_AREA  push 5  call mcall  drop
+  push ARGS  push MENU_SLOT  store
+  push ARGS  push 4  add  push S_SEL  load  get rh  mul  store
+  push ARGS  push 8  add  get rh  store
+  push STR_SCR_SHOWROW  push 3  call mcall  drop
+  push ARGS  push MENU_SLOT  store
+  push ARGS  push 4  add  push 1  store
+  push ARGS  push 8  add  get n  get rh  mul  store
+  push STR_SCR_CONTENT  push 3  call mcall  drop
+  call menu_top
+end
+
+// the first row of the menu shown (the scroller's offset in rows)
+func menu_top -> i32
+  local rh
+  push STR_MENU_RH  push 0  call mcall  push 1  call imax  set rh
+  push ARGS  push MENU_SLOT  store
+  push STR_SCR_Y  push 1  call mcall  get rh  div  push 0  call imax
+end
+
+// left button pressed at (x, y) while the module menu is open: the
+// launcher module says which row that is
+func click_menu
+  param x
+  param y
+  local hit
+  push ARGS  get x  store
+  push ARGS  push 4  add  get y  store
+  push STR_MENU_HIT  push 2  call mcall  set hit
+  call host_call_ok  eqz
+  if
+    push -1  set hit
+  end
+  get hit  push 0  ge
+  if
+    // the same as moving the selection to that row and pressing Enter
+    get hit  call menu_top  add  set hit
+    get hit  push S_NAPPS  load  lt
+    if
+      push S_SEL  get hit  store
+      push 13  call key_menu
+    end
+    return
+  end
+  get hit  push -1  eq
+  if
+    push S_MODE  push 0  store
+    push S_DIRTY  push 1  store
+  end
+end
+
+// the wheel moves the menu's list by d rows; the selection stays in view
+func menu_wheel
+  param d
+  local rows
+  local top
+  local s
+  push S_MROWS  load  set rows
+  get rows  push 1  lt
+  if
+    return
+  end
+  push ARGS  push MENU_SLOT  store
+  push ARGS  push 4  add  push 0  store
+  push ARGS  push 8  add  get d  push STR_MENU_RH  push 0  call mcall  push 1  call imax  mul  store
+  push STR_SCR_BY  push 3  call mcall  drop
+  call menu_top  set top
+  push S_SEL  load  get top  call imax  get top  get rows  add  push 1  sub  call imin  set s
+  push S_SEL  get s  store
+  push S_DIRTY  push 1  store
+end
+
+// the left button at (x, y) in the content of window wi: if its module
+// has a click function and winedit says a cell is there, call it with
+// (col, row) unless that cell was the last one; returns the cell or -1
+// 1 if (x, y) in window wi is on one of its buttons (winedit's `[label]`
+// rows): a tap there goes to the button
+func on_button -> i32
+  param wi
+  param x
+  param y
+  local r
+  push ARGS  get wi  store
+  push ARGS  push 4  add  get x  store
+  push ARGS  push 8  add  get y  store
+  push STR_WE_ONB  push 3  call mcall  set r
+  call host_call_ok  eqz
+  if
+    push 0  return
+  end
+  get r
+end
+
+func content_click -> i32
+  param wi
+  param x
+  param y
+  param last
+  local p
+  local app
+  local hit
+  local dec
+  get wi  call win_at  set p
+  get p  push W_KIND  add  load  push 1  ne
+  if
+    push -1  return
+  end
+  get p  push W_APP  add  load  call app_at  set app
+  get app  push P_SRC  push 0  push 0  call host_cas10_num
+  if
+    push -1  return
+  end
+  // its own click function, or (a module with no code) its decoder's
+  // <decoder>_cell(name, col, row): a slice edited by paint
+  push FNBUF  push 0  store8
+  push 0  set dec
+  get app  push K_CLICK  push FNBUF  push 47  call host_cas9_get  push 1  lt
+  if
+    get app  call decoder_of  eqz
+    if
+      push -1  return
+    end
+    push FNBUF  push DECBUF  call scpy  set dec
+    push FNBUF  get dec  add  push SFX_CELL  call scpy  drop
+    push 1  set dec
+  end
+  push ARGS  get wi  store
+  push ARGS  push 4  add  get x  store
+  push ARGS  push 8  add  get y  store
+  push STR_WE_HIT  push 3  call mcall  set hit
+  call host_call_ok  eqz
+  if
+    push -1  set hit
+  end
+  get hit  push 0  lt  get hit  get last  eq  or
+  if
+    get hit  return
+  end
+  get dec
+  if
+    push ARGS  get app  store
+    push ARGS  push 4  add  get hit  push 1024  mod  store
+    push ARGS  push 8  add  get hit  push 1024  div  store
+    push FNBUF  push ARGS  push 3  push 1  call host_call  drop
+  else
+    push ARGS  get hit  push 1024  mod  store
+    push ARGS  push 4  add  get hit  push 1024  div  store
+    push FNBUF  push ARGS  push 2  push 0  call host_call  drop
+  end
+  push S_WD  push S_WD  load  push 1  get wi  shl  or  store
+  get hit
+end
+
+// left button pressed at (x, y)
+// 1 if window f shows its module's .nb text (show_source)
+func src_on -> i32
+  param f
+  get f  push 0  lt
+  if
+    push 0  return
+  end
+  get f  call win_at  push W_APP  add  load  call app_at  push P_SRC  push 0  push 0  call host_cas10_num  push 0  ne
+end
+
+// switch window f between its module's content and its .nb text (one
+// place: Ctrl-S, Esc on the text, the source view's Back button)
+func src_flip
+  param f
+  local app
+  get f  call win_at  push W_APP  add  load  call app_at  set app
+  get app  push P_SRC  get app  push P_SRC  push 0  call host_cas10_get  eqz  call host_cas10_set
+  get app  push P_SCROLL  push 0  call host_cas10_set
+  get app  push P_SCROLLX  push 0  call host_cas10_set
+  get f  call scroll_open
+  push S_WD  push S_WD  load  push 1  get f  shl  or  store
+end
+
+func on_click
+  param x
+  param y
+  local hit
+  local wi
+  local p
+  local k
+  local home
+  push S_MODE  load  push 1  eq
+  if
+    get x  get y  call click_menu
+    return
+  end
+  call home_shown  set home
+  // a click ends move mode the way Enter does
+  push S_MODE  load  push 2  eq
+  if
+    push 13  call key_move
+    return
+  end
+  // a click ends the icon picker, and then acts on what is under it
+  // (the compact home screen ends on a tap, in home_touch_step)
+  push S_MODE  load  push 3  eq  get home  eqz  and
+  if
+    push S_MODE  push 0  store
+    push S_DIRTY  push 1  store
+  end
+  get x  get y  call bar_hit  set hit
+  get hit  push -4  eq
+  if
+    // the wifi icon on the bar: the wifi module's window
+    push STR_WIFI  call app_find  call launch
+    push S_DIRTY  push 1  store
+    return
+  end
+  get hit  push -10  le
+  if
+    // a status icon on the bar: its module's window, if it has one; a
+    // module with no window of its own does nothing (its parameter
+    // page is not what a tap on the bar asks for)
+    push -10  get hit  sub  call bar_icon_app  call launch_own
+    push S_DIRTY  push 1  store
+    return
+  end
+  get hit  push -6  eq
+  if
+    // the compact bar's more mark: the shown window's module's
+    // parameters, what a right click opens on the Pi
+    push 0  call kbd_set
+    call win_shown  set wi
+    get wi  push 0  ge
+    if
+      get wi  call win_at  push W_APP  add  load  call open_editor
+    end
+    push S_DIRTY  push 1  store
+    return
+  end
+  get hit  push -5  eq
+  if
+    // the compact bar's close mark: the window shown closes, as by its
+    // frame's close mark
+    push 0  call kbd_set
+    call win_shown  call win_close
+    push S_DIRTY  push 1  store
+    return
+  end
+  get hit  push -2  eq
+  if
+    // the NEos badge: a tap or a hold, told apart by how long it is
+    // held (badge_step: let go first, the tap; held, the open windows)
+    push S_COMPACT  load
+    if
+      push 0  call kbd_set
+    end
+    push S_BHELD  push 1  store
+    push S_BT0  call host_time_ms  store
+    return
+  end
+  push S_COMPACT  load  get hit  push -1  ne  and
+  if
+    // the bar: another window; the keyboard goes
+    push 0  call kbd_set
+    // the compact bar: the rest of it (the window's name) shows the
+    // next window (the badge: badge_step)
+    get home
+    if
+      push S_MODE  push 0  store
+    else
+      push 14  call on_key
+    end
+    push S_DIRTY  push 1  store
+    return
+  end
+  // the keyboard's keys
+  push S_COMPACT  load  push S_KBD  load  and  get home  eqz  and
+  get y  push S_H  load  push S_BARH  load  sub  push S_KBH  load  sub  ge  and
+  if
+    push ARGS  get x  store
+    push ARGS  push 4  add  get y  store
+    push STR_KB_HIT  push 2  call mcall  set k
+    get k  push -2  eq
+    if
+      push 0  call kbd_set
+      return
+    end
+    get k  push -3  eq
+    if
+      call paste_keys
+      push S_DIRTY  push 1  store
+      return
+    end
+    get k  push 0  gt
+    if
+      get k  call on_key
+    end
+    push S_DIRTY  push 1  store
+    return
+  end
+  // a tap in a window that takes text: the keyboard comes up (a finger
+  // first waits for its release: a drag scrolls and brings nothing up)
+  push S_COMPACT  load  get home  eqz  and  push S_REPLAY  load  and
+  if
+    call win_shown  set wi
+    get wi  push 0  ge
+    if
+      get wi  call win_at  push W_APP  add  load  call app_at  call takes_text
+      push S_KBD  load  eqz  and
+      get wi  get x  get y  call on_button  eqz  and
+      if
+        // the tap brings the keyboard up and does nothing else: where it
+        // landed may now be the keyboard (the window above it is shorter).
+        // A tap on a button is the button's (chat's [ Yes ] while the
+        // agent asks: it was taken for the keyboard and the row then
+        // scrolled away under it)
+        push 1  call kbd_set
+        push S_KTT  push 1  store
+        push S_DIRTY  push 1  store
+        return
+      end
+    end
+  end
+  get home
+  if
+    // the home screen hides the windows: only its icons are there. What
+    // the press is becomes clear on the move or the release (see
+    // home_touch_step): a tap opens, a quick move swipes the page, a
+    // hold then a move drags the icon (onto another: a folder). The
+    // home screen stays until a tap opens something.
+    push S_IDRAG  get x  get y  call icon_at  store
+    push S_IMOVED  push 0  store
+    push S_HSWIPE  push 0  store
+    push S_HHELD  push 1  store
+    push S_HT0  call host_time_ms  store
+    push S_IPX0  get x  store
+    push S_IPY0  get y  store
+    push S_IPX  get x  store
+    push S_IPY  get y  store
+    push S_IFROM  push -1  store
+    push S_DIRTY  push 1  store
+    return
+  end
+  get hit  push 0  ge
+  if
+    get hit  call win_nth  set wi
+    get wi  push 0  ge
+    if
+      get wi  call win_focus
+    end
+    return
+  end
+  get hit  push -3  eq
+  if
+    return
+  end
+  get x  get y  call win_under  set wi
+  get wi  push 0  ge
+  push S_COMPACT  load  and  push S_REPLAY  load  eqz  and
+  if
+    // a picture is drawn on with the finger, never scrolled
+    push FNBUF  push 0  store8
+    get wi  call win_at  push W_APP  add  load  call app_at  push K_VIEW  push FNBUF  push 40  call host_cas10_str  drop
+    push FNBUF  push V_PIXELS  call starts_with
+    if
+      push 1  set k
+    else
+      push 0  set k
+    end
+    // on a scrollbar: the bar is held at once (its thumb is dragged)
+    push S_TSLOT  get wi  get x  get y  call scr_slot  store
+    push STR_SCR_HIT  push S_TSLOT  load  get x  get y  push 3  call scr_call  push 0  gt
+    if
+      push 1  set k
+    end
+  else
+    push 1  set k
+  end
+  get k  eqz
+  if
+    // a touch screen: the finger may be scrolling, not tapping. The tap
+    // waits for the release (drag_step); a move first scrolls the window
+    push S_DRAG  get wi  store
+    push S_DKIND  push 4  store
+    push S_TAPX  get x  store
+    push S_TAPY  get y  store
+    push S_TMOVED  push 0  store
+    // the scroller keeps where the finger came down: if this turns out to
+    // be a scroll, the content follows the finger from here, 1:1
+    push STR_SCR_TOUCH  push S_TSLOT  load  get x  get y  push 3  call scr_call  drop
+    return
+  end
+  get wi  push 0  ge
+  if
+    get wi  call win_focus
+    get wi  call win_at  set p
+    // the frame module says which part of the window that is
+    push ARGS  get p  push W_APP  add  load  call app_at  store
+    push ARGS  push 4  add  get p  push W_W  add  load  store
+    push ARGS  push 8  add  get p  push W_H  add  load  store
+    push ARGS  push 12  add  get x  get p  push W_X  add  load  sub  store
+    push ARGS  push 16  add  get y  get p  push W_Y  add  load  sub  store
+    push STR_FRAME_HIT  push 5  call mcall_s  set hit
+    call host_call_ok  eqz
+    if
+      push 0  set hit
+    end
+    get hit  push 2  eq
+    if
+      get wi  call win_close
+    end
+    // the compact layout's windows are not moved or resized
+    push S_COMPACT  load  get hit  push 1  eq  get hit  push 3  eq  or  and
+    if
+      return
+    end
+    get hit  push 1  eq
+    if
+      // moved by the title bar: keep where on it the pointer holds
+      push S_DRAG  get wi  store
+      push S_DKIND  push 0  store
+      push S_DOX  get x  get p  push W_X  add  load  sub  store
+      push S_DOY  get y  get p  push W_Y  add  load  sub  store
+    end
+    get hit  eqz
+    if
+      // the scrollbars, which the scroller module drew: a thumb is
+      // dragged, a click on a track moves a page
+      push S_TSLOT  get wi  get x  get y  call scr_slot  store
+      push STR_SCR_HIT  push S_TSLOT  load  get x  get y  push 3  call scr_call  set k
+      get k  push 0  gt
+      if
+        get k  push 2  eq  get k  push 5  eq  or
+        if
+          push STR_SCR_GRAB  push S_TSLOT  load  get x  get y  push 3  call scr_call
+          if
+            push S_DRAG  get wi  store
+            push S_DKIND  push 3  store
+          end
+        end
+        get k  push 1  eq
+        if
+          push S_TSLOT  load  push STR_SCR_PAGE  push 0  push -1  push 3  call scroll_cmd
+        end
+        get k  push 3  eq
+        if
+          push S_TSLOT  load  push STR_SCR_PAGE  push 0  push 1  push 3  call scroll_cmd
+        end
+        get k  push 4  eq
+        if
+          push S_TSLOT  load  push STR_SCR_PAGE  push 1  push -1  push 3  call scroll_cmd
+        end
+        get k  push 6  eq
+        if
+          push S_TSLOT  load  push STR_SCR_PAGE  push 1  push 1  push 3  call scroll_cmd
+        end
+        return
+      end
+    end
+    // the .nb text shown: its Back button switches back
+    get hit  eqz  get wi  call src_on  and
+    if
+      push ARGS  get x  store
+      push ARGS  push 4  add  get y  store
+      push STR_SOURCE_BACK  push 2  call mcall
+      call host_call_ok  and
+      if
+        get wi  call src_flip
+        push S_DIRTY  push 1  store
+        return
+      end
+    end
+    get hit  eqz  get p  push W_KIND  add  load  push 0  ne  and
+    get p  push W_APP  add  load  call app_at  push P_SRC  push 0  push 0  call host_cas10_num  eqz  and
+    if
+      // winedit's own controls (the list of all modules) come first
+      push ARGS  get wi  store
+      push ARGS  push 4  add  get x  store
+      push ARGS  push 8  add  get y  store
+      push STR_WE_CLICK  push 3  call mcall
+      call host_call_ok  and
+      if
+        push S_DIRTY  push 1  store
+        return
+      end
+    end
+    get hit  eqz  get p  push W_KIND  add  load  push 1  eq  and
+    get p  push W_APP  add  load  call app_at  call app_flags  push F_DECODE  and  push 0  ne  and
+    get p  push W_APP  add  load  call app_at  push K_VIEW  call host_cas10_has  eqz  and
+    if
+      // drawn by its decoder (a folder): the decoder says which icon is
+      // there; it opens when let go there, or is dragged out
+      get p  push W_APP  add  load  call app_at  get x  get y  call decoder_member  set k
+      get k  push 0  ge
+      if
+        push S_IDRAG  get k  store
+        push S_IMOVED  push 0  store
+        push S_IPX0  get x  store
+        push S_IPY0  get y  store
+        push S_IFROM  get p  push W_APP  add  load  store
+      end
+      return
+    end
+    get hit  eqz
+    if
+      // the content: a module with a click function is told the cell;
+      // a picture (pixels view) keeps being told while the button is held
+      // (drawn on). Text is not: a click there is one press of a button,
+      // and what it changes under a still pointer is no second click
+      get wi  get x  get y  push -1  call content_click  set hit
+      push FNBUF  push 0  store8
+      get wi  call win_at  push W_APP  add  load  call app_at  push K_VIEW  push FNBUF  push 40  call host_cas10_str  drop
+      get hit  push 0  ge  push FNBUF  push V_PIXELS  call starts_with  and
+      if
+        push S_DRAG  get wi  store
+        push S_DKIND  push 2  store
+        push S_DOX  get hit  store
+      end
+      return
+    end
+    get hit  push 3  eq
+    if
+      // resized by the corner: keep how far the pointer is from it
+      push S_DRAG  get wi  store
+      push S_DKIND  push 1  store
+      push S_DOX  get p  push W_X  add  load  get p  push W_W  add  load  add  get x  sub  store
+      push S_DOY  get p  push W_Y  add  load  get p  push W_H  add  load  add  get y  sub  store
+    end
+    return
+  end
+  // an icon: opened when the button is let go where it was pressed,
+  // moved if it is dragged (icon_drag_step)
+  get x  get y  call icon_at  set k
+  get k  push 0  ge
+  if
+    push S_IDRAG  get k  store
+    push S_IMOVED  push 0  store
+    push S_IPX0  get x  store
+    push S_IPY0  get y  store
+    push S_IFROM  push -1  store
+  end
+end
+
+// how long a finger or button is held before it is a hold, not a tap
+// (this footer's hold_ms, 400): the badge (the open windows list) and
+// the compact home screen's icons (a drag)
+func hold_ms -> i32
+  push STR_SELF  push K_HOLD  push 0  push 400  call host_cas10_num  push 50  call imax
+end
+
+// the open windows list: its own window (openlist.nb), brought to the
+// front if it is open; nothing if that module is not there
+func open_list
+  push STR_OPENLIST  call app_find  call launch
+  push S_DIRTY  push 1  store
+end
+
+// a press on the NEos badge (on_click), looked at on every pass while it
+// is held: held hold_ms, the open windows list opens at once (the
+// release then does nothing); let go before that, it was a tap: the
+// compact layout's home screen, or the desktop layout's Ctrl-L menu
+func badge_step
+  push S_BHELD  load  eqz
+  if
+    return
+  end
+  push 2  call host_pointer  push 1  and
+  if
+    call host_time_ms  push S_BT0  load  sub  call hold_ms  ge
+    if
+      push S_BHELD  push 0  store
+      call open_list
+    end
+    return
+  end
+  push S_BHELD  push 0  store
+  push S_COMPACT  load
+  if
+    push 9999  call icon_nth  drop
+    push S_NICON  load  push 0  gt
+    if
+      push S_MODE  push 3  store
+    end
+    push S_DIRTY  push 1  store
+    return
+  end
+  push 12  call on_key
+end
+
+// THE OPEN WINDOWS, asked by the open windows list (openlist.nb): the
+// n-th window in the bar's order. Its module's name into out (at most
+// max - 1 characters and a 0); 0 or 1 its own window, 2 its parameter
+// page; -1 no such window
+export func desktop_win -> i32
+  param n
+  param out
+  param max
+  local wi
+  local p
+  local s
+  local i
+  local c
+  get n  call win_nth  set wi
+  get wi  push 0  lt
+  if
+    push -1  return
+  end
+  get wi  call win_at  set p
+  get p  push W_APP  add  load  call app_at  set s
+  block loop
+    get i  get max  push 1  sub  ge  branch 1
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    get out  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get max  push 0  gt
+  if
+    get out  get i  add  push 0  store8
+  end
+  get p  push W_KIND  add  load
+end
+
+// ... that window to the front (the compact layout shows it); 1 done
+export func desktop_win_front -> i32
+  param n
+  local wi
+  get n  call win_nth  set wi
+  get wi  push 0  lt
+  if
+    push 0  return
+  end
+  get wi  call win_focus
+  push 1
+end
+
+// ... that window closed, as by its close mark: the window only, never
+// an unload (the module's own park key decides its memory); 1 done
+export func desktop_win_close -> i32
+  param n
+  local wi
+  get n  call win_nth  set wi
+  get wi  push 0  lt
+  if
+    push 0  return
+  end
+  get wi  call win_close
+  push 1
+end
+
+// right button pressed at (x, y): the parameters of what is under it
+func on_rclick
+  param x
+  param y
+  local hit
+  local wi
+  // the NEos badge: the open windows list (as a hold on it)
+  get x  get y  call bar_hit  push -2  eq
+  if
+    push S_BHELD  push 0  store
+    push S_MODE  push 0  store
+    call open_list
+    return
+  end
+  call home_shown
+  if
+    get x  get y  call icon_at  call open_editor
+    return
+  end
+  push S_MODE  load
+  if
+    return
+  end
+  get x  get y  call bar_hit  set hit
+  get hit  push 0  ge
+  if
+    get hit  call win_nth  set wi
+    get wi  push 0  ge
+    if
+      get wi  call win_at  push W_APP  add  load  call open_editor
+    end
+  end
+  get hit  push -1  ne
+  if
+    return
+  end
+  get x  get y  call win_under  set wi
+  get wi  push 0  ge
+  if
+    get wi  call win_at  push W_APP  add  load  call open_editor
+    return
+  end
+  get x  get y  call icon_at  set wi
+  get wi  push 0  lt
+  if
+    // an empty part of the desktop: a new folder (its window opens
+    // when the desktop finds the new module)
+    push STR_FOLDER_NEW  push 0  call mcall  drop
+    return
+  end
+  get wi  call open_editor
+end
+
+// 1 if w is one of the words (separated by spaces) of the text at l
+func word_in -> i32
+  param l
+  param w
+  local n
+  local c
+  get w  call slen  set n
+  get n  eqz
+  if
+    push 0  return
+  end
+  block loop
+    get l  load8  eqz  branch 1
+    get l  load8  push 32  eq
+    if
+      get l  push 1  add  set l
+      jump 1
+    end
+    get l  get w  call starts_with
+    if
+      get l  get n  add  load8  set c
+      get c  eqz  get c  push 32  eq  or
+      if
+        push 1  return
+      end
+    end
+    block loop
+      get l  load8  eqz  branch 1
+      get l  load8  push 32  eq  branch 1
+      get l  push 1  add  set l
+      jump 0
+    end end
+    jump 0
+  end end
+  push 0
+end
+
+// A sideways swipe on the window the compact layout shows (drag_step).
+// When its module's category is one of the words of this footer's
+// `swipe` (default: face, the watch faces), the next module of that
+// category in the menu's order (dir 1: the finger moved left) or the one
+// before (dir -1) is shown in its place, and this window is closed. Their
+// footers' `open` keys remember which one is shown. 1 if it switched.
+func win_swipe -> i32
+  param wi
+  param dir
+  local ai
+  local n
+  local at
+  local k
+  local b
+  get wi  call win_at  push W_APP  add  load  set ai
+  push SWCAT  push 0  store8
+  get ai  call app_at  push K_CATEGORY  push SWCAT  push 24  call host_cas9_get  push 0  le
+  if
+    push 0  return
+  end
+  push SWLIST  push 0  store8
+  push STR_SELF  push K_SWIPE  call host_cas10_has
+  if
+    push STR_SELF  push K_SWIPE  push SWLIST  push 96  call host_cas10_str  drop
+  else
+    push SWLIST  push V_FACE  call scpy  drop
+  end
+  push SWLIST  push SWCAT  call word_in  eqz
+  if
+    push 0  return
+  end
+  // where it is in the menu's order (ORDER: by rank, then by name)
+  push S_NAPPS  load  set n
+  push -1  set at
+  block loop
+    get k  get n  ge  branch 1
+    push ORDER  get k  push 4  mul  add  load  get ai  eq
+    if
+      get k  set at
+      jump 2
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get at  push 0  lt
+  if
+    push 0  return
+  end
+  // the next of the same category that way round, the order wrapping
+  push 1  set k
+  block loop
+    get k  get n  ge  branch 1
+    push ORDER  get at  get dir  get k  mul  add  get n  add  get n  mod  push 4  mul  add  load  set b
+    push FNBUF  push 0  store8
+    get b  call app_at  push K_CATEGORY  push FNBUF  push 24  call host_cas9_get  drop
+    push FNBUF  push SWCAT  call seq
+    if
+      get wi  call win_close
+      get b  call launch
+      push S_DIRTY  push 1  store
+      push 1  return
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push 0
+end
+
+// while the left button is held on a title bar the window follows the
+// pointer, and held on the corner grip its size does; letting go saves
+// the new place or size in the app's footer
+func drag_step
+  local wi
+  local p
+  local x
+  local y
+  local app
+  local dx
+  push S_DRAG  load  set wi
+  get wi  push 0  lt
+  if
+    return
+  end
+  get wi  call win_at  set p
+  get p  load  eqz
+  if
+    push S_DRAG  push -1  store
+    return
+  end
+  get p  push W_APP  add  load  call app_at  set app
+  push S_DKIND  load  push 2  eq
+  if
+    // painting in the content: each new cell under the pointer
+    push 2  call host_pointer  push 1  and  eqz
+    if
+      push S_DRAG  push -1  store
+      return
+    end
+    get wi  push 0  call host_pointer  push 1  call host_pointer  push S_DOX  load  call content_click  set x
+    get x  push 0  ge
+    if
+      push S_DOX  get x  store
+    end
+    return
+  end
+  push S_DKIND  load  push 4  eq
+  if
+    // a finger in a compact window: let go in place, it was a tap (given
+    // now, as it was); moved more than a few pixels up or down, it
+    // scrolls the window with it and is no tap; moved sideways, it may
+    // turn to the next window of its kind (win_swipe), else it is the
+    // tap it always was
+    push 1  call host_pointer  set y
+    push 0  call host_pointer  push S_TAPX  load  sub  set dx
+    // moved far enough to be a scroll or a swipe (a quick flick may be
+    // seen only at its release)
+    push S_TMOVED  load  eqz
+    if
+      get y  push S_TAPY  load  sub  call iabs  set x
+      // a window wider than the screen (the IDE's code) pans with the
+      // finger either way; else up or down scrolls, sideways may swipe
+      get x  push 12  ge  get dx  call iabs  push 12  ge  or
+      push STR_SCR_MAXX  push S_TSLOT  load  push 0  push 0  push 1  call scr_call  push 0  gt  and
+      if
+        push S_TMOVED  push 1  store
+      end
+      get x  push 12  ge  get x  get dx  call iabs  ge  and
+      if
+        push S_TMOVED  push 1  store
+      else
+        get dx  call iabs  push 12  ge  push S_TMOVED  load  eqz  and
+        if
+          push S_TMOVED  push 2  store
+        end
+      end
+    end
+    push 2  call host_pointer  push 1  and  eqz
+    if
+      push S_DRAG  push -1  store
+      push S_TMOVED  load  push 2  eq
+      if
+        get dx  call iabs  push 40  ge
+        if
+          get wi  get dx  push 0  lt  push 2  mul  push 1  sub  call win_swipe
+          if
+            return
+          end
+        end
+      end
+      push S_TMOVED  load  push 1  ne
+      if
+        push S_REPLAY  push 1  store
+        push S_TAPX  load  push S_TAPY  load  call on_click
+        push S_REPLAY  push 0  store
+        call kbd_follow
+        return
+      end
+      // the rest of the move, then done: the offset is saved once, now
+      push STR_SCR_PAN  push S_TSLOT  load  push 0  call host_pointer  get y  push 3  call scr_call
+      if
+        get wi  call win_dirty
+      end
+      push STR_SCR_DROP  push S_TSLOT  load  push 0  push 0  push 1  call scr_call  drop
+      return
+    end
+    push S_TMOVED  load  push 1  ne
+    if
+      return
+    end
+    // the scroller moves the content with the finger (one place for
+    // every window)
+    push STR_SCR_PAN  push S_TSLOT  load  push 0  call host_pointer  get y  push 3  call scr_call
+    if
+      get wi  call win_dirty
+    end
+    return
+  end
+  push S_DKIND  load  push 3  eq
+  if
+    // a scrollbar's thumb: the scroller moves the content with it
+    push 2  call host_pointer  push 1  and  eqz
+    if
+      push S_DRAG  push -1  store
+      push STR_SCR_DROP  push S_TSLOT  load  push 0  push 0  push 1  call scr_call  drop
+      return
+    end
+    push S_TSLOT  load  push STR_SCR_DRAG  push 0  call host_pointer  push 1  call host_pointer  push 3  call scroll_cmd
+    return
+  end
+  push S_DKIND  load
+  if
+    // x, y are the new width and height, within the limits of move mode
+    push 0  call host_pointer  push S_DOX  load  add  get p  push W_X  add  load  sub  set x
+    push 1  call host_pointer  push S_DOY  load  add  get p  push W_Y  add  load  sub  set y
+    get x  push 120  call imax  push S_W  load  get p  push W_X  add  load  sub  call imin  set x
+    get y  push 64  call imax  push S_H  load  push S_BARH  load  sub  get p  push W_Y  add  load  sub  call imin  set y
+    get x  get p  push W_W  add  load  ne  get y  get p  push W_H  add  load  ne  or
+    if
+      get p  push W_W  add  get x  store
+      get p  push W_H  add  get y  store
+      push S_DIRTY  push 1  store
+    end
+    push 2  call host_pointer  push 1  and  eqz
+    if
+      push S_DRAG  push -1  store
+      get p  call win_primary
+      if
+        get app  push K_W  get x  call host_cas10_set
+        get app  push K_H  get y  call host_cas10_set
+      end
+    end
+    return
+  end
+  push 0  call host_pointer  push S_DOX  load  sub  set x
+  push 1  call host_pointer  push S_DOY  load  sub  set y
+  get x  push S_W  load  get p  push W_W  add  load  sub  call imin  push 0  call imax  set x
+  get y  push S_H  load  push S_BARH  load  sub  get p  push W_H  add  load  sub  call imin  push 0  call imax  set y
+  get x  get p  push W_X  add  load  ne  get y  get p  push W_Y  add  load  ne  or
+  if
+    get p  push W_X  add  get x  store
+    get p  push W_Y  add  get y  store
+    push S_DIRTY  push 1  store
+  end
+  push 2  call host_pointer  push 1  and  eqz
+  if
+    push S_DRAG  push -1  store
+    get p  call win_primary
+    if
+      get app  push K_X  get x  push 1  call imax  call host_cas10_set
+      get app  push K_Y  get y  push 1  call imax  call host_cas10_set
+    end
+  end
+end
+
+// the wheel: the menu's list while it is open, else the window under the
+// pointer (the focused one if there is none)
+func on_wheel
+  param d
+  local wi
+  push S_MODE  load  push 1  eq
+  if
+    get d  push 3  mul  call menu_wheel
+    return
+  end
+  push 0  call host_pointer  push 1  call host_pointer  call win_under  set wi
+  get wi  push 0  lt
+  if
+    push S_FOCUS  load  set wi
+  end
+  get wi  push 0  lt
+  if
+    return
+  end
+  get wi  call win_at  push W_APP  add  load  call app_at  push P_SRC  push 0  push 0  call host_cas10_num
+  push STR_SCR_BY  get wi  push 0  call host_pointer  push 1  call host_pointer  call scr_slot  push 0  get d  push 48  mul  push 3  call scr_call  or
+  if
+    get wi  call win_dirty
+    return
+  end
+  // a window that scrolls but is already at its top or bottom stays
+  // where it is (the keys below would wrap its cursor round)
+  push STR_SCR_MAXY  get wi  push 0  push 0  push 1  call scr_call  push 0  gt
+  if
+    return
+  end
+  // nothing to scroll: a module that shows only what fits (files,
+  // inspect, a list) pages itself; it gets Up or Down, three times
+  get wi  get d  push 0  lt
+  if
+    push 1
+  else
+    push 2
+  end
+  call wheel_keys
+end
+
+// three Up (1) or Down (2) keys to the module of window wi, as if typed
+// there
+func wheel_keys
+  param wi
+  param k
+  local app
+  local i
+  get wi  call dec_window
+  if
+    return
+  end
+  get wi  call win_at  push W_APP  add  load  call app_at  set app
+  block loop
+    get i  push 3  ge  branch 1
+    get wi  call win_at  push W_KIND  add  load
+    if
+      push ARGS  get wi  store
+      push ARGS  push 4  add  get k  store
+      push STR_WE_KEY  push ARGS  push 2  push 0  call host_call  drop
+    else
+      get app  call app_flags  push F_KEY  and
+      if
+        get app  push SFX_KEY  get k  call acall1  drop
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get wi  call win_dirty
+end
+
+func pointer_events
+  local e
+  local t
+  block loop
+    call host_pointer_event  set e
+    get e  eqz  branch 1
+    get e  push 24  shr_u  set t
+    get t  push 1  eq
+    if
+      get e  push 4095  and  get e  push 12  shr_u  push 4095  and  call on_click
+      // a finger that may be scrolling: the keyboard waits for the tap
+      // (drag_step gives it at the release), so a drag does not bring
+      // it up and shrink the window under the finger
+      push S_DRAG  load  push 0  lt  push S_DKIND  load  push 4  ne  or
+      if
+        call kbd_follow
+      end
+    end
+    get t  push 3  eq
+    if
+      get e  push 4095  and  get e  push 12  shr_u  push 4095  and  call on_rclick
+    end
+    get t  push 4  eq
+    if
+      push -1  call on_wheel
+    end
+    get t  push 5  eq
+    if
+      push 1  call on_wheel
+    end
+    jump 0
+  end end
+  call drag_step
+  call badge_step
+  push S_HHELD  load
+  if
+    call home_touch_step
+  else
+    call icon_drag_step
+  end
+end
+
+// open every app whose Cas10 footer says open: 1; focus the one marked
+func restore
+  local i
+  local n
+  local f
+  push -1  set f
+  push S_NAPPS  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call app_at  push K_OPEN  push 0  call host_cas10_get
+    if
+      get i  call launch
+      get i  call app_at  push K_FOCUS  push 0  call host_cas10_get
+      if
+        get i  set f
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get f  push 0  ge
+  if
+    get f  call win_find_app  call win_focus
+  end
+end
+
+// The windows' saved places (x, y, w, h in each module's footer) were
+// made for some screen size, kept in this module's footer as layout_w and
+// layout_h (800 x 480 if not set). On a screen of another size every
+// saved place is scaled to it once, and the new size becomes the layout's.
+func scale_layout
+  local ow
+  local oh
+  local i
+  local n
+  local app
+  push STR_SELF  push K_LAYW  push 800  call host_cas10_get  set ow
+  push STR_SELF  push K_LAYH  push 480  call host_cas10_get  set oh
+  get ow  push 0  le  get oh  push 0  le  or
+  if
+    return
+  end
+  get ow  push S_W  load  eq  get oh  push S_H  load  eq  and
+  if
+    return
+  end
+  push S_NAPPS  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call app_at  set app
+    // a place of 0 is automatic: nothing saved to scale
+    get app  push K_X  push 0  call host_cas10_get
+    if
+      get app  push K_X  get app  push K_X  push 0  call host_cas10_get  push S_W  load  mul  get ow  div  push 1  call imax  call host_cas10_set
+      get app  push K_W  get app  push K_W  push 0  call host_cas10_get  push S_W  load  mul  get ow  div  call host_cas10_set
+    end
+    get app  push K_Y  push 0  call host_cas10_get
+    if
+      get app  push K_Y  get app  push K_Y  push 0  call host_cas10_get  push S_H  load  mul  get oh  div  push 1  call imax  call host_cas10_set
+      get app  push K_H  get app  push K_H  push 0  call host_cas10_get  push S_H  load  mul  get oh  div  call host_cas10_set
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push STR_SELF  push K_LAYW  push S_W  load  call host_cas10_set
+  push STR_SELF  push K_LAYH  push S_H  load  call host_cas10_set
+end
+
+// ── Boot and pump ────────────────────────────────────────────────────
+func boot
+  push S_BOOT  push 1  store
+  push S_W  call host_draw_width  store
+  push S_H  call host_draw_height  store
+  push S_FOCUS  push -1  store
+  push S_MIN  push -1  store
+  push S_DRAG  push -1  store
+  push S_IDRAG  push -1  store
+  call bar_layout
+  push STR_FOLDER_SYNC  push 0  call mcall  drop
+  call scan_apps
+  // the compact layout leaves the footers' places as they are
+  push S_COMPACT  call layout_compact  store
+  push S_COMPACT  load  eqz
+  if
+    call scale_layout
+  end
+  call restore
+  push S_DIRTY  push 1  store
+end
+
+// desktop_again(): a module whose window shows a long job asks to be
+// painted once more right after this pass (its tick shows "starting..."
+// first, then does the work on the next paint). Returns the number of
+// the paint pass now running, so a tick can tell a second paint in the
+// same pass (nothing presented yet) from the next pass.
+export func desktop_again -> i32
+  push S_AGAIN  push 1  store
+  push S_PASS  load
+end
+
+export func desktop_pump -> i32
+  local k
+  local now
+  local i
+  local w
+  local app
+  local ival
+  local due
+  local wait
+  local wd
+  push S_PASS  push S_PASS  load  push 1  add  store
+  push S_BOOT  load  eqz
+  if
+    call boot
+  end
+
+  block loop
+    call host_key_poll  set k
+    get k  push 0  lt  branch 1
+    get k  call on_key
+    jump 0
+  end end
+
+  // a module was unloaded (or loaded) behind our back: drop its window,
+  // taskbar button and icon
+  call pointer_events
+
+  // any module made dirty (a footer, saved data or text changed) is
+  // shown at once: everything is redrawn
+  call host_dirty_seq  push S_DSEQ  load  ne
+  if
+    push S_DSEQ  call host_dirty_seq  store
+    push S_DIRTY  push 1  store
+    // a module came or left (the kernel says so this way too): its
+    // window, task bar button and icon follow. Looked at only now,
+    // never polled. A folder renamed is one module gone and one come,
+    // so the newest module's name is compared as well as the count.
+    call host_kmod_count  push 1  sub  push FNBUF  push 60  call host_kmod_name  set k
+    get k  push 0  lt
+    if
+      push 0  set k
+    end
+    push FNBUF  get k  add  push 0  store8
+    call host_kmod_count  push S_KMODS  load  ne  push FNBUF  push KLASTB  call seq  eqz  or
+    if
+      push S_KMODS  load
+      if
+        call rescan
+      end
+      push S_KMODS  call host_kmod_count  store
+      push KLASTB  push FNBUF  call scpy  drop
+    end
+    call layout_apply
+    call win_refit
+    // a module's group may name a folder that is not there yet
+    push STR_FOLDER_SYNC  push 0  call mcall  drop
+  end
+
+  call host_time_ms  set now
+  push 60000  get now  push 60000  mod  sub  set wait
+
+  // background jobs (bg_run): the next one bounds the wait
+  get wait  get now  call bg_run  call imin  set wait
+
+  // apps that asked for a repaint period
+  block loop
+    get i  push MAX_WINS  ge  branch 1
+    get i  call win_at  set w
+    get w  load  get w  push W_DEAD  add  load  eqz  and
+    if
+      get w  push W_APP  add  load  call app_at  push A_IVAL  add  load  set ival
+      get ival  push 0  gt
+      if
+        get w  push W_DUE  add  load  set due
+        get now  get due  ge
+        if
+          push S_WD  push S_WD  load  push 1  get i  shl  or  store
+          get now  get ival  div  push 1  add  get ival  mul  set due
+          get w  push W_DUE  add  get due  store
+        end
+        get wait  get due  get now  sub  call imin  set wait
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  get now  push 60000  div  push S_MIN  load  ne
+  if
+    push S_MIN  get now  push 60000  div  store
+    push S_BARDIRTY  push 1  store
+  end
+
+  // repaint only what changed
+  push S_DIRTY  load  eqz
+  if
+    push S_WD  load  set wd
+    push S_WD  push 0  store
+    push 0  set i
+    block loop
+      get i  push MAX_WINS  ge  branch 1
+      get wd  push 1  get i  shl  and
+      if
+        get i  call win_at  load  push S_COMPACT  load  and
+        if
+          // the compact layout: only the window shown is painted
+          get i  call win_shown  eq
+          if
+            push S_MODE  load  push 0  ne
+            if
+              push S_DIRTY  push 1  store
+            else
+              // its frame stays off the bar
+              push 0  push 0  push S_W  load  push S_H  load  push S_BARH  load  sub  call host_draw_limit
+              get i  call win_body
+              push 0  push 0  push 0  push 0  call host_draw_limit
+              push S_PAINTED  push 1  store
+            end
+          end
+        end
+        get i  call win_at  load  push S_COMPACT  load  eqz  and
+        if
+          push S_MODE  load  push 0  ne
+          if
+            push S_DIRTY  push 1  store
+          else
+            get i  call win_covered
+            if
+              // under other windows: repaint only its area, or all
+              get i  call win_region  eqz
+              if
+                push S_DIRTY  push 1  store
+              else
+                push S_PAINTED  push 1  store
+              end
+            else
+            get i  call win_body
+            push S_PAINTED  push 1  store
+            end
+          end
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  push S_DIRTY  load
+  if
+    call paint_all
+  else
+    push S_BARDIRTY  load
+    if
+      push S_BARDIRTY  push 0  store
+      push S_MODE  load  push 1  eq
+      if
+        call paint_all
+      else
+        call paint_bar
+        push S_PAINTED  push 1  store
+      end
+    end
+  end
+  push S_PAINTED  load
+  if
+    push S_PAINTED  push 0  store
+    call host_draw_present
+  end
+  // a window asked to be painted again (its content was still settling)
+  push S_WD  load
+  if
+    push 1  set wait
+  end
+  // a module asked for one more paint (desktop_again)
+  push S_AGAIN  load
+  if
+    push S_AGAIN  push 0  store
+    push S_DIRTY  push 1  store
+    push 1  set wait
+  end
+  // a finger held on the home screen: look again soon, so a hold is
+  // seen while it is still (home_touch_step)
+  push S_HHELD  load  push S_BHELD  load  or
+  if
+    get wait  push 50  call imin  set wait
+  end
+  get wait  push 1  call imax
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// layout: auto                         
+// swipe: face                          
+// inset_x: 0                           
+// inset_top: 0                         
+// home_inset_top: 0                    
+// hold_ms: 400                         

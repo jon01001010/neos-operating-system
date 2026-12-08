@@ -1,0 +1,10 @@
+{
+  "name": "parser-cross-check-nbasm-vs-kernel",
+  "description": "Compare nbasm.js output against nbparse_native (the kernel's nb_parse.c + nb_emit_bytecode.c compiled standalone) for every cpu_*.nb module. Any divergence between the off-device JS parser and the on-device C parser fails this test. Catches parser drift the moment it appears.",
+  "pipeline": [
+    "[ -x ./nbparse_native ] || gcc -Ikernel_src nbparse_native.c kernel_src/nb_parse.c kernel_src/nb_emit_bytecode.c -o nbparse_native"
+  ],
+  "run": "node cross_check.js --quiet examples-module-cpu/",
+  "expect_stdout": "modules match",
+  "expect_exit": 0
+}

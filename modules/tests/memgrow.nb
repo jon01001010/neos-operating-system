@@ -1,0 +1,115 @@
+// cas9: 1
+// name: memgrow
+// version: 1
+// category: test
+// description: mem_size and mem_grow
+// format: nb
+// decoder: kernel
+// memory: 2
+// init:
+// public: probe
+export func probe -> i32
+  local old
+  local r
+  // 2 pages to start
+  mem_size  push 2  ne
+  if
+    push 1  return
+  end
+  // grow by 3: old size 2, now 5
+  push 3  mem_grow  set old
+  get old  push 2  ne
+  if
+    push 2  return
+  end
+  mem_size  push 5  ne
+  if
+    push 3  return
+  end
+  // the new memory is usable and zeroed
+  push 300000  load
+  if
+    push 4  return
+  end
+  push 300000  push 77  store
+  push 300000  load  push 77  ne
+  if
+    push 5  return
+  end
+  // past the limit: refused, size unchanged
+  push 100000  mem_grow  push -1  ne
+  if
+    push 6  return
+  end
+  push 0  mem_grow  push 5  ne
+  if
+    push 7  return
+  end
+  push 42
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

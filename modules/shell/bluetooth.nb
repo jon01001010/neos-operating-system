@@ -1,0 +1,136 @@
+// cas9: 1
+// name: bluetooth
+// version: 0
+// category: stub
+// description: Bluetooth on the watch: text from the phone typed into any text box (chat too), Gadgetbridge later
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Bluetooth on the watch (the person, 2026-12-04: "text to watch from
+//| phone"; left for the next day).
+//|
+//| The ESP32-S3 has Bluetooth Low Energy (BLE 5) only, no Classic:
+//| no headphones or old serial-port link; Android speaks BLE.
+//|
+//| STEP 1, text from the phone (the plan):
+//| - the port (C, like espwifi): ESP-IDF's NimBLE, one service, the
+//|   Nordic UART channel (NUS: a write and a notify characteristic);
+//|   the bytes that arrive kept for a module; ~50-100 KB RAM while on.
+//| - bluetooth.nb: takes the text and types it into the window shown,
+//|   through the same path as the keyboard's paste (paste.nb's
+//|   paste_char, the desktop's on_key): any text box, chat's line too
+//|   (Enter sends to Claude), notes, the wifi password, the key.
+//|   Footer state 0 off, 1 on, 2 connected: the bar's icon
+//|   (statusicons' bluetooth spot).
+//| - the phone (the person, 2026-12-04: "can we clone the on phone
+//|   terminal?"): our own page, one HTML file using Web Bluetooth
+//|   (Chrome on Android): [ Connect ], a text box, [ Send ], the
+//|   watch's answers below; served over https (GitHub Pages or an
+//|   artifact link), added to the home screen. Meanwhile any BLE
+//|   serial terminal works (Serial Bluetooth Terminal, nRF Toolbox
+//|   UART; nRF Toolbox is open source if a real app is ever wanted).
+//|
+//| RECEIVE GROWS (the person, 2026-12-04: "extend the reciever app.
+//| to accept more than just files, text to copy and a plugin for
+//| chat"): receive.nb is the one way in, whatever carries it (wifi
+//| today; Bluetooth, the phone page, the Android app later), with the
+//| same pairing code and HMAC checks. Today: 'M' a module, 'K' the
+//| Claude key, 'L' what is here. New:
+//| - 'T' text to copy: kept in memory only (as paste.nb's text, never
+//|   on the card); the keyboard's paste button types it into any text
+//|   box (one clipboard: paste.nb and receive give text to the same
+//|   place, paste_char).
+//| - 'C' to chat: the text sent to the agent as a message (api_say),
+//|   chat's window opened; the answer shows on the watch.
+//| DONE (2026-12-05), combined (the person: "a qr creator for the
+//| direct connection. A sort of p2p"): ONE door for text, paste.nb's
+//| page. Its window shows http://WATCH/CODE as a QR code (qr.nb,
+//| Nayuki's generator through c2nb; qr_make(text), qr_draw(x, y, w,
+//| h)); the phone's camera opens it, phone and watch talk directly
+//| on the wifi. The page: [ Copy ] (the paste key) and [ Send to
+//| chat ] (chat_say, chat opened). So receive needs no 'T' or 'C':
+//| the Pi (send.nb through http.nb) and sendmod.py can post to the
+//| same page later. Next: the Web Bluetooth page (no wifi), then the
+//| `android` app.
+//|
+//| LATER: Gadgetbridge (Android, F-Droid), its Bangle.js format (JSON
+//| lines over the same NUS channel): notifications, time, music,
+//| calls, weather. Its Bangle.js edition can make web requests for the
+//| watch (check first): chat with Claude without wifi.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

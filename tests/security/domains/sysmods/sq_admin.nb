@@ -1,0 +1,28 @@
+// cas9: 1
+// name: sq_admin
+// version: 1
+// category: test
+// description: a system module (MODULES) doing what tasks.nb and folder.nb do: unload and delete modules
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// host:
+// extern i32 host_mod_unload(str)
+// extern i32 host_mod_delete(str)
+
+string KEEP "keep"
+string PROBE "hprobe"
+
+export func admin_unload_keep -> i32
+  push KEEP  call host_mod_unload
+end
+export func admin_delete_keep -> i32
+  push KEEP  call host_mod_delete
+end
+export func admin_unload_probe -> i32
+  push PROBE  call host_mod_unload
+end
+
+// cas10: 1
+// may_delete: folder test

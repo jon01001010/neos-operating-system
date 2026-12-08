@@ -1,0 +1,83 @@
+// name: guaranteed
+// version: 1
+// category: app
+// description: pipeline test module
+// public: gtd_add gtd_square gtd_fact
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang js
+// @source-file /tmp/guaranteed.js
+// translated from JavaScript by pars2nb v0.6 (NEos-compatible)
+
+
+// @js-func gtd_add exported
+export func gtd_add -> i32
+  param a
+  param b
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  get a
+  get b
+  add
+  // @return
+  // @source-line — 2
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func gtd_square exported
+export func gtd_square -> i32
+  param x
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  get x
+  get x
+  mul
+  // @return
+  // @source-line — 6
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func gtd_fact exported
+export func gtd_fact -> i32
+  param n
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  get n
+  push 1
+  le
+  // @branch — if
+  // @js-construct — if
+  // @source-line — 10
+  if
+  push 1
+  // @return
+  // @source-line — 10
+  return
+  end
+  get n
+  get n
+  push 1
+  sub
+  // @call — gtd_fact
+  // @js-construct — call
+  // @source-line — 11
+  call gtd_fact
+  mul
+  // @return
+  // @source-line — 11
+  return
+  // @hotpatch — end of function body
+end

@@ -1,0 +1,6 @@
+# NEos's fixed tables and buffers (about 880 KB: the Pi has 1 GB) go to
+# the watch's 8 MB PSRAM, not its ~320 KB internal RAM.
+[mapping:neos_core]
+archive: libneos_core.a
+entries:
+    * (extram_bss)

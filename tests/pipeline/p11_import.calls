@@ -1,0 +1,19 @@
+i use_host 5
+i use_host -3
+i bits 0
+i bits 255
+i bits -1
+i tz 0
+i tz 40
+i tz -2147483648
+i rot 305419896 4
+i rot -1 7
+i rot 1 0
+i rot 2147483648 31
+i sext 255
+i sext 65407
+i sext -1
+i via_ptr 0 20
+i via_ptr 1 20
+i via_ptr 2 -7
+t give_cb 5 ~ p11_import_give_cb

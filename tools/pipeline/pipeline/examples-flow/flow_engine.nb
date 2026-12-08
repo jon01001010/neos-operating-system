@@ -1,0 +1,490 @@
+// name: flow_engine
+// version: 4
+// category: flow
+// description: dataflow scheduler — adds flow_engine_tick for clocked feedback
+// public: flow_engine_run flow_engine_tick flow_engine_run_n
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose Round 7/8 fire-quiescent + clocked scheduler for dataflow graphs
+//
+// extern i32  flow_node_count()
+// extern i32  flow_edge_count()
+// extern i32  flow_get_op(i32)
+// extern i32  flow_get_in0(i32)
+// extern i32  flow_get_in1(i32)
+// extern i32  flow_get_in2(i32)
+// extern i32  flow_get_out(i32)
+// extern i32  flow_get_out1(i32)
+// extern void flow_set_in0(i32, i32)
+// extern void flow_set_in1(i32, i32)
+// extern void flow_set_in2(i32, i32)
+// extern void flow_set_out(i32, i32)
+// extern void flow_set_out1(i32, i32)
+// extern void flow_op_fire(i32)
+// extern i32  flow_op_arity(i32)
+// extern i32  flow_op_is_reg(i32)
+// extern i32  flow_get_edge_src(i32)
+// extern i32  flow_get_edge_src_oi(i32)
+// extern i32  flow_get_edge_dest_node(i32)
+// extern i32  flow_get_edge_dest_idx(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_engine v3 — multi-output propagation
+// ══════════════════════════════════════════════════════════════════════
+//
+// Same fire-quiescent loop. ready() unchanged from v2 (arity-based).
+// What's new: propagate() now reads from out0 or out1 of the source
+// node depending on the edge's src_oi field. Default 0 = primary output
+// (same as v1/v2).
+
+const SENTINEL 0x7FFFFFFF
+
+// propagate(src_id) — walk all edges. For each whose src == src_id,
+// read the appropriate source output (out0 or out1) and write it to
+// the destination's input slot.
+func propagate
+  param src_id
+  local v
+  local ec
+  local e
+  local edge_src
+  local src_oi
+  local dst
+  local idx
+  call flow_edge_count
+  set ec
+  push 0
+  set e
+  block
+  loop
+    get e
+    get ec
+    ge
+    branch 1
+    get e
+    call flow_get_edge_src
+    set edge_src
+    get edge_src
+    get src_id
+    eq
+    if
+      get e
+      call flow_get_edge_src_oi
+      set src_oi
+      get src_oi
+      eqz
+      if
+        get src_id
+        call flow_get_out
+        set v
+      else
+        get src_id
+        call flow_get_out1
+        set v
+      end
+      // Don't propagate sentinels (for ops that produce only out0)
+      get v
+      push SENTINEL
+      ne
+      if
+        get e
+        call flow_get_edge_dest_node
+        set dst
+        get e
+        call flow_get_edge_dest_idx
+        set idx
+        get idx
+        eqz
+        if
+          get dst
+          get v
+          call flow_set_in0
+        else
+          get idx
+          push 1
+          eq
+          if
+            get dst
+            get v
+            call flow_set_in1
+          else
+            get dst
+            get v
+            call flow_set_in2
+          end
+        end
+      end
+    end
+    get e
+    push 1
+    add
+    set e
+    jump 0
+  end
+  end
+end
+
+// ready(id) — does this node have all its required inputs?
+func ready -> i32
+  param id
+  local op
+  local arity
+  local a
+  local b
+  local c
+  get id
+  call flow_get_op
+  set op
+  get op
+  call flow_op_arity
+  set arity
+  get arity
+  eqz
+  if
+    push 1
+    return
+  end
+  get id
+  call flow_get_in0
+  set a
+  get arity
+  push 1
+  eq
+  if
+    get a
+    push SENTINEL
+    ne
+    return
+  end
+  get id
+  call flow_get_in1
+  set b
+  get arity
+  push 2
+  eq
+  if
+    get a
+    push SENTINEL
+    ne
+    get b
+    push SENTINEL
+    ne
+    and
+    return
+  end
+  get id
+  call flow_get_in2
+  set c
+  get a
+  push SENTINEL
+  ne
+  get b
+  push SENTINEL
+  ne
+  and
+  get c
+  push SENTINEL
+  ne
+  and
+end
+
+export func flow_engine_run -> i32
+  local nc
+  local i
+  local fired_any
+  local fires_total
+
+  push 0
+  set fires_total
+
+  block
+  loop
+    push 0
+    set fired_any
+    call flow_node_count
+    set nc
+    push 0
+    set i
+    block
+    loop
+      get i
+      get nc
+      ge
+      branch 1
+      get i
+      call flow_get_out
+      push SENTINEL
+      ne
+      if
+      else
+        get i
+        call ready
+        if
+          get i
+          call flow_op_fire
+          get i
+          call propagate
+          get fires_total
+          push 1
+          add
+          set fires_total
+          push 1
+          set fired_any
+        end
+      end
+      get i
+      push 1
+      add
+      set i
+      jump 0
+    end
+    end
+    get fired_any
+    eqz
+    branch 1
+    jump 0
+  end
+  end
+  get fires_total
+end
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_engine_tick — advance one clock cycle
+// ══════════════════════════════════════════════════════════════════════
+//
+// 1. Reset combinational outputs (every non-REG, non-CONST node).
+//    CONST persists (its out0 = its constant value).
+//    REG persists (its out0 = its current state).
+// 2. Propagate REG out0 along edges to downstream inputs (so the
+//    combinational layer sees the current register state this tick).
+// 3. Run fire-quiescent over the combinational subgraph.
+// 4. Sample each REG's in0 into its out1 slot (next-state buffer).
+// 5. Commit: copy out1 → out0 for each REG (so next tick sees new state).
+//
+// Returns number of nodes fired during step 3 (for inspection/debug).
+
+const REG_NEXT_SLOT 20
+
+export func flow_engine_tick -> i32
+  local nc
+  local i
+  local op
+  local fires_total
+
+  // ── Phase 1: clear combinational outputs ─────────────────────────
+  call flow_node_count
+  set nc
+  push 0
+  set i
+  block
+  loop
+    get i
+    get nc
+    ge
+    branch 1
+    get i
+    call flow_get_op
+    set op
+    // Skip CONST (its out0 is the constant value) and REG (its out0 is state)
+    get op
+    eqz
+    if
+    else
+      get op
+      call flow_op_is_reg
+      if
+      else
+        // Combinational: reset out0 so it refires this tick
+        get i
+        push SENTINEL
+        call flow_set_out
+      end
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+
+  // ── Phase 2: propagate REG out0 to downstream inputs ─────────────
+  // Walk each REG and propagate (same shape as the existing propagate
+  // helper used in fire-quiescent — we reuse it via flow_op_fire on REG
+  // being a no-op + immediate propagation. Simpler: do it inline.)
+  // For each REG, propagate its out0 along edges.
+  push 0
+  set i
+  block
+  loop
+    get i
+    get nc
+    ge
+    branch 1
+    get i
+    call flow_get_op
+    call flow_op_is_reg
+    if
+      // Propagate the REG's current state (out0) along its outgoing edges.
+      get i
+      call propagate
+    end
+    // Also propagate CONST nodes (they're "fired" at construction).
+    get i
+    call flow_get_op
+    eqz
+    if
+      get i
+      call propagate
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+
+  // ── Phase 3: fire-quiescent on combinational subgraph ────────────
+  push 0
+  set fires_total
+  block
+  loop
+    local fired_any
+    push 0
+    set fired_any
+    push 0
+    set i
+    block
+    loop
+      get i
+      get nc
+      ge
+      branch 1
+      // Skip already-fired
+      get i
+      call flow_get_out
+      push SENTINEL
+      ne
+      if
+      else
+        // Not yet fired — check if ready
+        get i
+        call ready
+        if
+          get i
+          call flow_op_fire
+          get i
+          call propagate
+          get fires_total
+          push 1
+          add
+          set fires_total
+          push 1
+          set fired_any
+        end
+      end
+      get i
+      push 1
+      add
+      set i
+      jump 0
+    end
+    end
+    get fired_any
+    eqz
+    branch 1
+    jump 0
+  end
+  end
+
+  // ── Phase 4: sample REG in0 into REG out1 (next-state buffer) ────
+  push 0
+  set i
+  block
+  loop
+    get i
+    get nc
+    ge
+    branch 1
+    get i
+    call flow_get_op
+    call flow_op_is_reg
+    if
+      // out1 = in0  (sample)
+      get i
+      get i
+      call flow_get_in0
+      call flow_set_out1
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+
+  // ── Phase 5: commit — copy out1 → out0 for each REG ──────────────
+  push 0
+  set i
+  block
+  loop
+    get i
+    get nc
+    ge
+    branch 1
+    get i
+    call flow_get_op
+    call flow_op_is_reg
+    if
+      get i
+      get i
+      call flow_get_out1
+      call flow_set_out
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+
+  get fires_total
+end
+
+// Run N ticks, return total fires across all ticks (for inspection).
+export func flow_engine_run_n -> i32
+  param n
+  local total
+  local i
+  push 0
+  set total
+  push 0
+  set i
+  block
+  loop
+    get i
+    get n
+    ge
+    branch 1
+    get total
+    call flow_engine_tick
+    add
+    set total
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get total
+end

@@ -1,0 +1,4465 @@
+// cas9: 1
+// name: winedit
+// version: 2
+// category: service
+// description: the window editor: draws any module from its Cas10 footer
+// format: nb
+// decoder: kernel
+// memory: 2
+// init:
+// unload: no
+// public: winedit_open winedit_paint winedit_key winedit_hit winedit_on_button winedit_click winedit_content_w
+// host:
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void button_draw(str, i32, i32, i32, i32, i32)
+// extern i32 button_min()
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_cas10_count(i32)
+// extern i32 host_cas10_key(i32, i32, i32, i32)
+// extern i32 host_cas10_val(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern void host_draw_pixels(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_clip(i32, i32, i32, i32)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 host_call_ok()
+//
+// Modules do not draw themselves. winedit is the editor, and the drawing
+// code lives here: given any module, it shows a window built from that
+// module's own file.
+//
+// WHAT IT SHOWS is chosen by the `view` parameter in the module's Cas10
+// footer. NAME is a data block of that module; a name starting with ~ is
+// a working block the module fills in at run time and that is not saved.
+//
+//   (no view)          the module's description and its parameters,
+//                      which can be selected and changed
+//   view: text NAME    the block as text you type into; winedit edits it
+//   view: show NAME    the block as lines of text, read only. A tab
+//                      moves to the next column of 12. With `align:
+//                      center` the text is centred; with `cursor: 1` a
+//                      cursor is drawn after the last character and
+//                      the end of the text is kept in view.
+//   view: code NAME    the block as source text with line numbers; the
+//                      cursor is at the character index held in the
+//                      working block ~cursor, and its line is kept in
+//                      view
+//   view: bars NAME    the block's numbers as a bar chart
+//   view: pixels NAME  the block as a picture: each line a row, each
+//                      character a cell, `0`-`9` and `a`-`f` an index
+//                      into the module's `palette` block (one `r g b`
+//                      line per colour; a built-in palette if there is
+//                      none), `.` colour 0, anything else empty. The
+//                      cells are as large as fit, centred; `grid: 1`
+//                      draws lines between them; `cursor: COL ROW`
+//                      outlines a cell (amber with `pen: 1`), and
+//                      `color: N` shows the palette with N marked; a
+//                      click on one of its squares sets `color` to it.
+//                      winedit_hit(slot, x, y) says which cell a point
+//                      is in, as row*1024 + col, or -1
+//
+// A MODULE WITH LOGIC names its functions in its Cas9 header:
+//   // tick: fn        called before each paint so it can refresh its block
+//   // key: fn         receives each key (show, code, bars, pixels views)
+//   // click: fn       called by the desktop with (col, row) when a cell
+//                      of a pixels view is clicked or dragged over; in a
+//                      show or text view (col, row) is the character
+//                      cell, row 0 the text's first line
+// and may set `interval: ms` in its footer to be repainted periodically.
+//
+// A MODULE WITH NO CODE whose header names a decoder module (`decoder:
+// cortex`, say) and whose footer names a view is shown by that view
+// too; its decoder does the work, called through the kernel with the
+// module's name:
+//   <decoder>_view(name)      before each paint, to fill the view's block
+//   <decoder>_key(name, ch)   each key while the window has focus
+// (A decoder module without a view in the footer paints the window
+// itself: the desktop calls <decoder>_paint.)
+//
+// Text is drawn in the module's font and font_size, in its label_color,
+// with hint_color for secondary text.
+//
+// The desktop gives each window a slot: winedit_open(slot, name, form)
+// once (form = 1 always shows the parameters), then
+// winedit_paint(slot, x, y, w, h, scroll_y, scroll_x) and
+// winedit_key(slot, ch).
+//
+// SCROLLING is the scroller module's (one slot per window, the same
+// numbers). winedit_paint draws the content moved up by scroll_y and
+// left by scroll_x and returns how tall the whole content is in pixels;
+// winedit_content_w(slot) says how wide (0 when it fits the width). A
+// view that wants a part of its content in view (the selected row, the
+// cursor) asks the scroller with scroller_show(slot, top, bottom).
+// `wrap: 1` in the module's footer wraps the lines of a text or show
+// view at the window's width; `wrap: 0` leaves them long, and the window
+// scrolls left and right. The code view never wraps. `word_wrap: 1` in
+// winedit's own footer wraps at whole words (as in a shaped window)
+// instead of at the last character that fits; 0 (the default) as before.
+// A module's own `word_wrap` wins over winedit's for its window.
+// `buttons: 0` in a module's footer shows its lines that start with [
+// as text, not as a row of buttons (a document made from a file).
+// `button_fill: 1` in a module's footer: in its rows of buttons the
+// first button takes the room the others leave, and each other item is
+// as wide as its label needs (see BUTTONS).
+//
+// EVERY MODULE CAN BE OPENED FROM HERE. Ctrl-O in a window that shows a
+// parameter form turns it into the list of all modules: every NB module
+// the kernel has registered (host services, which have no file, are left
+// out), sorted by name, with its category and description. Up/Down move,
+// Left/Right move a page, a letter or digit jumps to the next name that
+// starts with it, Enter (or a click on a row) opens that module's
+// parameter window, and Esc or Ctrl-O again goes back to the form.
+// Opening a window is the desktop's job: winedit asks it through the
+// kernel, desktop_open_editor(name). The desktop sends Ctrl-O here first
+// (winedit_key returns 1 if it used it), and a click in the content of a
+// winedit window (winedit_click returns 1 if it used it).
+
+const SLOTS 1024
+const SLOT_SZ 256
+const MAX_SLOTS 12
+const SL_SEL 32
+const SL_KIND 36
+const SL_BLOCK 40
+const SL_TICK 64
+const SL_KEY 96
+const SL_GX 128
+const SL_GY 132
+const SL_GK 136
+const SL_GC 140
+const SL_GR 144
+// the scroll this window was last drawn at, plus one (0: not yet drawn):
+// a paint that only scrolled does not ask the module to refresh
+const SL_LOFF 148
+const SL_LOFFX 152
+const SL_LSEL 160
+const SL_LTOP 164
+const SL_PREV 168
+const SL_LY 172
+const SL_LROWS 176
+const SL_DEC 180
+// how wide the content last drawn is; the selection or cursor last
+// brought into view (-2: not yet known); 1 if the end must be shown;
+// how many list rows a page is
+const SL_CW 184
+const SL_SHOWN 188
+const SL_WANT 192
+const SL_LPAGE 196
+// a pixels view's palette: its first square's left, its top, how many
+// (0: none shown); winedit_hit chooses the colour from it
+const SL_PX 200
+const SL_PY 204
+const SL_PN 208
+// the width the last button row was drawn in (clicks: which button)
+const SL_BTW 212
+// the list's and the form's rows: how tall one is (a button), and where
+// a form row's - button starts (its + button follows)
+const SL_LRH 216
+const SL_FMX 220
+// the side panel's scroll last drawn, plus one (as SL_LOFF)
+const SL_LPOFF 224
+// a sum of the footer's `view` when the window was laid out: a module
+// that changes its own view (notes' OPEN list) is laid out again at the
+// next paint (the general "module changed: ask it again")
+const SL_VSUM 228
+const SL_TOPSUM 232
+
+const KEYB 4096
+// a parameter's value: room for the longest (79 characters)
+const VALB 5120
+const LINE 4224
+const ARGS 4480
+const NUMB 4512
+const TXT 16384
+const TXT_MAX 32000
+// a block's name from the footer (empty), between TXT's end and BTNX
+const EMPTYB 48400
+const PALT 49152
+const PALT_MAX 1000
+const PAL 50176
+const PIXB 50432
+// the list of all modules: names of 32 bytes, and their order by name
+const LCNT 4600
+// a decoder's name, and the name of its function
+const DECB 4704
+const DECFN 4736
+const LMAX 1000
+const LNAMES 57344
+const LIDX 90112
+// the layout (toolbar, panel, status): per slot, and for the paint in
+// progress where the view goes
+const LAY 8192
+const LAY_SZ 256
+const KWB 11264
+const KWB_MAX 1500
+const KWN 12800
+const LBUF 12816
+const LBUF2 12944
+// 1 once the button row being drawn has a chosen button
+const G_BSEL 4792
+// how many items the last button row had; its height in text rows when
+// not the footer's button_rows (0: the footer's)
+const G_BN 4788
+const G_BROWS 4796
+const G_LX 4800
+const G_LY 4804
+const G_LW 4808
+const G_LH 4812
+const G_SB 4816
+const G_PW 4820
+const G_EXTRA 4824
+// the left edge of the text row being laid out in a shaped window
+const G_RL 4828
+const WORDB 4832
+const PBLK 4880
+const FNB 4920
+const PANB 94208
+// which line of the text each row on screen shows, per window (for
+// clicks when lines wrap): 512 bytes a slot, [0] rows known, then a
+// line number for each row from the first row noted (126 rows), that
+// row at [508]: the rows from just above the view down, so a click far
+// down a long text (a question under a long conversation) finds its
+// line and its buttons
+const RMAP 110592
+const RMAP_BASE 508
+const RMAP_N 126
+// one button row's items while it is drawn: start, length, kind
+const BTNB 117760
+const BTN_MAX 8
+// ... and each item's cell: left (from the row's x) and width, 8 bytes
+const BTNX 48640
+// the parameter form's text editing: the slot edited (0 none), its row;
+// the text being typed is a field (field.nb edits it and shows it): 16
+// bytes before its text at EDB, the length (G_EDN) first
+const G_EDP 117888
+const G_EDS 117892
+const FLD 106208
+const G_EDN 106208
+const EDB 106224
+const FLD_N 116
+const EDB_MAX 99
+const PANB_MAX 12000
+
+// the band of the window that is visible while a view is drawn (y from
+// G_VY0 to G_VY1): a button row outside it is laid out (its rows, its
+// chosen mark) but not drawn, so a long list costs the same per frame as
+// a short one (finger scrolling draws a frame per move)
+global G_VY0 -1000000
+global G_VY1 1000000
+// while a view is painted: its window (G_CP) and that footer's `buttons`
+// and `button_rows`, read once a paint, not once a line; G_DREW 1 if the
+// last button row was drawn (it changed the ink)
+global G_CP 0
+global G_CBTNS 1
+global G_CBTNR 3
+global G_CFILL 0
+global G_DREW 0
+global G_CHOSE 0
+// 1 once a typed line's cursor mark was drawn this paint (line_out)
+global G_MARK 0
+// SCROLL FRAMES (word-wrapped text): a full layout notes where every 8th
+// row starts (text index, row, line, wrapped) for the window it laid
+// out; a paint that only scrolled (G_ONLYS) starts at the last such row
+// above the view and stops below it, so a long text costs per frame
+// what shows, not its whole length. For one window at a time.
+const CP 13568
+const CP_MAX 175
+global G_ONLYS 0
+global G_CPP 0
+global G_CPN 0
+global G_CPLEN -1
+global G_CPCOLS 0
+global G_CPH 0
+// the colours read from that footer this paint (key, r g b): a code line
+// changes colour at each word, and each was three footer reads
+const CC 13312
+const CC_MAX 32
+global G_CCN 0
+
+const KIND_FORM 0
+const KIND_TEXT 1
+const KIND_SHOW 2
+const KIND_CODE 3
+const KIND_BARS 4
+const KIND_PIXELS 5
+const KIND_LIST 6
+
+string K_VIEW "view"
+string K_DESC "description"
+string K_CAT "category"
+string K_VER "version"
+string K_FMT "format"
+string K_TICK "tick"
+string K_KEY "key"
+string K_DECODER "decoder"
+string V_KERNEL "kernel"
+string SFX_VIEW "_view"
+string SFX_KEY "_key"
+string V_TEXT "text "
+string V_SHOW "show "
+string V_CODE "code "
+string V_BARS "bars "
+string V_PIXELS "pixels "
+string B_PALETTE "palette"
+string P_GRID "grid"
+string P_PEN "pen"
+string P_COLOR "color"
+string DEF_PAL "30 30 40  220 60 60  230 130 50  230 220 80  80 200 100  80 200 220  80 110 230  200 80 200"
+string V_CENTER "center"
+string P_LABEL "label_color"
+string P_BTNC "btn_color"
+string P_BTNR "button_rows"
+string P_BTNS "btn_sel_color"
+string P_HINT "hint_color"
+string P_FONT "font_size"
+string P_EMPTY "empty"
+string P_ALIGN "align"
+string P_CURSOR "cursor"
+string P_SHAPE "sides"
+string STR_FSPAN "frame_span"
+string B_CURSOR "~cursor"
+string L_PARAMS "Parameters"
+string L_NONE "This module has no parameters yet."
+string L_HINT "Up/Down select  Enter types a value  Left/Right -/+"
+string L_V " v"
+string L_MINUS "-"
+string L_PLUS "+"
+string L_SEP "   "
+string L_ALL "All modules: "
+string L_LHINT "Arrows move  a-z jump  Enter open  Esc back"
+string S_DESK_OPEN "desktop_open_editor"
+string S_DRAWLINE "_draw_line"
+string S_SCR_SHOW "scroller_show"
+string S_SCR_TO "scroller_to"
+string P_NEWTOP "new_top"
+string S_SCR_ROW "scroller_show_row"
+string S_SCR_PART "scroller_part"
+string S_SCR_Y "scroller_y"
+string S_SCR_CONTENT "scroller_content"
+string S_SCR_DRAW "scroller_draw"
+string P_WRAP "wrap"
+string SELF_W "winedit"
+string P_WORDS "word_wrap"
+string P_BUTTONS "buttons"
+string P_FILL "button_fill"
+// `chosen_line: 1`: a line that starts with > is the chosen one (a list
+// chosen with keys, as settings' All defaults): when it changes it is
+// brought into view, as a chosen button is. The module writes every
+// line; the window scrolls (no module windows its own list)
+string P_CHOSEN "chosen_line"
+string P_TOOLBAR "toolbar"
+string P_TB_MAIN "toolbar_main"
+string P_BRAND "brand"
+string P_PANEL "panel"
+string P_PANEL_TAB "panel_tab"
+string P_PANEL_W "panel_w"
+string P_PBTNR "panel_button_rows"
+string P_STATUS "status"
+string P_ACCENT "accent"
+string P_BAR "bar"
+string P_BUTTON "button_color"
+string P_PANEL_BG "panel_bg"
+string P_BORDER "border"
+string P_KEYWORDS "keywords"
+string P_KW "kw_color"
+string P_NUM "num_color"
+string P_STR "str_color"
+string K_BUTTON "button"
+string K_PANEL_CLICK "panel_click"
+
+// ── helpers ──────────────────────────────────────────────────────────
+func slot_at -> i32
+  param s
+  push SLOTS  get s  push SLOT_SZ  mul  add
+end
+
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+func starts -> i32
+  param s
+  param p
+  local i
+  local c
+  local r
+  push 1  set r
+  block loop
+    get p  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  get s  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+func is_num -> i32
+  param a
+  local i
+  local c
+  local r
+  get a  load8  push 45  eq
+  if
+    push 1  set i
+  end
+  get a  get i  add  load8  eqz
+  if
+    push 0  return
+  end
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 48  lt  get c  push 57  gt  or
+    if
+      push 0  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// the shown module's font colour, and its secondary colour
+func ink
+  param p
+  get p  push P_LABEL  push 236  push 240  push 252  call pcol
+end
+
+func ink_dim
+  param p
+  get p  push P_HINT  push 146  push 152  push 174  call pcol
+end
+
+// LINE drawn at x, y. A typed line's cursor mark (byte 1: field.nb's
+// cursor_char) in it is drawn as the cursor bar in its cell, as the bar
+// after the last character of a `cursor: 1` view (G_MARK: then that one
+// is not drawn). The mark takes no cell of its own.
+func line_out
+  param p
+  param x
+  param y
+  param cw
+  param rh
+  local i
+  local c
+  push -1  set c
+  block loop
+    push LINE  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 1  eq  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get c  push 1  eq
+  if
+    // the mark takes no room: the text after it moves up one
+    get i  set c
+    block loop
+      push LINE  get c  add  push LINE  get c  add  push 1  add  load8  store8
+      push LINE  get c  add  load8  eqz  branch 1
+      get c  push 1  add  set c
+      jump 0
+    end end
+    push 1  set c
+  end
+  get x  get y  push LINE  call host_draw_str
+  get c  push 1  eq
+  if
+    push 1  global_set G_MARK
+    push 255  push 200  push 90  call host_draw_fill
+    get x  get i  get cw  mul  add  get y  push 2  get rh  call host_draw_rect
+    get p  call ink
+  end
+end
+
+// how many times larger than 8x16 the module's text is
+func scale -> i32
+  param p
+  local k
+  get p  push P_FONT  push 0  push 8  call host_cas10_num  push 8  div  set k
+  get k  push 1  lt
+  if
+    push 1  set k
+  end
+  get k
+end
+
+// read the slot's block into TXT; returns its length
+func load_block -> i32
+  param p
+  local n
+  get p  get p  push SL_BLOCK  add  push TXT  push TXT_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  // footer `empty: BLOCK`: shown while the view's block is empty (the
+  // browser's start page, 2026-12-08: opened from an icon it was blank)
+  get n  eqz
+  if
+    get p  push P_EMPTY  push EMPTYB  push 60  call host_cas10_str  push 0  gt
+    if
+      get p  push EMPTYB  push TXT  push TXT_MAX  call host_data_read  push 0  call imax  set n
+    end
+  end
+  push TXT  get n  add  push 0  store8
+  get n
+end
+
+// BUTTONS. A line of a text or show view that starts with `[` is a row
+// of buttons: each `[label]` a button, any other text between them
+// shown in the middle of its own cell; the cells share the width. The
+// row is `button_rows` text rows tall (the module's footer, 3: at the
+// watch's text size 96 px, a finger's size). A click on it gives the
+// module (col, row) = (which item, 0 first; the line), so a module only
+// writes its buttons as text. `[> label]` is the chosen button (a
+// keyboard's selection), drawn in btn_sel_color. (The person, 2026-11-30: "if it can be a
+// button it becomes one".)
+// With `button_fill: 1` in the module's footer (the open windows list:
+// a long name and two short buttons) the cells are not equal: each item
+// but the first button is as wide as its label and a character's room,
+// at least the button module's least size (button_min: touch_min on
+// touch) or, with a mouse, as wide as the row is tall; the first button
+// takes the rest. If they do not fit, equal cells as before. The
+// view's rows only (a side panel's rows stay equal); a click finds the
+// cell the same way (btn_cells, winedit_hit).
+func at_btn -> i32
+  param i
+  get i  eqz
+  if
+    push TXT  load8  push 91  eq  return
+  end
+  push TXT  get i  add  push 1  sub  load8  push 10  eq
+  push TXT  get i  add  load8  push 91  eq  and
+end
+
+// the same, for module p's window: never, if its footer says
+// `buttons: 0` (a document shows a [ line as text, as it is)
+func at_btn_p -> i32
+  param i
+  param p
+  get i  call at_btn  eqz
+  if
+    push 0  return
+  end
+  get p  global_get G_CP  eq
+  if
+    global_get G_CBTNS  return
+  end
+  get p  push P_BUTTONS  push 0  push 1  call host_cas10_num  push 0  ne
+end
+
+// DRAWN LINES. A line of a text or show view that starts with byte 2 and
+// a number (rows) is a picture the module draws itself, the full width,
+// that many text rows tall: winedit keeps the room and calls the
+// module's own <module>_draw_line(x, y, w, h, line) when it shows (the
+// module draws there with host_draw_*; nothing else is asked of it). A
+// click there gives (0, line) as on a text line. (2026-12-05: the paste
+// page's QR code; any picture in a module's text, one way.)
+func at_pic -> i32
+  param i
+  get i  eqz
+  if
+    push TXT  load8  push 2  eq  return
+  end
+  push TXT  get i  add  push 1  sub  load8  push 10  eq
+  push TXT  get i  add  load8  push 2  eq  and
+end
+
+// lays out (and draws, if it shows) the drawn line TXT[i..e): its rows
+func pic_row -> i32
+  param p
+  param i
+  param e
+  param x
+  param y
+  param w
+  param rh
+  param row
+  param line
+  local k
+  local a
+  local c
+  get i  push 1  add  set a
+  block loop
+    get a  get e  ge  branch 1
+    push TXT  get a  add  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get k  push 10  mul  get c  add  push 48  sub  set k
+    get a  push 1  add  set a
+    jump 0
+  end end
+  get k  push 1  call imax  push 64  call imin  set k
+  get y  get k  get rh  mul  add  global_get G_VY0  gt  get y  global_get G_VY1  lt  and
+  if
+    push DECFN  get p  call scpy  set c
+    push DECFN  get c  add  push S_DRAWLINE  call scpy  drop
+    push ARGS  get x  store
+    push ARGS  push 4  add  get y  store
+    push ARGS  push 8  add  get w  store
+    push ARGS  push 12  add  get k  get rh  mul  store
+    push ARGS  push 16  add  get line  store
+    push DECFN  push ARGS  push 5  push 0  call host_call  drop
+    get p  call ink
+  end
+  push 0  set a
+  block loop
+    get a  get k  ge  branch 1
+    get p  get row  get a  add  get line  call rmap_row
+    get a  push 1  add  set a
+    jump 0
+  end end
+  get k
+end
+
+func line_end -> i32
+  param i
+  param n
+  block loop
+    get i  get n  ge  branch 1
+    push TXT  get i  add  load8  push 10  eq  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// how tall one button is: button_rows text rows (the module's footer, 3)
+func btn_h -> i32
+  param p
+  get p  push P_BTNR  push 0  push 3  call host_cas10_num  push 1  call imax
+  get p  call scale  push 16  mul  mul
+end
+
+// a button at x, y, w by h, chosen or not: drawn by the button module
+// (one place for every module's buttons; the window's own btn_color,
+// btn_sel_color, btn_radius still win there)
+func btn_box
+  param p
+  param x
+  param y
+  param w
+  param h
+  param chosen
+  get p  get x  get y  get w  get h  get chosen  call button_draw
+end
+
+// draw the l bytes at address s centred in the cell at x..x+w, y..y+h (via LINE)
+func btn_text
+  param p
+  param s
+  param l
+  param x
+  param y
+  param w
+  param h
+  param cw
+  param rh
+  local j
+  get l  push 120  gt
+  if
+    push 120  set l
+  end
+  // no wider than its cell (a character's room left): a long label is
+  // cut, never drawn over the next button
+  get w  get cw  push 1  call imax  div  push 1  sub  push 1  call imax  set j
+  get l  get j  gt
+  if
+    get j  set l
+  end
+  push 0  set j
+  block loop
+    get j  get l  ge  branch 1
+    push LINE  get j  add  get s  get j  add  load8  store8
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push LINE  get l  add  push 0  store8
+  get p  get x  get w  get l  get cw  mul  sub  push 2  div  push 0  call imax  add
+  get y  get h  get rh  sub  push 2  div  add
+  get cw  get rh  call line_out
+end
+
+// the items of the row from i to e (addresses): [label] buttons (kind
+// 1, 2 the chosen one) and text between (kind 0) into BTNB; each one's
+// cell (left from the row's x, width) into BTNX, for a row w wide and h
+// tall, characters cw wide; fill 1: the first button takes the room the
+// others leave (button_fill). Returns how many items.
+func btn_cells -> i32
+  param p
+  param i
+  param e
+  param w
+  param h
+  param cw
+  param fill
+  local n
+  local j
+  local k
+  local st
+  local q
+  local cx
+  local it
+  local f
+  local sum
+  local m
+  // the items: [label] buttons (kind 1) and text between (kind 0)
+  get i  set j
+  block loop
+    get j  get e  ge  branch 1
+    get n  push BTN_MAX  ge  branch 1
+    get j  load8  push 32  eq
+    if
+      get j  push 1  add  set j
+      jump 1
+    end
+    get j  load8  push 91  eq
+    if
+      get j  push 1  add  set st
+      get st  set q
+      block loop
+        get q  get e  ge  branch 1
+        get q  load8  push 93  eq  branch 1
+        get q  push 1  add  set q
+        jump 0
+      end end
+      // trim the label's spaces; a label starting with > is the chosen
+      // one (a keyboard's selection): drawn in btn_sel_color
+      block loop
+        get st  get q  ge  branch 1
+        get st  load8  push 32  ne  branch 1
+        get st  push 1  add  set st
+        jump 0
+      end end
+      push 1  set cx
+      get st  get q  lt
+      if
+        get st  load8  push 62  eq
+        if
+          push 2  set cx
+          push G_BSEL  push 1  store
+          get st  push 1  add  set st
+          block loop
+            get st  get q  ge  branch 1
+            get st  load8  push 32  ne  branch 1
+            get st  push 1  add  set st
+            jump 0
+          end end
+        end
+      end
+      get q  set k
+      block loop
+        get k  get st  le  branch 1
+        get k  push 1  sub  load8  push 32  ne  branch 1
+        get k  push 1  sub  set k
+        jump 0
+      end end
+      push BTNB  get n  push 12  mul  add  get st  store
+      push BTNB  get n  push 12  mul  add  push 4  add  get k  get st  sub  store
+      push BTNB  get n  push 12  mul  add  push 8  add  get cx  store
+      get n  push 1  add  set n
+      get q  push 1  add  set j
+      jump 1
+    end
+    // text up to the next [ (its trailing spaces left out)
+    get j  set st
+    block loop
+      get j  get e  ge  branch 1
+      get j  load8  push 91  eq  branch 1
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get j  set k
+    block loop
+      get k  get st  le  branch 1
+      get k  push 1  sub  load8  push 32  ne  branch 1
+      get k  push 1  sub  set k
+      jump 0
+    end end
+    push BTNB  get n  push 12  mul  add  get st  store
+    push BTNB  get n  push 12  mul  add  push 4  add  get k  get st  sub  store
+    push BTNB  get n  push 12  mul  add  push 8  add  push 0  store
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n  push 1  call imax  set k
+  // equal cells
+  block loop
+    get it  get k  ge  branch 1
+    push BTNX  get it  push 8  mul  add  get it  get w  get k  div  mul  store
+    push BTNX  get it  push 8  mul  add  push 4  add  get w  get k  div  store
+    get it  push 1  add  set it
+    jump 0
+  end end
+  // `button_fill: 2`: every item as wide as its label (and a character
+  // each side), from the left, a character apart; equal cells if they
+  // do not fit
+  get fill  push 2  eq
+  if
+    call button_min  set m
+    get m  push 1  lt
+    if
+      get h  set m
+    end
+    push 0  set sum
+    push 0  set it
+    block loop
+      get it  get n  ge  branch 1
+      push BTNB  get it  push 12  mul  add  push 4  add  load  push 2  add  get cw  mul
+      get m  call imax  get cw  add  get sum  add  set sum
+      get it  push 1  add  set it
+      jump 0
+    end end
+    get sum  get cw  sub  get w  gt
+    if
+      get n  return
+    end
+    push 0  set cx
+    push 0  set it
+    block loop
+      get it  get n  ge  branch 1
+      push BTNB  get it  push 12  mul  add  push 4  add  load  push 2  add  get cw  mul
+      get m  call imax  set q
+      push BTNX  get it  push 8  mul  add  get cx  store
+      push BTNX  get it  push 8  mul  add  push 4  add  get q  store
+      get cx  get q  add  get cw  add  set cx
+      get it  push 1  add  set it
+      jump 0
+    end end
+    get n  return
+  end
+  get fill  eqz  get n  push 2  lt  or
+  if
+    get n  return
+  end
+  // the first button fills: the others as their labels need
+  push -1  set f
+  push 0  set it
+  block loop
+    get it  get n  ge  branch 1
+    push BTNB  get it  push 12  mul  add  push 8  add  load
+    if
+      get it  set f
+      jump 2
+    end
+    get it  push 1  add  set it
+    jump 0
+  end end
+  get f  push 0  lt
+  if
+    get n  return
+  end
+  // the least: the button module's (touch_min on touch), else a square
+  call button_min  set m
+  get m  push 1  lt
+  if
+    get h  set m
+  end
+  push 0  set it
+  block loop
+    get it  get n  ge  branch 1
+    get it  get f  ne
+    if
+      push BTNB  get it  push 12  mul  add  push 4  add  load  push 1  add  get cw  mul
+      get m  call imax  set q
+      push BTNX  get it  push 8  mul  add  push 4  add  get q  store
+      get sum  get q  add  set sum
+    end
+    get it  push 1  add  set it
+    jump 0
+  end end
+  // the first button keeps at least four characters, or equal cells
+  get w  get sum  sub  set q
+  get q  get cw  push 4  mul  get m  call imax  lt
+  if
+    get n  return
+  end
+  push BTNX  get f  push 8  mul  add  push 4  add  get q  store
+  push 0  set cx
+  push 0  set it
+  block loop
+    get it  get n  ge  branch 1
+    push BTNX  get it  push 8  mul  add  get cx  store
+    get cx  push BTNX  get it  push 8  mul  add  push 4  add  load  add  set cx
+    get it  push 1  add  set it
+    jump 0
+  end end
+  get n
+end
+
+func btn_row -> i32
+  param p
+  param i
+  param e
+  param x
+  param y
+  param w
+  param rh
+  param cw
+  param row
+  param line
+  local n
+  local k
+  local it
+  local st
+  local cx
+  local h
+  local fill
+  local cell
+  get p  global_get G_CP  eq
+  if
+    global_get G_CBTNR  set k
+    global_get G_CFILL  set fill
+  else
+    get p  push P_BTNR  push 0  push 3  call host_cas10_num  push 1  call imax  set k
+    get p  push P_FILL  push 0  push 0  call host_cas10_num  set fill
+  end
+  push G_BROWS  load  push 0  gt
+  if
+    push G_BROWS  load  set k
+  end
+  // a side panel's rows (row -1) stay equal: its clicks count so
+  get row  push 0  lt
+  if
+    push 0  set fill
+  end
+  get k  get rh  mul  set h
+  get p  get i  get e  get w  get h  get cw  get fill  call btn_cells  set n
+  push G_BN  get n  store
+  get n  push 1  call imax  set n
+  get row  push 0  ge
+  if
+    get p  push SL_BTW  add  get w  store
+  end
+  push 0  set it
+  push 1  global_set G_DREW
+  // outside the visible band: nothing to draw
+  get y  get h  add  global_get G_VY0  le  get y  global_get G_VY1  ge  or
+  if
+    get n  set it
+    push 0  global_set G_DREW
+  end
+  block loop
+    get it  get n  ge  branch 1
+    get x  push BTNX  get it  push 8  mul  add  load  add  set cx
+    push BTNX  get it  push 8  mul  add  push 4  add  load  set cell
+    push BTNB  get it  push 12  mul  add  push 8  add  load  set st
+    get st
+    if
+      get p  get cx  get y  get cell  get h  get st  push 2  eq  call btn_box
+    end
+    get p  call ink
+    get p
+    push BTNB  get it  push 12  mul  add  load
+    push BTNB  get it  push 12  mul  add  push 4  add  load
+    get cx  get y  get cell  get h  get cw  get rh  call btn_text
+    get it  push 1  add  set it
+    jump 0
+  end end
+  // its rows name the line, with the flag and the count (rmap_line)
+  push 0  set it
+  block loop
+    get it  get k  ge  branch 1
+    get p  get row  get it  add  get line  push 1073741824  or  get n  push 16  shl  or  call rmap_row
+    get it  push 1  add  set it
+    jump 0
+  end end
+  get k
+end
+
+// row `row` on screen shows line `line` of the text (rows between the
+// last one noted and this one show the same line)
+func rmap_row
+  param p
+  param row
+  param line
+  local a
+  local k
+  push RMAP  get p  call slot_of  push 512  mul  add  set a
+  get row  get a  push RMAP_BASE  add  load  sub  set row
+  get row  push 0  lt  get row  push RMAP_N  ge  or
+  if
+    return
+  end
+  get a  load  set k
+  block loop
+    get k  get row  gt  branch 1
+    get a  push 4  add  get k  push 4  mul  add  get line  store
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get a  get row  push 1  add  get a  load  call imax  store
+end
+
+// the line of the text that row r on screen shows
+func rmap_line -> i32
+  param p
+  param r
+  local a
+  local n
+  push RMAP  get p  call slot_of  push 512  mul  add  set a
+  get a  load  set n
+  get r  get a  push RMAP_BASE  add  load  lt
+  if
+    get r  return
+  end
+  get r  get a  push RMAP_BASE  add  load  sub  set r
+  get n  push 1  lt
+  if
+    get r  get a  push RMAP_BASE  add  load  add  return
+  end
+  get r  get n  lt
+  if
+    get a  push 4  add  get r  push 4  mul  add  load  return
+  end
+  get a  push 4  add  get n  push 1  sub  push 4  mul  add  load  get r  add  get n  sub  push 1  add
+end
+
+// the window slot that p is
+func slot_of -> i32
+  param p
+  get p  push SLOTS  sub  push SLOT_SZ  div
+end
+
+// ask the scroller to bring rows top..bottom of the content into view
+func want_shown
+  param p
+  param top
+  param bottom
+  push ARGS  get p  call slot_of  store
+  push ARGS  push 4  add  get top  store
+  push ARGS  push 8  add  get bottom  store
+  push S_SCR_SHOW  push ARGS  push 3  push 0  call host_call  drop
+end
+
+// a line of text (top, rh tall) brought into view as a whole row: the
+// scroller keeps the lines at the window's top whole
+func want_row
+  param p
+  param top
+  param rh
+  push ARGS  get p  call slot_of  store
+  push ARGS  push 4  add  get top  store
+  push ARGS  push 8  add  get rh  store
+  push S_SCR_ROW  push ARGS  push 3  push 0  call host_call  drop
+end
+
+// item v (a selection, a cursor) is now the one to keep in view: if it
+// changed since the last paint, rows top..bottom are brought into view
+// (rh above 0: the line top..top+rh, kept whole at the top)
+func keep_shown
+  param p
+  param v
+  param top
+  param bottom
+  param rh
+  get p  push SL_SHOWN  add  load  get v  ne
+  get p  push SL_SHOWN  add  load  push -2  ne  and
+  if
+    get rh
+    if
+      get p  get top  get rh  call want_row
+    else
+      get p  get top  get bottom  push G_EXTRA  load  add  call want_shown
+    end
+  end
+  get p  push SL_SHOWN  add  get v  store
+end
+
+// with `chosen_line`: if TXT[i] starts a line with >, that line (ln, on
+// rows row..row+1) is the chosen one, kept in view when it changes
+func chosen_at
+  param p
+  param i
+  param ln
+  param row
+  param rh
+  global_get G_CHOSE  eqz
+  if
+    return
+  end
+  push TXT  get i  add  load8  push 62  ne
+  if
+    return
+  end
+  get i
+  if
+    push TXT  get i  add  push 1  sub  load8  push 10  ne
+    if
+      return
+    end
+  end
+  get p  get ln  get row  get rh  mul  push 6  add  get row  push 1  add  get rh  mul  push 6  add  push 0  call keep_shown
+end
+
+// ── open ─────────────────────────────────────────────────────────────
+// the first two lines' sum; changed since the last paint: to the top
+func top_new
+  param p
+  param n
+  local i
+  local k
+  local h
+  push 7  set h
+  block loop
+    get i  get n  ge  branch 1
+    push TXT  get i  add  load8  push 10  eq
+    if
+      get k  push 1  add  set k
+      get k  push 2  ge  branch 2
+    end
+    get h  push 31  mul  push TXT  get i  add  load8  add  set h
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  push SL_TOPSUM  add  load  get h  ne
+  get p  push SL_TOPSUM  add  load  push 0  ne  and
+  if
+    push ARGS  get p  call slot_of  store
+    push ARGS  push 4  add  push 0  store
+    push ARGS  push 8  add  push 0  store
+    push S_SCR_TO  push ARGS  push 3  push 0  call host_call  drop
+  end
+  get p  push SL_TOPSUM  add  get h  store
+end
+
+func vsum -> i32
+  param a
+  local h
+  local c
+  push 7  set h
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get h  push 31  mul  get c  add  set h
+    get a  push 1  add  set a
+    jump 0
+  end end
+  get h
+end
+
+export func winedit_open
+  param s
+  param name
+  param form
+  local p
+  local i
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    return
+  end
+  get s  call slot_at  set p
+  block loop
+    get i  push 31  ge  branch 1
+    get p  get i  add  get name  get i  add  load8  store8
+    get name  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  get i  add  push 0  store8
+  get p  push SL_SEL  add  push 0  store
+  // a value left half typed in this slot belongs to the page that was
+  // here: the next page opens not typing (the person, 2026-12-07: typing
+  // in one module's title left every other page stuck in its title)
+  push G_EDP  load  get p  eq
+  if
+    push G_EDP  push 0  store
+  end
+  get p  push SL_KIND  add  push KIND_FORM  store
+  get p  push SL_TICK  add  push 0  store8
+  get p  push SL_LOFF  add  push 0  store
+  get p  push SL_LOFFX  add  push 0  store
+  get p  push SL_LPOFF  add  push 0  store
+  get p  push SL_KEY  add  push 0  store8
+  get p  push SL_DEC  add  push 0  store8
+  get p  push SL_SHOWN  add  push -2  store
+  get p  push SL_WANT  add  push 0  store
+  get p  push SL_CW  add  push 0  store
+  get form
+  if
+    return
+  end
+  // what the footer asks for
+  push VALB  push 0  store8
+  get p  push K_VIEW  push VALB  push 60  call host_cas10_str  drop
+  get p  push SL_VSUM  add  push VALB  call vsum  store
+  push VALB  push V_TEXT  call starts
+  if
+    get p  push SL_KIND  add  push KIND_TEXT  store
+  end
+  push VALB  push V_SHOW  call starts
+  if
+    get p  push SL_KIND  add  push KIND_SHOW  store
+  end
+  push VALB  push V_CODE  call starts
+  if
+    get p  push SL_KIND  add  push KIND_CODE  store
+  end
+  push VALB  push V_BARS  call starts
+  if
+    get p  push SL_KIND  add  push KIND_BARS  store
+  end
+  get p  push SL_GK  add  push 0  store
+  get p  push SL_KIND  add  load  push KIND_FORM  ne
+  if
+    get p  push SL_BLOCK  add  push VALB  push 5  add  call scpy  drop
+  end
+  push VALB  push V_PIXELS  call starts
+  if
+    get p  push SL_KIND  add  push KIND_PIXELS  store
+    get p  push SL_BLOCK  add  push VALB  push 7  add  call scpy  drop
+  end
+  get p  push SL_KIND  add  load  push KIND_FORM  ne
+  if
+    // the module's own functions, if its header names any
+    get p  push K_TICK  get p  push SL_TICK  add  push 31  call host_cas9_get  drop
+    get p  push K_KEY  get p  push SL_KEY  add  push 31  call host_cas9_get  drop
+    // no functions of its own, and a decoder other than the kernel: the
+    // decoder fills the view and takes the keys
+    get p  push SL_TICK  add  load8  eqz  get p  push SL_KEY  add  load8  eqz  and
+    if
+      push DECB  push 0  store8
+      get p  push K_DECODER  push DECB  push 24  call host_cas9_get  push 0  gt
+      if
+        push DECB  push V_KERNEL  call seq  eqz
+        if
+          get p  push SL_DEC  add  push 1  store8
+        end
+      end
+    end
+  end
+end
+
+// call <decoder>_<sfx>(name, ...) in the slot's decoder module; the
+// module's name is the first argument, ARGS+4 on are the others
+func dec_call
+  param p
+  param sfx
+  param nargs
+  local n
+  push DECB  push 0  store8
+  get p  push K_DECODER  push DECB  push 24  call host_cas9_get  drop
+  push DECFN  push DECB  call scpy  set n
+  push DECFN  get n  add  get sfx  call scpy  drop
+  push ARGS  get p  store
+  push DECFN  push ARGS  get nargs  push 1  call host_call  drop
+end
+
+// how many rows TXT[0..n) takes when wrapped at `cols` (tabs to 12)
+func count_rows -> i32
+  param n
+  param cols
+  local i
+  local col
+  local rows
+  local c
+  push 1  set rows
+  block loop
+    get i  get n  ge  branch 1
+    push TXT  get i  add  load8  set c
+    get c  push 10  eq  get col  get cols  ge  or
+    if
+      get rows  push 1  add  set rows
+      push 0  set col
+    end
+    get c  push 9  eq
+    if
+      get col  push 12  div  push 1  add  push 12  mul  set col
+    else
+      get c  push 10  ne
+      if
+        get col  push 1  add  set col
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get rows
+end
+
+// a text row at screen height ry in a shaped window: asks frame_span
+// for the part inside the shape, rows that have too little are skipped
+// (at most 64) when narrower than need columns. G_RL gets the row's
+// left edge (-1: the usual one).
+// Returns rows skipped << 12 | columns for the row
+func row_fit -> i32
+  param p
+  param ry
+  param rh
+  param cw
+  param dcols
+  param wrap
+  param need
+  local k
+  local r
+  local c
+  push G_RL  push -1  store
+  block loop
+    get k  push 64  ge  branch 1
+    push ARGS  get p  store
+    push ARGS  push 4  add  get ry  get k  get rh  mul  add  store
+    push ARGS  push 8  add  get rh  store
+    push STR_FSPAN  push ARGS  push 3  push 1  call host_call  set r
+    get r  push -1  lt
+    if
+      push G_RL  push -1  store
+      get k  push 12  shl  get dcols  or  return
+    end
+    get r  push 0  ge
+    if
+      push G_RL  get r  push 16  shr_u  store
+      get dcols  set c
+      get wrap
+      if
+        get r  push 0xFFFF  and  get cw  div  set c
+        get c  push 250  gt
+        if
+          push 250  set c
+        end
+      end
+      get c  get need  ge
+      if
+        get k  push 12  shl  get c  or  return
+      end
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push G_RL  push -1  store
+  get k  push 12  shl  get dcols  or
+end
+
+// ── text that flows into a shaped window, word by word ──────────────
+// A wrapped text or show view in a window that is not a rectangle:
+// each row is as wide as the shape is at that height (row_fit, from
+// frame_span) and takes as many whole words as fit; a row too narrow for
+// the next word is left empty, so in a triangle the first word sits in
+// the tip, the next row takes more. A word longer than any row is cut.
+// Spaces that end a row are dropped; a newline starts a new row.
+// Returns how tall the text is, as rows_paint does.
+func word_len -> i32
+  param i
+  param n
+  local k
+  local c
+  block loop
+    get i  get k  add  get n  ge  branch 1
+    push TXT  get i  add  get k  add  load8  set c
+    get c  push 32  eq  get c  push 10  eq  or  get c  push 9  eq  or  get c  push 13  eq  or  branch 1
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get k
+end
+
+func rows_shape -> i32
+  param p
+  param x0
+  param y0
+  param y
+  param h
+  param offx
+  param n
+  param cur
+  param cw
+  param rh
+  param dcols
+  local i
+  local row
+  local col
+  local cols
+  local c
+  local wl
+  local fit
+  local lx
+  local ry
+  local j
+  local wrapped
+  local llen
+  local llx
+  local ln
+  local lnr
+  local shaped
+  local cache
+  local nextcp
+  local k
+  // a plain rectangle needs no row fitted to a shape (frame_span would
+  // answer "not shaped" for each row: one call a row, every frame)
+  get p  push P_SHAPE  push 0  push 4  call host_cas10_num  push 4  ne  set shaped
+  push G_RL  push -1  store
+  // only scrolled, the same text and width as the last full layout of
+  // this window: start at the last noted row above the view
+  global_get G_ONLYS  get shaped  eqz  and  get cur  eqz  and
+  global_get G_CPP  get p  eq  and  global_get G_CPLEN  get n  eq  and
+  global_get G_CPCOLS  get dcols  eq  and
+  get p  push SL_WANT  add  load  eqz  and  set cache
+  get cache
+  if
+    push 0  set k
+    block loop
+      get k  push 1  add  global_get G_CPN  ge  branch 1
+      get y0  push CP  get k  push 1  add  push 16  mul  add  push 4  add  load  get rh  mul  add  get y  gt  branch 1
+      get k  push 1  add  set k
+      jump 0
+    end end
+    global_get G_CPN
+    if
+      push CP  get k  push 16  mul  add  load  set i
+      push CP  get k  push 16  mul  add  push 4  add  load  set row
+      push CP  get k  push 16  mul  add  push 8  add  load  set ln
+      push CP  get k  push 16  mul  add  push 12  add  load  set wrapped
+    end
+  else
+    get p  global_set G_CPP
+    get n  global_set G_CPLEN
+    get dcols  global_set G_CPCOLS
+    push 0  global_set G_CPN
+    // a shaped window or a cursor: no notes (the next scroll lays it out)
+    get shaped  get cur  or
+    if
+      push -1  global_set G_CPLEN
+    end
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get cache
+    if
+      // below the view: the rest is not drawn, its height is known
+      get y0  get row  get rh  mul  add  get y  get h  add  gt  branch 2
+    else
+      get row  get nextcp  ge  global_get G_CPN  push CP_MAX  lt  and
+      if
+        push CP  global_get G_CPN  push 16  mul  add  get i  store
+        push CP  global_get G_CPN  push 16  mul  add  push 4  add  get row  store
+        push CP  global_get G_CPN  push 16  mul  add  push 8  add  get ln  store
+        push CP  global_get G_CPN  push 16  mul  add  push 12  add  get wrapped  store
+        global_get G_CPN  push 1  add  global_set G_CPN
+        get row  push 8  add  set nextcp
+      end
+    end
+    get ln  set lnr
+    // a line that starts with byte 2 is drawn by the module
+    get i  call at_pic
+    if
+      get i  get n  call line_end  set j
+      get p  get i  get j  get x0  get y0  get row  get rh  mul  add  get dcols  get cw  mul
+      get rh  get row  get ln  call pic_row  set wl
+      get row  get wl  add  set row
+      get ln  push 1  add  set ln
+      get j  push 1  add  set i
+      push 0  set wrapped
+      jump 1
+    end
+    // a line that starts with [ is a row of buttons
+    get i  get p  call at_btn_p
+    if
+      get i  get n  call line_end  set j
+      push G_BSEL  push 0  store
+      get p  push TXT  get i  add  push TXT  get j  add  get x0  get y0  get row  get rh  mul  add  get dcols  get cw  mul
+      get rh  get cw  get row  get ln  call btn_row  set wl
+      push G_BSEL  load
+      if
+        get p  get ln  get row  get rh  mul  push 6  add  get row  get wl  add  get rh  mul  push 6  add  push 0  call keep_shown
+      end
+      get row  get wl  add  set row
+      get ln  push 1  add  set ln
+      get j  push 1  add  set i
+      push 0  set wrapped
+      jump 1
+    end
+    get wrapped  eqz
+    if
+      get p  get i  get ln  get row  get rh  call chosen_at
+    end
+    // spaces after a wrap are not carried to the next row
+    get wrapped
+    if
+      block loop
+        get i  get n  ge  branch 1
+        push TXT  get i  add  load8  push 32  ne  branch 1
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get i  get n  ge  branch 1
+    end
+    push 0  set wrapped
+    // a row wide enough for the next word
+    get i  get n  call word_len  set wl
+    get wl  get dcols  gt
+    if
+      get dcols  set wl
+    end
+    get wl  push 1  lt
+    if
+      push 1  set wl
+    end
+    get shaped
+    if
+      get p  get y0  get row  get rh  mul  add  get rh  get cw  get dcols  push 1  get wl  call row_fit  set fit
+    else
+      get dcols  set fit
+    end
+    get row  get fit  push 12  shr_u  add  set row
+    get fit  push 4095  and  set cols
+    get x0  set lx
+    push G_RL  load  push 0  ge
+    if
+      push G_RL  load  get offx  sub  set lx
+    end
+    // whole words into the row
+    push 0  set col
+    block loop
+      get i  get n  ge  branch 1
+      push TXT  get i  add  load8  set c
+      get c  push 10  eq
+      if
+        get i  push 1  add  set i
+        get ln  push 1  add  set ln
+        jump 2
+      end
+      get c  push 13  eq
+      if
+        get i  push 1  add  set i
+        jump 1
+      end
+      // a tab: to the next column of 12 (from the row's start)
+      get c  push 9  eq
+      if
+        get col  push 12  div  push 1  add  push 12  mul  set j
+        get j  get cols  gt
+        if
+          push 1  set wrapped
+          jump 3
+        end
+        block loop
+          get col  get j  ge  branch 1
+          push LINE  get col  add  push 32  store8
+          get col  push 1  add  set col
+          jump 0
+        end end
+        get i  push 1  add  set i
+        jump 1
+      end
+      get c  push 32  eq
+      if
+        get col  get cols  ge
+        if
+          push 1  set wrapped
+          jump 3
+        end
+        push LINE  get col  add  push 32  store8
+        get col  push 1  add  set col
+        get i  push 1  add  set i
+        jump 1
+      end
+      get i  get n  call word_len  set wl
+      get col  get wl  add  get cols  le
+      if
+        push 0  set j
+        block loop
+          get j  get wl  ge  branch 1
+          push LINE  get col  add  get j  add  push TXT  get i  add  get j  add  load8  store8
+          get j  push 1  add  set j
+          jump 0
+        end end
+        get col  get wl  add  set col
+        get i  get wl  add  set i
+        jump 1
+      end
+      // too long for an empty row: cut it
+      get col  eqz
+      if
+        push 0  set j
+        block loop
+          get j  get cols  ge  branch 1
+          push LINE  get j  add  push TXT  get i  add  get j  add  load8  store8
+          get j  push 1  add  set j
+          jump 0
+        end end
+        get cols  set col
+        get i  get cols  add  set i
+      end
+      push 1  set wrapped
+      jump 1
+    end end
+    push LINE  get col  add  push 0  store8
+    get y0  get row  get rh  mul  add  set ry
+    get p  get row  get lnr  call rmap_row
+    get ry  get rh  add  get y  gt  get ry  get y  get h  add  lt  and
+    if
+      get p  get lx  get ry  get cw  get rh  call line_out
+    end
+    get col  set llen
+    get lx  set llx
+    get row  push 1  add  set row
+    jump 0
+  end end
+  get cur  global_get G_MARK  eqz  and
+  if
+    push 255  push 200  push 90  call host_draw_fill
+    get llx  get x0  call imax  get llen  get cw  mul  add
+    get y0  get row  push 1  sub  push 0  call imax  get rh  mul  add  push 2  get rh  call host_draw_rect
+  end
+  // after a key, the cursor's line (the end) comes into view, whole
+  get p  push SL_WANT  add  load
+  if
+    get p  push SL_WANT  add  push 0  store
+    get p  get row  push 1  sub  push 0  call imax  get rh  mul  push 6  add  get rh  call want_row
+  end
+  get p  push SL_CW  add  push 0  store
+  get cache
+  if
+    global_get G_CPH  return
+  end
+  get row  push 1  call imax  get rh  mul  push 12  add  global_set G_CPH
+  global_get G_CPH
+end
+
+// ── text laid out in rows (text and show views) ──────────────────────
+// Draws TXT[0..n) from (x, y), moved up by offy and left by offx. With
+// `wrap` set the lines are wrapped to the width w, otherwise they are cut
+// only at 250 characters. A tab jumps to the next column of 12. Draws a
+// cursor after the last character when `cur` is set. Returns how tall
+// the text is; how wide is left in the slot's SL_CW (0 if wrapped).
+func rows_paint -> i32
+  param p
+  param x
+  param y
+  param w
+  param h
+  param offy
+  param offx
+  param n
+  param cur
+  param wrap
+  local k
+  local cw
+  local rh
+  local cols
+  local i
+  local col
+  local row
+  local c
+  local ry
+  local centre
+  local total
+  local x0
+  local y0
+  local llen
+  local most
+  local poly
+  local fit
+  local dcols
+  local ln
+  local be
+  local bk
+  push 0  global_set G_MARK
+  get p  call scale  set k
+  get k  push 8  mul  set cw
+  get k  push 16  mul  set rh
+  // the rows noted for clicks start a row above the first one showing
+  push RMAP  get p  call slot_of  push 512  mul  add  push 0  store
+  push RMAP  get p  call slot_of  push 512  mul  add  push RMAP_BASE  add  get offy  get rh  div  push 1  sub  push 0  call imax  store
+  push 250  set cols
+  get wrap
+  if
+    get w  push 20  sub  get cw  div  set cols
+  end
+  get cols  push 250  gt
+  if
+    push 250  set cols
+  end
+  get cols  push 1  lt
+  if
+    push 1  set cols
+  end
+  get x  push 10  add  get offx  sub  set x0
+  get y  push 6  add  get offy  sub  set y0
+
+  // centred text: start so the block sits in the middle
+  push VALB  push 0  store8
+  get p  push P_ALIGN  push VALB  push 20  call host_cas10_str  drop
+  push VALB  push V_CENTER  call seq  set centre
+  get centre
+  if
+    push 1  set total
+    push 0  set i
+    block loop
+      get i  get n  ge  branch 1
+      push TXT  get i  add  load8  push 10  eq
+      if
+        get total  push 1  add  set total
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get h  get total  get rh  mul  sub  push 2  div  push 6  call imax  set c
+    get y  get c  add  get offy  sub  set y0
+  end
+
+  // where the cells are, for clicks (winedit_hit): for the text and show
+  // views SL_GC and SL_GR hold a cell's width and height
+  get p  push SL_GX  add  get x0  store
+  get p  push SL_GY  add  get y0  store
+  get p  push SL_GC  add  get cw  store
+  get p  push SL_GR  add  get rh  store
+
+  // wrapped text in a shaped window flows into it word by word; so does
+  // all wrapped text when `word_wrap` is 1: the module's own footer
+  // first (the reader says 1), else winedit's (every window)
+  get wrap  get centre  eqz  and  get p  push P_SHAPE  push 0  push 4  call host_cas10_num  push 4  ne
+  get p  push P_WORDS  push 0  push SELF_W  push P_WORDS  push 0  push 0  call host_cas10_num  call host_cas10_num  push 0  ne  or  and
+  if
+    get p  get x0  get y0  get y  get h  get offx  get n  get cur  get cw  get rh  get cols  call rows_shape  return
+  end
+  // a shaped window (sides other than 4): each row is fitted to the
+  // shape at its height (frame_span); rows too narrow stay empty
+  get cols  set dcols
+  push G_RL  push -1  store
+  get centre  eqz  get p  push P_SHAPE  push 0  push 4  call host_cas10_num  push 4  ne  and  set poly
+  get poly
+  if
+    get p  get y0  get rh  get cw  get dcols  get wrap  push 2  call row_fit  set fit
+    get fit  push 12  shr_u  set row
+    get fit  push 4095  and  set cols
+  end
+
+  get p  call ink
+  push 0  set i
+  block loop
+    get i  get n  gt  branch 1
+    // a line that starts with byte 2 is drawn by the module
+    get col  eqz  get i  get n  lt  and
+    if
+      get i  call at_pic
+      if
+        get i  get n  call line_end  set be
+        get p  get i  get be  get x0  get y0  get row  get rh  mul  add  get w  push 20  sub
+        get rh  get row  get ln  call pic_row  set bk
+        get row  get bk  add  set row
+        get ln  push 1  add  set ln
+        get be  push 1  add  set i
+        jump 2
+      end
+    end
+    // a line that starts with [ is a row of buttons
+    get col  eqz  get i  get n  lt  and
+    if
+      get i  get p  call at_btn_p
+      if
+        get i  get n  call line_end  set be
+        push G_BSEL  push 0  store
+        get p  push TXT  get i  add  push TXT  get be  add  get x0  get y0  get row  get rh  mul  add  get w  push 20  sub
+        get rh  get cw  get row  get ln  call btn_row  set bk
+        // a chosen button ([> label]) that moved is brought into view
+        push G_BSEL  load
+        if
+          get p  get ln  get row  get rh  mul  push 6  add  get row  get bk  add  get rh  mul  push 6  add  push 0  call keep_shown
+        end
+        get row  get bk  add  set row
+        get ln  push 1  add  set ln
+        get be  push 1  add  set i
+        global_get G_DREW
+        if
+          get p  call ink
+        end
+        jump 2
+      end
+    end
+    get col  eqz  get i  get n  lt  and
+    if
+      get p  get i  get ln  get row  get rh  call chosen_at
+    end
+    get i  get n  lt
+    if
+      push TXT  get i  add  load8  set c
+    else
+      push 10  set c
+    end
+    get c  push 10  eq  get col  get cols  ge  or
+    if
+      push LINE  get col  add  push 0  store8
+      get col  get most  call imax  set most
+      get y0  get row  get rh  mul  add  set ry
+      get p  get row  get ln  call rmap_row
+      get ry  get rh  add  get y  gt  get ry  get y  get h  add  lt  and
+      if
+        get centre
+        if
+          get p  get x  get w  get col  get cw  mul  sub  push 2  div  add  get offx  sub  get ry  get cw  get rh  call line_out
+        else
+          get poly  push G_RL  load  push 0  ge  and
+          if
+            get p  push G_RL  load  get offx  sub  get ry  get cw  get rh  call line_out
+          else
+            get p  get x0  get ry  get cw  get rh  call line_out
+          end
+        end
+      end
+      get i  get n  ge
+      if
+        get col  set llen
+      end
+      get i  get n  lt
+      if
+        get row  push 1  add  set row
+        push 0  set col
+        get poly
+        if
+          get p  get y0  get row  get rh  mul  add  get rh  get cw  get dcols  get wrap  push 2  call row_fit  set fit
+          get row  get fit  push 12  shr_u  add  set row
+          get fit  push 4095  and  set cols
+        end
+      end
+    end
+    get c  push 10  eq
+    if
+      get ln  push 1  add  set ln
+    end
+    get c  push 9  eq
+    if
+      // tab: pad with spaces to the next column of 12
+      block loop
+        push LINE  get col  add  push 32  store8
+        get col  push 1  add  set col
+        get col  push 12  mod  eqz  branch 1
+        get col  get cols  ge  branch 1
+        jump 0
+      end end
+    else
+      get c  push 10  ne  get i  get n  lt  and
+      if
+        push LINE  get col  add  get c  store8
+        get col  push 1  add  set col
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  get cur  global_get G_MARK  eqz  and
+  if
+    push 255  push 200  push 90  call host_draw_fill
+    get centre
+    if
+      get x  get w  get llen  get cw  mul  add  push 2  div  add  get offx  sub
+    else
+      get poly  push G_RL  load  push 0  ge  and
+      if
+        push G_RL  load  get offx  sub  get llen  get cw  mul  add
+      else
+        get x0  get llen  get cw  mul  add
+      end
+    end
+    get y0  get row  get rh  mul  add  push 2  get rh  call host_draw_rect
+  end
+
+  // drawn once with no chosen line: one that comes later (a browser's box
+  // tapped, far down the page) is a change and is brought into view
+  get p  push SL_SHOWN  add  load  push -2  eq
+  if
+    get p  push SL_SHOWN  add  push -1  store
+  end
+  // how wide: the longest row, unless the rows are wrapped to the window
+  get p  push SL_CW  add  push 0  store
+  get wrap  eqz  get centre  eqz  and
+  if
+    get p  push SL_CW  add  get most  push 1  add  get cw  mul  push 20  add  store
+  end
+  // after a key, the end of the text (where the cursor is) comes into view
+  get p  push SL_WANT  add  load
+  if
+    get p  push SL_WANT  add  push 0  store
+    get p  get row  get rh  mul  push 6  add  get rh  call want_row
+  end
+  get row  push 1  add  get rh  mul  push 12  add
+end
+
+// ── code view: line numbers, comments dimmed, a cursor ───────────────
+func code_paint -> i32
+  param p
+  param x
+  param y
+  param w
+  param h
+  param off
+  param offx
+  param n
+  local k
+  local cw
+  local rh
+  local i
+  local col
+  local row
+  local c
+  local ry
+  local cur
+  local crow
+  local ccol
+  local dim
+  local d
+  local most
+  get p  call scale  set k
+  get k  push 8  mul  set cw
+  get k  push 16  mul  set rh
+  get p  call kw_load
+  // cursor index from the working block ~cursor
+  push -1  set cur
+  get p  push B_CURSOR  push NUMB  push 12  call host_data_read  set d
+  get d  push 0  gt
+  if
+    push 0  set cur
+    push 0  set i
+    block loop
+      get i  get d  ge  branch 1
+      push NUMB  get i  add  load8  set c
+      get c  push 48  lt  get c  push 57  gt  or  branch 1
+      get cur  push 10  mul  get c  push 48  sub  add  set cur
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  push -1  set crow
+  // the line numbers and the text move left with the content
+  get x  get offx  sub  set x
+
+  push 0  set i
+  block loop
+    get i  get n  gt  branch 1
+    get i  get cur  eq
+    if
+      get row  set crow
+      get col  set ccol
+    end
+    get i  get n  lt
+    if
+      push TXT  get i  add  load8  set c
+    else
+      push 10  set c
+    end
+    get c  push 10  eq
+    if
+      push LINE  get col  add  push 0  store8
+      get col  get most  call imax  set most
+      get y  push 4  add  get row  get rh  mul  add  get off  sub  set ry
+      get ry  get rh  add  get y  gt  get ry  get y  get h  add  lt  and
+      if
+        // number
+        get row  push 1  add  set d
+        push NUMB  push 32  store8
+        push NUMB  push 1  add  push 32  store8
+        push NUMB  push 2  add  push 32  store8
+        push NUMB  push 3  add  get d  push 10  mod  push 48  add  store8
+        get d  push 9  gt
+        if
+          push NUMB  push 2  add  get d  push 10  div  push 10  mod  push 48  add  store8
+        end
+        get d  push 99  gt
+        if
+          push NUMB  push 1  add  get d  push 100  div  push 10  mod  push 48  add  store8
+        end
+        get d  push 999  gt
+        if
+          push NUMB  get d  push 1000  div  push 10  mod  push 48  add  store8
+        end
+        push NUMB  push 4  add  push 0  store8
+        get p  call ink_dim
+        get x  push 4  add  get ry  push NUMB  call host_draw_str
+        // a comment line is dimmer than code
+        push 0  set dim
+        push 0  set d
+        block loop
+          push LINE  get d  add  load8  push 32  ne  branch 1
+          get d  push 1  add  set d
+          jump 0
+        end end
+        push LINE  get d  add  load8  push 47  eq  push LINE  get d  add  push 1  add  load8  push 47  eq  and
+        if
+          get p  call ink_dim
+          get x  get cw  push 5  mul  add  push 6  add  get ry  push LINE  call host_draw_str
+        else
+          get p  get x  get cw  push 5  mul  add  push 6  add  get ry  call code_line
+        end
+      end
+      get row  push 1  add  set row
+      push 0  set col
+    else
+      get col  push 250  lt
+      if
+        push LINE  get col  add  get c  store8
+        get col  push 1  add  set col
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  get crow  push 0  ge
+  if
+    push 255  push 200  push 90  call host_draw_fill
+    get x  get cw  push 5  mul  add  push 6  add  get ccol  get cw  mul  add
+    get y  push 4  add  get crow  get rh  mul  add  get off  sub
+    push 2  get rh  call host_draw_rect
+    // a cursor that moved is brought into view
+    get p  get cur  get crow  get rh  mul  push 4  add  push 0  get rh  call keep_shown
+  end
+  get p  push SL_CW  add  get most  push 5  add  get cw  mul  push 16  add  store
+  get row  get rh  mul  push 8  add
+end
+
+// ── bars view: the block's numbers as a chart ────────────────────────
+func bars_paint
+  param p
+  param x
+  param y
+  param w
+  param h
+  param n
+  local i
+  local c
+  local v
+  local innum
+  local count
+  local max
+  local bw
+  local bh
+  local bi
+  // pass 1: how many numbers, and the largest
+  push 0  set i
+  block loop
+    get i  get n  gt  branch 1
+    push 32  set c
+    get i  get n  lt
+    if
+      push TXT  get i  add  load8  set c
+    end
+    get c  push 48  ge  get c  push 57  le  and
+    if
+      get v  push 10  mul  get c  push 48  sub  add  set v
+      push 1  set innum
+    else
+      get innum
+      if
+        get count  push 1  add  set count
+        get v  get max  gt
+        if
+          get v  set max
+        end
+      end
+      push 0  set v
+      push 0  set innum
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get count  push 1  lt  get max  push 1  lt  or
+  if
+    return
+  end
+  get w  push 20  sub  get count  div  set bw
+  get bw  push 2  lt
+  if
+    push 2  set bw
+  end
+  // pass 2: draw
+  get p  call ink
+  push 0  set i
+  push 0  set v
+  push 0  set innum
+  block loop
+    get i  get n  gt  branch 1
+    push 32  set c
+    get i  get n  lt
+    if
+      push TXT  get i  add  load8  set c
+    end
+    get c  push 48  ge  get c  push 57  le  and
+    if
+      get v  push 10  mul  get c  push 48  sub  add  set v
+      push 1  set innum
+    else
+      get innum
+      if
+        get v  get h  push 20  sub  mul  get max  div  set bh
+        get x  push 10  add  get bi  get bw  mul  add
+        get y  get h  add  push 10  sub  get bh  sub
+        get bw  push 2  sub  get bh
+        call host_draw_rect
+        get bi  push 1  add  set bi
+      end
+      push 0  set v
+      push 0  set innum
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// ── pixels view: a block of characters as coloured cells ─────────────
+// PAL[0..16): the colours of PALT[0..n) as r g b a, three numbers each
+func pal_parse -> i32
+  param n
+  local i
+  local c
+  local v
+  local innum
+  local k
+  local cnt
+  block loop
+    get i  get n  gt  branch 1
+    get cnt  push 16  ge  branch 1
+    push 32  set c
+    get i  get n  lt
+    if
+      push PALT  get i  add  load8  set c
+    end
+    get c  push 48  ge  get c  push 57  le  and
+    if
+      get v  push 10  mul  get c  push 48  sub  add  set v
+      push 1  set innum
+    else
+      get innum
+      if
+        push PAL  get cnt  push 4  mul  add  get k  add  get v  store8
+        get k  push 1  add  set k
+        get k  push 3  eq
+        if
+          push PAL  get cnt  push 4  mul  add  push 3  add  push 255  store8
+          get cnt  push 1  add  set cnt
+          push 0  set k
+        end
+      end
+      push 0  set v
+      push 0  set innum
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get cnt
+end
+
+// the module's `palette` block, or the built-in one; how many colours
+func pal_load -> i32
+  param p
+  local cnt
+  get p  push B_PALETTE  push PALT  push PALT_MAX  call host_data_read  call pal_parse  set cnt
+  get cnt  eqz
+  if
+    push PALT  push DEF_PAL  call scpy  call pal_parse  set cnt
+  end
+  get cnt
+end
+
+// palette index of a picture character: . and 0-9 a-f; -1 is empty
+func pix_index -> i32
+  param c
+  get c  push 46  eq
+  if
+    push 0  return
+  end
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 97  ge  get c  push 102  le  and
+  if
+    get c  push 87  sub  return
+  end
+  push -1
+end
+
+func outline
+  param x
+  param y
+  param w
+  param h
+  get x  get y  get w  push 1  call host_draw_rect
+  get x  get y  get h  add  push 1  sub  get w  push 1  call host_draw_rect
+  get x  get y  push 1  get h  call host_draw_rect
+  get x  get w  add  push 1  sub  get y  push 1  get h  call host_draw_rect
+end
+
+func pixels_paint -> i32
+  param p
+  param x
+  param y
+  param w
+  param h
+  param n
+  param offx
+  param offy
+  local rows
+  local cols
+  local len
+  local i
+  local c
+  local k
+  local gx
+  local gy
+  local sh
+  local r
+  local col
+  local idx
+  local cnt
+  local cc
+  local cr
+  // the grid's size: its lines, and the longest of them
+  block loop
+    get i  get n  ge  branch 1
+    push TXT  get i  add  load8  push 10  eq
+    if
+      get rows  push 1  add  set rows
+      push 0  set len
+    else
+      get len  push 1  add  set len
+      get len  get cols  gt
+      if
+        get len  set cols
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get len
+  if
+    get rows  push 1  add  set rows
+  end
+  get cols  push 1024  gt
+  if
+    push 1024  set cols
+  end
+  get p  push SL_GK  add  push 0  store
+  get p  push SL_CW  add  push 0  store
+  get rows  eqz  get cols  eqz  or
+  if
+    push 0  return
+  end
+  get p  call pal_load  set cnt
+  // room for the palette below, when the module has a current colour
+  get p  push P_COLOR  push 0  push -1  call host_cas10_num  push 0  ge
+  if
+    push 26  set sh
+  end
+  // the largest cells that fit, centred
+  get w  push 8  sub  get cols  div  set k
+  get h  push 8  sub  get sh  sub  get rows  div  set c
+  get c  get k  lt
+  if
+    get c  set k
+  end
+  get k  push 1  lt
+  if
+    push 1  set k
+  end
+  get k  push 64  gt
+  if
+    push 64  set k
+  end
+  get x  get w  get cols  get k  mul  sub  push 2  div  add  set gx
+  get gx  get x  lt
+  if
+    get x  set gx
+  end
+  get y  get h  get sh  sub  get rows  get k  mul  sub  push 2  div  add  set gy
+  get gy  get y  lt
+  if
+    get y  set gy
+  end
+  // a grid larger than the window is scrolled
+  get gx  get offx  sub  set gx
+  get gy  get offy  sub  set gy
+  get p  push SL_CW  add  get cols  get k  mul  push 8  add  store
+  get p  push SL_GX  add  get gx  store
+  get p  push SL_GY  add  get gy  store
+  get p  push SL_GK  add  get k  store
+  get p  push SL_GC  add  get cols  store
+  get p  push SL_GR  add  get rows  store
+
+  // each row of cells is one host_draw_pixels call
+  push 0  set i
+  block loop
+    get r  get rows  ge  branch 1
+    push 0  set col
+    block loop
+      get col  get cols  ge  branch 1
+      push -1  set idx
+      get i  get n  lt
+      if
+        push TXT  get i  add  load8  set c
+        get c  push 10  ne
+        if
+          get c  call pix_index  set idx
+          get i  push 1  add  set i
+        end
+      end
+      get idx  push 0  lt
+      if
+        push PIXB  get col  push 4  mul  add  push 0  store
+      else
+        push PIXB  get col  push 4  mul  add  push PAL  get idx  get cnt  mod  push 4  mul  add  load  store
+      end
+      get col  push 1  add  set col
+      jump 0
+    end end
+    // past the end of the line and its newline
+    block loop
+      get i  get n  ge  branch 1
+      push TXT  get i  add  load8  push 10  eq
+      if
+        get i  push 1  add  set i
+        jump 2
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push PIXB  get cols  push 1  get gx  get gy  get r  get k  mul  add  get k  call host_draw_pixels
+    get r  push 1  add  set r
+    jump 0
+  end end
+
+  // thin lines between the cells
+  get p  push P_GRID  push 0  push 0  call host_cas10_num  push 0  ne  get k  push 3  ge  and
+  if
+    get p  call ink_dim
+    push 0  set c
+    block loop
+      get c  get cols  gt  branch 1
+      get gx  get c  get k  mul  add  get gy  push 1  get rows  get k  mul  call host_draw_rect
+      get c  push 1  add  set c
+      jump 0
+    end end
+    push 0  set c
+    block loop
+      get c  get rows  gt  branch 1
+      get gx  get gy  get c  get k  mul  add  get cols  get k  mul  push 1  call host_draw_rect
+      get c  push 1  add  set c
+      jump 0
+    end end
+  end
+
+  // the cursor cell: white, amber while the pen is down, edged in black
+  get p  push P_CURSOR  push 0  push -1  call host_cas10_num  set cc
+  get p  push P_CURSOR  push 1  push -1  call host_cas10_num  set cr
+  get cc  push 0  ge  get cr  push 0  ge  and  get cc  get cols  lt  and  get cr  get rows  lt  and
+  if
+    push 0  push 0  push 0  call host_draw_fill
+    get gx  get cc  get k  mul  add  push 2  sub  get gy  get cr  get k  mul  add  push 2  sub
+    get k  push 4  add  get k  push 4  add  call outline
+    push 255  push 255  push 255  call host_draw_fill
+    get p  push P_PEN  push 0  push 0  call host_cas10_num
+    if
+      push 255  push 200  push 90  call host_draw_fill
+    end
+    get gx  get cc  get k  mul  add  push 1  sub  get gy  get cr  get k  mul  add  push 1  sub
+    get k  push 2  add  get k  push 2  add  call outline
+  end
+
+  // the palette, the current colour marked
+  get p  push SL_PN  add  push 0  store
+  get sh
+  if
+    get p  push P_COLOR  push 0  push 0  call host_cas10_num  set cc
+    get y  get h  add  push 22  sub  set gy
+    get p  push SL_PX  add  get x  push 10  add  store
+    get p  push SL_PY  add  get gy  store
+    get p  push SL_PN  add  get cnt  store
+    push 0  set c
+    block loop
+      get c  get cnt  ge  branch 1
+      get x  push 10  add  get c  push 22  mul  add  set gx
+      get c  get cc  eq
+      if
+        get p  call ink
+        get gx  push 2  sub  get gy  push 2  sub  push 20  push 20  call host_draw_rect
+      end
+      push PAL  get c  push 4  mul  add  load8
+      push PAL  get c  push 4  mul  add  push 1  add  load8
+      push PAL  get c  push 4  mul  add  push 2  add  load8
+      call host_draw_fill
+      get gx  get gy  push 16  push 16  call host_draw_rect
+      get c  push 1  add  set c
+      jump 0
+    end end
+  end
+  get rows  get k  mul  push 8  add  get sh  add
+end
+
+// which item of the button row on line ln of window p's text a point
+// dx from the row's left is on, its cells as button_fill lays them out;
+// c (the equal cells' answer) if the line is not found
+func fill_hit -> i32
+  param p
+  param ln
+  param dx
+  param c
+  local n
+  local i
+  local k
+  local e
+  local it
+  get p  call load_block  set n
+  block loop
+    get k  get ln  ge  branch 1
+    get i  get n  ge  branch 1
+    push TXT  get i  add  load8  push 10  eq
+    if
+      get k  push 1  add  set k
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get k  get ln  ne
+  if
+    get c  return
+  end
+  get i  call at_btn  eqz
+  if
+    get c  return
+  end
+  get i  get n  call line_end  set e
+  get p  push TXT  get i  add  push TXT  get e  add  get p  push SL_BTW  add  load
+  get p  push P_BTNR  push 0  push 3  call host_cas10_num  push 1  call imax  get p  push SL_GR  add  load  mul
+  get p  push SL_GC  add  load  push 1  call imax
+  get p  push P_FILL  push 0  push 0  call host_cas10_num  call btn_cells  set k
+  get k  push 1  lt
+  if
+    get c  return
+  end
+  block loop
+    get it  get k  push 1  sub  ge  branch 1
+    get dx  push BTNX  get it  push 8  mul  add  load  push BTNX  get it  push 8  mul  add  push 4  add  load  add  lt  branch 1
+    get it  push 1  add  set it
+    jump 0
+  end end
+  get it
+end
+
+// 1 if (x, y) is on a button of a text or show view (a `[label]` row),
+// 0 if not: a tap there is the button's, never anything else's (the
+// desktop brings the keyboard up only for a tap on text)
+export func winedit_on_button -> i32
+  param s
+  param x
+  param y
+  local p
+  local r
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push 0  return
+  end
+  get s  call slot_at  set p
+  get p  push SL_KIND  add  load  push KIND_SHOW  ne  get p  push SL_KIND  add  load  push KIND_TEXT  ne  and
+  if
+    push 0  return
+  end
+  get p  push SL_GR  add  load  push 1  lt
+  if
+    push 0  return
+  end
+  get y  get p  push SL_GY  add  load  sub  set r
+  get r  push 0  lt
+  if
+    push 0  return
+  end
+  get p  get r  get p  push SL_GR  add  load  div  call rmap_line  push 1073741824  and  push 0  ne
+end
+
+// which cell of a pixels view (x, y) is in, as row*1024 + col; -1 if none
+export func winedit_hit -> i32
+  param s
+  param x
+  param y
+  local p
+  local k
+  local c
+  local r
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push -1  return
+  end
+  get s  call slot_at  set p
+  // a text or show view: the character cell, counted from the top of
+  // the whole text (scrolled rows included)
+  get p  push SL_KIND  add  load  push KIND_SHOW  eq  get p  push SL_KIND  add  load  push KIND_TEXT  eq  or
+  if
+    get p  push SL_GC  add  load  push 1  lt  get p  push SL_GR  add  load  push 1  lt  or
+    if
+      push -1  return
+    end
+    get x  get p  push SL_GX  add  load  sub  set c
+    get y  get p  push SL_GY  add  load  sub  set r
+    get c  push 0  lt  get r  push 0  lt  or
+    if
+      push -1  return
+    end
+    get c  get p  push SL_GC  add  load  div  set c
+    get r  get p  push SL_GR  add  load  div  set r
+    get c  push 1023  gt
+    if
+      push 1023  set c
+    end
+    // the line of the text (rows wrap), not the row on screen; on a row
+    // of buttons the item under the click instead of the column
+    get p  get r  call rmap_line  set r
+    get r  push 1073741824  and
+    if
+      get r  push 16  shr_u  push 255  and  set k
+      get r  push 65535  and  set r
+      get x  get p  push SL_GX  add  load  sub  get k  mul
+      get p  push SL_BTW  add  load  push 1  call imax  div  set c
+      get c  get k  ge
+      if
+        get k  push 1  sub  set c
+      end
+      // cells as wide as their labels (button_fill): the row's cells
+      // found again from its line, as they were drawn
+      get p  push P_FILL  push 0  push 0  call host_cas10_num
+      if
+        get p  get r  get x  get p  push SL_GX  add  load  sub  get c  call fill_hit  set c
+      end
+    end
+    get r  push 1024  mul  get c  add  return
+  end
+  get p  push SL_KIND  add  load  push KIND_PIXELS  ne
+  if
+    push -1  return
+  end
+  // a square of the palette: that colour becomes the module's `color`
+  // (the view shows it marked); no cell is hit
+  get p  push SL_PN  add  load  push 0  gt
+  get y  get p  push SL_PY  add  load  push 2  sub  ge  and
+  get y  get p  push SL_PY  add  load  push 18  add  lt  and
+  if
+    get x  get p  push SL_PX  add  load  sub  push 2  add  set c
+    get c  push 0  ge  get c  push 22  rem_u  push 20  lt  and
+    if
+      get c  push 22  div  set c
+      get c  get p  push SL_PN  add  load  lt
+      if
+        get p  push P_COLOR  get c  call host_cas10_set
+      end
+    end
+    push -1  return
+  end
+  get p  push SL_GK  add  load  set k
+  get k  push 1  lt
+  if
+    push -1  return
+  end
+  get x  get p  push SL_GX  add  load  sub  set c
+  get y  get p  push SL_GY  add  load  sub  set r
+  get c  push 0  lt  get r  push 0  lt  or
+  if
+    push -1  return
+  end
+  get c  get k  div  set c
+  get r  get k  div  set r
+  get c  get p  push SL_GC  add  load  ge  get r  get p  push SL_GR  add  load  ge  or
+  if
+    push -1  return
+  end
+  get r  push 1024  mul  get c  add
+end
+
+// ── form view: what the module is, and its parameters ────────────────
+// Every parameter has a row; the content is moved up by off and the
+// window scrolls. Returns how tall the form is.
+func form_paint -> i32
+  param p
+  param x
+  param y
+  param w
+  param h
+  param off
+  local n
+  local i
+  local ry
+  local e
+  local y0
+  local sel
+  local bh
+  local cw
+  local mx
+  local ty
+  local nc
+  local num
+  get y  get off  sub  set y0
+  get p  push K_DESC  push LINE  push 150  call host_cas9_get  drop
+  get p  call ink
+  get x  push 14  add  get y0  push 10  add  push LINE  call host_draw_str
+  get p  push K_CAT  push LINE  push 40  call host_cas9_get  set e
+  get e  push 0  lt
+  if
+    push 0  set e
+  end
+  push LINE  get e  add  push L_V  call scpy  get e  add  set e
+  get p  push K_VER  push LINE  get e  add  push 12  call host_cas9_get  get e  add  set e
+  push LINE  get e  add  push L_SEP  call scpy  get e  add  set e
+  get p  push K_FMT  push LINE  get e  add  push 12  call host_cas9_get  drop
+  get p  call ink_dim
+  get x  push 14  add  get y0  push 30  add  push LINE  call host_draw_str
+  get x  push 10  add  get y0  push 54  add  get w  push 20  sub  push 1  call host_draw_rect
+  get x  push 14  add  get y0  push 62  add  push L_PARAMS  call host_draw_str
+
+  get p  call host_cas10_count  set n
+  get n  push 1  lt
+  if
+    get x  push 14  add  get y0  push 88  add  push L_NONE  call host_draw_str
+    push 110  return
+  end
+  get p  push SL_SEL  add  load  set sel
+  // every parameter is a button; a number has - and + buttons at the
+  // right (the person, 2026-11-30: "any selection becomes a button")
+  get p  call btn_h  set bh
+  get p  call scale  push 8  mul  set cw
+  get x  get w  add  push 4  sub  get bh  push 2  mul  sub  set mx
+  get p  push SL_LY  add  get y0  push 84  add  store
+  get p  push SL_LRH  add  get bh  store
+  get p  push SL_FMX  add  get mx  store
+  block loop
+    get i  get n  ge  branch 1
+    get y0  push 84  add  get i  get bh  mul  add  set ry
+    // only the rows that can be seen
+    get ry  get bh  add  get y  gt  get ry  get y  get h  add  lt  and
+    if
+      get p  get i  push KEYB  push 60  call host_cas10_key  drop
+      get p  get i  push VALB  push 100  call host_cas10_val  drop
+      // the value being typed, with a cursor
+      push G_EDP  load  get p  eq  get i  push G_EDS  load  eq  and
+      if
+        push FLD  push FLD_N  push VALB  push 120  push 0  call field_show  drop
+      end
+      push VALB  call is_num  set num
+      get x  get w  add  get x  sub  set e
+      get num
+      if
+        get mx  get x  sub  set e
+        get p  get mx  get ry  get bh  get bh  push 0  call btn_box
+        get p  get mx  get bh  add  get ry  get bh  get bh  push 0  call btn_box
+      end
+      get p  get x  get ry  get e  get bh  get i  get sel  eq  call btn_box
+      get ry  get bh  get cw  push 2  mul  sub  push 2  div  add  set ty
+      // the name column: 14 characters; a narrow button (large text, a
+      // small screen) has the name on top and the value under it
+      get e  push 24  sub  get cw  div  set nc
+      get nc  push 18  lt
+      if
+        get nc  push 1  call imax  set e
+        push KEYB  get e  add  push 0  store8
+        push 0  set nc
+        get ty  get cw  sub  set ty
+      else
+        push 14  set nc
+        // the value is cut where its button ends
+        get e  push 24  sub  get cw  sub  get cw  get nc  mul  sub  get cw  div  push 0  call imax  push 99  call imin  set e
+      end
+      push VALB  get e  add  push 0  store8
+      get i  get sel  eq
+      if
+        get p  call ink
+      else
+        get p  call ink_dim
+      end
+      get x  push 16  add  get ty  push KEYB  call host_draw_str
+      get p  call ink
+      get nc
+      if
+        get p  get x  push 16  add  get cw  get nc  mul  add  get ty  push VALB  get cw  call val_out
+      else
+        get p  get x  push 16  add  get ty  get cw  push 2  mul  add  push VALB  get cw  call val_out
+        get ty  get cw  add  set ty
+      end
+      get num
+      if
+        get mx  get bh  get cw  sub  push 2  div  add  get ty  push L_MINUS  call host_draw_str
+        get mx  get bh  add  get bh  get cw  sub  push 2  div  add  get ty  push L_PLUS  call host_draw_str
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  call ink_dim
+  get x  push 14  add  get y0  push 92  add  get n  get bh  mul  add  push L_HINT  call host_draw_str
+  // the selected row is kept in view when it moves
+  get p  get sel  get sel  get bh  mul  push 80  add  get sel  push 1  add  get bh  mul  push 88  add  push 0  call keep_shown
+  get n  get bh  mul  push 120  add
+end
+
+// a value drawn at x, y (through LINE: a typed one's cursor mark is
+// drawn as the cursor bar)
+func val_out
+  param p
+  param x
+  param y
+  param s
+  param cw
+  local i
+  block loop
+    get i  push 120  ge  branch 1
+    push LINE  get i  add  get s  get i  add  load8  store8
+    get s  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LINE  push 120  add  push 0  store8
+  get p  get x  get y  get cw  get cw  push 2  mul  call line_out
+end
+
+// a click on the form: a row is chosen; on a number's - or + it is
+// changed as Left/Right change it. 1 if it was on a row
+func form_click -> i32
+  param p
+  param x
+  param y
+  local n
+  local r
+  local bh
+  local mx
+  get p  call host_cas10_count  set n
+  get p  push SL_LRH  add  load  set bh
+  get bh  push 1  lt  get n  push 1  lt  or
+  if
+    push 0  return
+  end
+  get y  get p  push SL_LY  add  load  sub  set r
+  // a value being typed: a click on its own row stays in it; a click
+  // anywhere else keeps what was typed (as Enter) and then does what it
+  // does (the person's photos: - and + of another row moved the cursor)
+  push G_EDP  load  get p  eq
+  if
+    get r  push 0  ge
+    if
+      get r  get bh  div  push G_EDS  load  eq
+      if
+        push 1  return
+      end
+    end
+    get p  push 13  call form_key  drop
+  end
+  get r  push 0  lt
+  if
+    push 0  return
+  end
+  get r  get bh  div  set r
+  get r  get n  ge
+  if
+    push 0  return
+  end
+  get p  push SL_FMX  add  load  set mx
+  // the chosen row tapped again (not on - or +): its value is typed
+  get r  get p  push SL_SEL  add  load  eq  push G_EDP  load  get p  ne  and
+  get x  get mx  lt  and
+  if
+    get p  push 13  call form_key  drop
+    push 1  return
+  end
+  get p  push SL_SEL  add  get r  store
+  get p  get r  push KEYB  push 60  call host_cas10_key  drop
+  get p  get r  push VALB  push 100  call host_cas10_val  drop
+  push VALB  call is_num
+  if
+    get x  get mx  get bh  add  ge
+    if
+      get p  push 3  call form_key  drop
+    else
+      get x  get mx  ge
+      if
+        get p  push 4  call form_key  drop
+      end
+    end
+  end
+  push 1
+end
+
+func form_key -> i32
+  param p
+  param ch
+  local n
+  local s
+  local d
+  local e
+  get p  call host_cas10_count  set n
+  get n  push 1  lt
+  if
+    push 0  return
+  end
+  get p  push SL_SEL  add  load  set s
+  // typing a value (Enter started it): Enter keeps it, Esc leaves it as
+  // it was, Backspace deletes; any text value can be set this way (the
+  // person's frame_slice bug: an empty text value could not be set)
+  push G_EDP  load  get p  eq
+  if
+    // the typing is the field module's (Backspace, Delete, Left/Right,
+    // Home/End, paste)
+    push FLD  push 8  add  push EDB_MAX  store
+    push FLD  push FLD_N  push FLD  push FLD_N  get ch  call field_key  set d
+    get d  push 3  eq
+    if
+      push G_EDP  push 0  store
+      push 1  return
+    end
+    get d  push 2  eq
+    if
+      get p  push G_EDS  load  push KEYB  push 60  call host_cas10_key  drop
+      get p  push KEYB  push EDB  call host_cas10_put
+      push G_EDP  push 0  store
+      push 1  return
+    end
+    push 1  return
+  end
+  get ch  push 13  eq  get ch  push 10  eq  or
+  if
+    push G_EDP  get p  store
+    push G_EDS  get s  store
+    get p  get s  push EDB  push EDB_MAX  call host_cas10_val  push 0  call imax  push EDB_MAX  call imin  set d
+    // the value as it is starts the field, the cursor at its end
+    push EDB  get d  add  set e
+    block loop
+      get e  push EDB  push EDB_MAX  add  push 1  add  ge  branch 1
+      get e  push 0  store8
+      get e  push 1  add  set e
+      jump 0
+    end end
+    push G_EDN  get d  store
+    push G_EDN  push 4  add  get d  store
+    push G_EDN  push 12  add  push 0  store
+    push 1  return
+  end
+  // the parameters are a list: the list module's moves (Up/Down,
+  // Home/End, pages; it stops at the ends)
+  get s  get n  get ch  call list_key  set d
+  get d  push 0  ge
+  if
+    get d  set s
+  end
+  push 0  set d
+  get p  push SL_SEL  add  get s  store
+  get ch  push 3  eq
+  if
+    push 1  set d
+  end
+  get ch  push 4  eq
+  if
+    push -1  set d
+  end
+  get ch  push 43  eq  get ch  push 61  eq  or
+  if
+    push 16  set d
+  end
+  get ch  push 45  eq
+  if
+    push -16  set d
+  end
+  get d
+  if
+    get p  get s  push KEYB  push 60  call host_cas10_key  drop
+    get p  get s  push VALB  push 100  call host_cas10_val  drop
+    push VALB  call is_num
+    if
+      get p  push KEYB  get p  push KEYB  push 0  call host_cas10_get  get d  add  call host_cas10_set
+    end
+  end
+  push 1
+end
+
+// typing into a text view: winedit edits the block itself
+func text_key -> i32
+  param p
+  param ch
+  local n
+  get p  call load_block  set n
+  get ch  push 127  eq  get ch  push 8  eq  or
+  if
+    get n  push 0  gt
+    if
+      get n  push 1  sub  set n
+    end
+  else
+    get ch  push 13  eq
+    if
+      push 10  set ch
+    end
+    get ch  push 10  eq  get ch  push 32  ge  get ch  push 127  lt  and  or
+    get n  push TXT_MAX  lt  and
+    if
+      push TXT  get n  add  get ch  store8
+      get n  push 1  add  set n
+    else
+      push 0  return
+    end
+  end
+  get p  get p  push SL_BLOCK  add  push TXT  get n  call host_data_write  drop
+  get p  push SL_WANT  add  push 1  store
+  push 1
+end
+
+// ── the list of all modules ──────────────────────────────────────────
+// <0, 0 or >0 as string a sorts before, with or after string b
+func scmp -> i32
+  param a
+  param b
+  local i
+  local ca
+  local cb
+  block loop
+    get a  get i  add  load8  set ca
+    get b  get i  add  load8  set cb
+    get ca  get cb  ne
+    if
+      get ca  get cb  sub  return
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the decimal digits of v (0 or more) at addr, then a NUL; returns the
+// address of the NUL
+func putnum -> i32
+  param a
+  param v
+  local d
+  local t
+  push 1  set d
+  get v  set t
+  block loop
+    get t  push 10  lt  branch 1
+    get t  push 10  div  set t
+    get d  push 1  add  set d
+    jump 0
+  end end
+  get d  set t
+  block loop
+    get t  eqz  branch 1
+    get t  push 1  sub  set t
+    get a  get t  add  get v  push 10  mod  push 48  add  store8
+    get v  push 10  div  set v
+    jump 0
+  end end
+  get a  get d  add  push 0  store8
+  get a  get d  add
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+// the k-th name of the list, in order
+func lname -> i32
+  param k
+  push LNAMES  push LIDX  get k  push 4  mul  add  load  push 32  mul  add
+end
+
+// every NB module the kernel has (a host service has no Cas9 header and
+// is left out), sorted by name
+func list_build
+  local n
+  local i
+  local cnt
+  local e
+  local l
+  local j
+  local v
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get cnt  push LMAX  ge  branch 1
+    push LNAMES  get cnt  push 32  mul  add  set e
+    get i  get e  push 31  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      get e  get l  add  push 0  store8
+      get e  push K_FMT  push VALB  push 16  call host_cas9_get  push 0  ge
+      if
+        // insert it among the names already in order
+        get cnt  set j
+        block loop
+          get j  eqz  branch 1
+          push LIDX  get j  push 1  sub  push 4  mul  add  load  set v
+          push LNAMES  get v  push 32  mul  add  get e  call scmp  push 0  le  branch 1
+          push LIDX  get j  push 4  mul  add  get v  store
+          get j  push 1  sub  set j
+          jump 0
+        end end
+        push LIDX  get j  push 4  mul  add  get cnt  store
+        get cnt  push 1  add  set cnt
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LCNT  get cnt  store
+end
+
+// show the list in this window, the window's own module selected
+func list_open
+  param p
+  local i
+  local n
+  call list_build
+  push LCNT  load  set n
+  get p  push SL_PREV  add  get p  push SL_KIND  add  load  store
+  get p  push SL_KIND  add  push KIND_LIST  store
+  get p  push SL_LSEL  add  push 0  store
+  get p  push SL_LTOP  add  push 0  store
+  get p  push SL_LROWS  add  push 0  store
+  get p  push SL_LPAGE  add  push 1  store
+  get p  push SL_SHOWN  add  push -1  store
+  block loop
+    get i  get n  ge  branch 1
+    get i  call lname  get p  call seq
+    if
+      get p  push SL_LSEL  add  get i  store
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func list_close
+  param p
+  get p  push SL_KIND  add  get p  push SL_PREV  add  load  store
+  get p  push SL_SHOWN  add  push -1  store
+end
+
+// open the selected module's parameter window: the desktop does it
+func list_go
+  param p
+  local k
+  get p  push SL_LSEL  add  load  set k
+  get p  call list_close
+  get k  push 0  lt  get k  push LCNT  load  ge  or
+  if
+    return
+  end
+  push ARGS  get k  call lname  store
+  push S_DESK_OPEN  push ARGS  push 1  push 1  call host_call  drop
+end
+
+func list_paint -> i32
+  param p
+  param x
+  param y
+  param w
+  param h
+  param off
+  local n
+  local sel
+  local i
+  local ry
+  local e
+  local m
+  local y0
+  local bh
+  local cw
+  local ty
+  push LCNT  load  set n
+  get y  get off  sub  set y0
+  get p  call btn_h  set bh
+  get p  call scale  push 8  mul  set cw
+  // the title and the count
+  push LINE  push L_ALL  call scpy  set e
+  push LINE  get e  add  get n  call putnum  drop
+  get p  call ink
+  get x  push 14  add  get y0  push 10  add  push LINE  call host_draw_str
+  get p  call ink_dim
+  get x  push 10  add  get y0  push 32  add  get w  push 20  sub  push 1  call host_draw_rect
+  get p  push SL_LSEL  add  load  set sel
+  get sel  get n  ge
+  if
+    get n  push 1  sub  set sel
+  end
+  get sel  push 0  lt
+  if
+    push 0  set sel
+  end
+  get p  push SL_LSEL  add  get sel  store
+  // every module is a button (the person, 2026-11-30: "any selection
+  // becomes a button"); the window scrolls. A page is what fits.
+  get p  push SL_LTOP  add  push 0  store
+  get p  push SL_LY  add  get y0  push 40  add  store
+  get p  push SL_LROWS  add  get n  store
+  get p  push SL_LRH  add  get bh  store
+  get p  push SL_LPAGE  add  get h  push 50  sub  get bh  div  push 1  call imax  store
+  // how many characters of the description fit after the category
+  get w  push 40  sub  get cw  div  push 30  sub  set m
+  get m  push 58  gt
+  if
+    push 58  set m
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get y0  push 40  add  get i  get bh  mul  add  set ry
+    get ry  get bh  add  get y  gt  get ry  get y  get h  add  lt  and
+    if
+      get p  get x  push 4  add  get ry  get w  push 8  sub  get bh  get i  get sel  eq  call btn_box
+      get ry  get bh  get cw  push 2  mul  sub  push 2  div  add  set ty
+      get p  call ink
+      get x  push 20  add  get ty  get i  call lname  call host_draw_str
+      push KEYB  push 0  store8
+      get i  call lname  push K_CAT  push KEYB  push 12  call host_cas9_get  drop
+      get p  call ink_dim
+      get x  push 20  add  get cw  push 16  mul  add  get ty  push KEYB  call host_draw_str
+      get m  push 0  gt
+      if
+        push VALB  push 0  store8
+        get i  call lname  push K_DESC  push VALB  push 60  call host_cas9_get  drop
+        push VALB  get m  add  push 0  store8
+        get x  push 20  add  get cw  push 28  mul  add  get ty  push VALB  call host_draw_str
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  call ink_dim
+  get x  push 14  add  get y0  push 50  add  get n  get bh  mul  add  push L_LHINT  call host_draw_str
+  get p  get sel  get sel  get bh  mul  push 38  add  get sel  push 1  add  get bh  mul  push 44  add  push 0  call keep_shown
+  get n  get bh  mul  push 76  add
+end
+
+// a key while the list is shown; always used
+func mlist_key -> i32
+  param p
+  param ch
+  local n
+  local s
+  local rows
+  local c
+  local i
+  local k
+  push LCNT  load  set n
+  get p  push SL_LSEL  add  load  set s
+  get p  push SL_LPAGE  add  load  set rows
+  get rows  push 1  lt
+  if
+    push 1  set rows
+  end
+  get ch  push 27  eq
+  if
+    get p  call list_close
+    push 1  return
+  end
+  get ch  push 13  eq  get ch  push 10  eq  or
+  if
+    get p  call list_go
+    push 1  return
+  end
+  get n  push 1  lt
+  if
+    push 1  return
+  end
+  // the moves are the list module's (Up/Down, Home/End, pages; Left/
+  // Right a page here)
+  get ch  set k
+  get ch  push 4  eq
+  if
+    push 258  set k
+  end
+  get ch  push 3  eq
+  if
+    push 259  set k
+  end
+  get s  get n  get k  call list_key  set k
+  get k  push 0  ge
+  if
+    get k  set s
+  end
+  // a letter or digit: the next name that starts with it
+  get ch  push 65  ge  get ch  push 90  le  and
+  if
+    get ch  push 32  add  set ch
+  end
+  get ch  push 97  ge  get ch  push 122  le  and
+  get ch  push 48  ge  get ch  push 57  le  and  or
+  if
+    push 1  set i
+    block loop
+      get i  get n  gt  branch 1
+      get s  get i  add  get n  mod  set k
+      get k  call lname  load8  set c
+      get c  push 65  ge  get c  push 90  le  and
+      if
+        get c  push 32  add  set c
+      end
+      get c  get ch  eq
+      if
+        get k  set s
+        jump 2
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get p  push SL_LSEL  add  get s  store
+  push 1
+end
+
+// the left button at (x, y) in window slot s: in the list, the row there
+// is opened. 1 if the click was used, 0 if it was not (another view)
+export func winedit_click -> i32
+  param s
+  param x
+  param y
+  local p
+  local r
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push 0  return
+  end
+  get s  call slot_at  set p
+  get p  push SL_KIND  add  load  push KIND_FORM  ne  get p  push SL_KIND  add  load  push KIND_LIST  ne  and
+  if
+    get p  get x  get y  call lay_click  return
+  end
+  get p  push SL_KIND  add  load  push KIND_FORM  eq
+  if
+    get p  get x  get y  call form_click  return
+  end
+  get y  get p  push SL_LY  add  load  sub  set r
+  get r  push 0  lt
+  if
+    push 1  return
+  end
+  get r  get p  push SL_LRH  add  load  push 1  call imax  div  set r
+  get r  get p  push SL_LROWS  add  load  ge
+  if
+    push 1  return
+  end
+  get r  get p  push SL_LTOP  add  load  add  set r
+  get r  push LCNT  load  ge
+  if
+    push 1  return
+  end
+  get p  push SL_LSEL  add  get r  store
+  get p  call list_go
+  push 1
+end
+
+// ── layout: toolbar, panel with tabs, status line ───────────────────
+// Any module whose window shows a view may ask for these in its footer:
+//   toolbar: NEW RUN STOP      buttons along the top; a click calls the
+//                              function its header names with
+//                              `// button: fn` (fn(i), i the button's
+//                              number from 0)
+//   toolbar_main: 1            that button is drawn in the accent colour
+//   brand: text                a title at the left of the toolbar
+//   panel: ~console ~nb help   a panel at the right with a tab for each
+//                              block (the tab says its name without ~);
+//                              a click on a tab shows that block
+//   panel_tab: 0               the tab shown (a click changes it)
+//   panel_w: 45                the panel's width, percent of the window
+//   status: ~status            one line along the bottom; a block that
+//                              starts with ! is shown with a red dot
+//   accent, bar, button, panel_bg, border: r g b
+// The view itself is drawn in what is left.
+
+// where the view goes, set by lay_rect for the paint in progress
+func lay_at -> i32
+  param p
+  push LAY  get p  call slot_of  push LAY_SZ  mul  add
+end
+
+// colour from a footer parameter of three numbers (read once a paint for
+// the window being painted)
+func pcol
+  param p
+  param key
+  param r
+  param g
+  param b
+  local i
+  local v
+  get p  global_get G_CP  eq
+  if
+    block loop
+      get i  global_get G_CCN  ge  branch 1
+      push CC  get i  push 8  mul  add  load  get key  eq
+      if
+        push CC  get i  push 8  mul  add  push 4  add  load  set v
+        get v  push 16  shr_u  push 255  and  get v  push 8  shr_u  push 255  and  get v  push 255  and
+        call host_draw_fill
+        return
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get p  get key  push 0  get r  call host_cas10_num  set r
+  get p  get key  push 1  get g  call host_cas10_num  set g
+  get p  get key  push 2  get b  call host_cas10_num  set b
+  get p  global_get G_CP  eq  global_get G_CCN  push CC_MAX  lt  and
+  if
+    push CC  global_get G_CCN  push 8  mul  add  get key  store
+    push CC  global_get G_CCN  push 8  mul  add  push 4  add
+    get r  push 255  and  push 16  shl  get g  push 255  and  push 8  shl  or  get b  push 255  and  or  store
+    global_get G_CCN  push 1  add  global_set G_CCN
+  end
+  get r  get g  get b  call host_draw_fill
+end
+
+// the n-th word (from 0) of the text at src into dst; its length, 0 none
+func word_n -> i32
+  param src
+  param n
+  param dst
+  local i
+  local k
+  local l
+  block loop
+    block loop
+      get src  get i  add  load8  push 32  ne  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get src  get i  add  load8  eqz
+    if
+      get dst  push 0  store8
+      push 0  return
+    end
+    get k  get n  eq  branch 1
+    block loop
+      get src  get i  add  load8  push 32  le  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  block loop
+    get src  get i  add  load8  push 32  le  branch 1
+    get l  push 30  ge  branch 1
+    get dst  get l  add  get src  get i  add  load8  store8
+    get i  push 1  add  set i
+    get l  push 1  add  set l
+    jump 0
+  end end
+  get dst  get l  add  push 0  store8
+  get l
+end
+
+// a footer parameter's text into dst (empty if it has none)
+func pstr
+  param p
+  param key
+  param dst
+  get dst  push 0  store8
+  get p  get key  get dst  push 120  call host_cas10_str  drop
+end
+
+// Work out where the view goes: G_LX, G_LY, G_LW, G_LH. 1 if the module
+// asks for any of the layout.
+func lay_rect -> i32
+  param p
+  param x
+  param y
+  param w
+  param h
+  local lp
+  local rh
+  local t
+  local on
+  get p  call lay_at  set lp
+  get p  call scale  push 16  mul  set rh
+  push G_LX  get x  store
+  push G_LY  get y  store
+  push G_LW  get w  store
+  push G_LH  get h  store
+  push G_SB  push -1  store
+  push G_PW  push 0  store
+  get lp  push 4  add  push 0  store
+  get lp  push 8  add  push 0  store
+  get lp  push 12  add  push 0  store
+  get lp  push 88  add  push 0  store
+  get lp  push 172  add  push 0  store
+  get p  push P_TOOLBAR  push LBUF  call pstr
+  get p  push P_BRAND  push LBUF2  call pstr
+  push LBUF  load8  push LBUF2  load8  or
+  if
+    get rh  push 14  add  set t
+    get lp  push 4  add  get y  store
+    get lp  push 8  add  get y  get t  add  store
+    push G_LY  get y  get t  add  store
+    push G_LH  push G_LH  load  get t  sub  store
+    push 1  set on
+  end
+  get p  push P_STATUS  push LBUF  call pstr
+  push LBUF  load8
+  if
+    get rh  push 8  add  set t
+    push G_SB  get y  get h  add  get t  sub  store
+    push G_LH  push G_LH  load  get t  sub  store
+    push 1  set on
+  end
+  get p  push P_PANEL  push LBUF  call pstr
+  push LBUF  load8
+  if
+    get w  get p  push P_PANEL_W  push 0  push 45  call host_cas10_num  mul  push 100  div  set t
+    push G_PW  get t  store
+    push G_LW  push G_LW  load  get t  sub  store
+    push 1  set on
+  end
+  get on
+end
+
+// the toolbar's buttons; their x ranges are kept for clicks
+func lay_toolbar
+  param p
+  param x
+  param w
+  local lp
+  local cw
+  local y0
+  local n
+  local i
+  local tot
+  local bx
+  local bw
+  local main
+  get p  call lay_at  set lp
+  get p  call scale  push 8  mul  set cw
+  get lp  push 4  add  load  set y0
+  get p  push P_BAR  push 14  push 14  push 26  call pcol
+  get x  get y0  get w  get lp  push 8  add  load  get y0  sub  call host_draw_rect
+  get p  push P_BORDER  push 30  push 30  push 50  call pcol
+  get x  get lp  push 8  add  load  push 1  sub  get w  push 1  call host_draw_rect
+  get p  push P_BRAND  push LBUF2  call pstr
+  push LBUF2  load8
+  if
+    get p  push P_ACCENT  push 255  push 107  push 43  call pcol
+    get x  push 12  add  get y0  push 7  add  push LBUF2  call host_draw_str
+  end
+  get p  push P_TOOLBAR  push LBUF  call pstr
+  get p  push P_TB_MAIN  push 0  push -1  call host_cas10_num  set main
+  // their widths, to put them at the right
+  block loop
+    get i  push 8  ge  branch 1
+    push LBUF  get i  push WORDB  call word_n  set bw
+    get bw  eqz  branch 1
+    get tot  get bw  get cw  mul  push 22  add  add  set tot
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  set n
+  get lp  push 12  add  get n  store
+  get x  get w  add  push 8  sub  get tot  sub  set bx
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push LBUF  get i  push WORDB  call word_n  get cw  mul  push 16  add  set bw
+    get lp  push 16  add  get i  push 4  mul  add  get bx  store
+    get lp  push 48  add  get i  push 4  mul  add  get bx  get bw  add  store
+    get i  get main  eq
+    if
+      get p  push P_ACCENT  push 255  push 107  push 43  call pcol
+    else
+      get p  push P_BUTTON  push 26  push 26  push 42  call pcol
+    end
+    get bx  get y0  push 4  add  get bw  get cw  push 2  mul  push 6  add  call host_draw_rect
+    get i  get main  eq
+    if
+      push 10  push 10  push 16  call host_draw_fill
+    else
+      get p  call ink
+    end
+    get bx  push 8  add  get y0  push 7  add  push WORDB  call host_draw_str
+    get bx  get bw  add  push 6  add  set bx
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the panel: its tabs, then the chosen block's text
+func lay_panel
+  param p
+  local lp
+  local cw
+  local rh
+  local px
+  local py
+  local pw
+  local ph
+  local th
+  local i
+  local n
+  local sel
+  local tx
+  local tw
+  local l
+  local pad
+  local tot
+  local ps
+  local off
+  local h
+  get p  call lay_at  set lp
+  get p  call scale  push 8  mul  set cw
+  get cw  push 2  mul  set rh
+  push G_LX  load  push G_LW  load  add  set px
+  push G_LY  load  set py
+  push G_PW  load  set pw
+  push G_LH  load  set ph
+  get rh  push 12  add  set th
+  get p  push P_PANEL_BG  push 10  push 10  push 20  call pcol
+  get px  get py  get pw  get ph  call host_draw_rect
+  get p  push P_BORDER  push 30  push 30  push 50  call pcol
+  get px  get py  push 1  get ph  call host_draw_rect
+  get p  push P_PANEL  push LBUF  call pstr
+  get p  push P_PANEL_TAB  push 0  push 0  call host_cas10_num  set sel
+  // everything in the panel stays in it
+  get px  get py  get pw  get ph  call host_draw_clip
+  // the tabs' spacing: 20 around each name, less if they do not fit
+  push 20  set pad
+  push 0  set i
+  block loop
+    get i  push 8  ge  branch 1
+    push LBUF  get i  push WORDB  call word_n  set l
+    get l  eqz  branch 1
+    get tot  get l  get cw  mul  push 24  add  add  set tot
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get tot  get pw  push 16  sub  gt
+  if
+    push 8  set pad
+  end
+  push 0  set i
+  push 0  set tot
+  get px  push 10  add  set tx
+  get lp  push 80  add  get py  store
+  get lp  push 84  add  get py  get th  add  store
+  block loop
+    get i  push 8  ge  branch 1
+    push LBUF  get i  push WORDB  call word_n  set l
+    get l  eqz  branch 1
+    // the tab's name is the block's, without the ~
+    push 0  set n
+    push WORDB  load8  push 126  eq
+    if
+      push 1  set n
+    end
+    get l  get n  sub  get cw  mul  get pad  add  set tw
+    // a tab that does not fit goes to the next row (a narrow panel: the
+    // watch); its row is kept in the high half of its stored edges
+    get tx  get tw  add  get px  get pw  add  push 4  sub  gt  get tx  get px  push 10  add  gt  and
+    if
+      get px  push 10  add  set tx
+      get py  get th  add  set py
+      get tot  push 65536  add  set tot
+    end
+    get lp  push 92  add  get i  push 4  mul  add  get tx  get tot  push -65536  and  or  store
+    get lp  push 124  add  get i  push 4  mul  add  get tx  get tw  add  get tot  push -65536  and  or  store
+    // each tab a button, the one shown in btn_sel_color
+    get p  get tx  push 2  sub  get py  push 1  sub  get tw  push 4  add  get th  push 2  add  get i  get sel  eq  call btn_box
+    get p  call ink
+    get tx  get pad  push 2  div  add  get py  push 6  add  push WORDB  get n  add  call host_draw_str
+    get tx  get tw  add  push 4  add  set tx
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get lp  push 88  add  get i  store
+  get lp  push 84  add  get py  get th  add  store
+  get p  push P_BORDER  push 30  push 30  push 50  call pcol
+  get px  get py  get th  add  push 1  sub  get pw  push 1  call host_draw_rect
+  get lp  push 176  add  get sel  store
+  // the chosen block
+  push LBUF  get sel  push PBLK  call word_n  eqz
+  if
+    push 0  push 0  push 0  push 0  call host_draw_clip
+    return
+  end
+  // the text under the tabs scrolls as a part of the window of its own:
+  // the scroller keeps its offset (one place for all scrolling; a finger
+  // or the wheel on the panel moves it, not the view beside it)
+  push ARGS  get p  call slot_of  store
+  push ARGS  push 4  add  get px  store
+  push ARGS  push 8  add  get py  get th  add  store
+  push ARGS  push 12  add  get pw  store
+  push ARGS  push 16  add  get ph  get th  sub  push 0  call imax  store
+  push S_SCR_PART  push ARGS  push 5  push 0  call host_call  set ps
+  push 0  set off
+  get ps  push 0  ge
+  if
+    push ARGS  get ps  store
+    push S_SCR_Y  push ARGS  push 1  push 0  call host_call  set off
+  end
+  // where the text starts, for clicks on it (moved up by the offset; the
+  // rows remembered for clicks start at the first one showing)
+  get lp  push 160  add  get px  push 10  add  store
+  get lp  push 164  add  get py  get th  add  push 6  add  get off  sub  store
+  get lp  push 168  add  get py  get ph  add  store
+  get lp  push 172  add  get cw  store
+  get lp  push 188  add  get off  get rh  div  store
+  get p  push PBLK  push PANB  push PANB_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push PANB  get n  add  push 0  store8
+  get px  get py  get th  add  get pw  get ph  get th  sub  push 0  call imax  call host_draw_clip
+  get py  get th  add  global_set G_VY0
+  get py  get ph  add  global_set G_VY1
+  get p  get px  push 10  add  get py  get th  add  push 6  add  get off  sub
+  get pw  push 20  sub  get cw  div  get n  call panel_text  set h
+  push -1000000  global_set G_VY0
+  push 1000000  global_set G_VY1
+  get ps  push 0  ge
+  if
+    push ARGS  get ps  store
+    push ARGS  push 4  add  push 0  store
+    push ARGS  push 8  add  get h  store
+    push S_SCR_CONTENT  push ARGS  push 3  push 0  call host_call  drop
+    push ARGS  get ps  store
+    push S_SCR_DRAW  push ARGS  push 1  push 0  call host_call  drop
+  end
+  push 0  push 0  push 0  push 0  call host_draw_clip
+end
+
+// the text at PANB, n bytes, from (x, y): lines wrapped at cols; only
+// the rows inside G_VY0..G_VY1 are drawn. Returns how tall it all is.
+// The rows remembered for clicks (32) start at row lp+188 (the first
+// one showing).
+func panel_text -> i32
+  param p
+  param x
+  param y
+  param cols
+  param n
+  local i
+  local first
+  local k
+  local col
+  local row
+  local c
+  local rh
+  local ln
+  local part
+  local lp
+  local be
+  local bk
+  local j
+  get p  call lay_at  set lp
+  get lp  push 180  add  get cols  store
+  get lp  push 188  add  load  set first
+  get p  call scale  push 16  mul  set rh
+  get p  call ink
+  get cols  push 1  lt
+  if
+    push 0  return
+  end
+  block loop
+    get i  get n  gt  branch 1
+    // a line that starts with [ is a row of buttons (as in a text view),
+    // `panel_button_rows` (2) text rows tall; a click gives its item
+    get col  eqz  get i  get n  lt  and
+    if
+      push PANB  get i  add  load8  push 91  eq
+      get i  eqz  push PANB  get i  add  push 1  sub  load8  push 10  eq  or  and
+      if
+        get i  set be
+        block loop
+          get be  get n  ge  branch 1
+          push PANB  get be  add  load8  push 10  eq  branch 1
+          get be  push 1  add  set be
+          jump 0
+        end end
+        push G_BROWS  get p  push P_PBTNR  push 0  push 2  call host_cas10_num  push 1  call imax  store
+        get p  push PANB  get i  add  push PANB  get be  add  get x  get y  get row  get rh  mul  add
+        get cols  get rh  mul  push 2  div  get rh  get rh  push 2  div  push -1  get ln  call btn_row  set bk
+        push G_BROWS  push 0  store
+        get lp  push 184  add  get cols  get rh  mul  push 2  div  store
+        push 0  set j
+        block loop
+          get j  get bk  ge  branch 1
+          get row  get j  add  get first  sub  set k
+          get k  push 0  ge  get k  push 32  lt  and
+          if
+            get lp  push 192  add  get k  push 2  mul  add  get ln  push 255  call imin  store8
+            get lp  push 193  add  get k  push 2  mul  add  push G_BN  load  push 128  add  store8
+          end
+          get j  push 1  add  set j
+          jump 0
+        end end
+        get row  get bk  add  set row
+        get ln  push 1  add  set ln
+        push 0  set part
+        get be  push 1  add  set i
+        global_get G_DREW
+        if
+          get p  call ink
+        end
+        jump 2
+      end
+    end
+    get i  get n  lt
+    if
+      push PANB  get i  add  load8  set c
+    else
+      push 10  set c
+    end
+    get c  push 10  eq  get col  get cols  ge  or
+    if
+      push LINE  get col  add  push 0  store8
+      get y  get row  get rh  mul  add  get rh  add  global_get G_VY0  gt
+      get y  get row  get rh  mul  add  global_get G_VY1  lt  and
+      if
+        get x  get y  get row  get rh  mul  add  push LINE  call host_draw_str
+      end
+      // which line this row is, and which part of it (for clicks)
+      get row  get first  sub  set k
+      get k  push 0  ge  get k  push 32  lt  and
+      if
+        get lp  push 192  add  get k  push 2  mul  add  get ln  push 255  call imin  store8
+        get lp  push 193  add  get k  push 2  mul  add  get part  push 255  call imin  store8
+      end
+      get row  push 1  add  set row
+      push 0  set col
+      get c  push 10  ne
+      if
+        // the character that did not fit starts the next row
+        get i  push 1  sub  set i
+        get part  push 1  add  set part
+      else
+        get ln  push 1  add  set ln
+        push 0  set part
+      end
+    else
+      get c  push 9  eq
+      if
+        push 32  set c
+      end
+      push LINE  get col  add  get c  store8
+      get col  push 1  add  set col
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get row  get rh  mul  push 12  add
+end
+
+// the status line: a dot (red if the block starts with !) and the text
+func lay_status
+  param p
+  param x
+  param w
+  local y
+  local rh
+  local n
+  local s
+  push G_SB  load  set y
+  get p  call scale  push 16  mul  set rh
+  get p  push P_BAR  push 14  push 14  push 26  call pcol
+  get x  get y  get w  get rh  push 8  add  call host_draw_rect
+  get p  push P_BORDER  push 30  push 30  push 50  call pcol
+  get x  get y  get w  push 1  call host_draw_rect
+  get p  push P_STATUS  push PBLK  call pstr
+  get p  push PBLK  push LINE  push 200  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push LINE  get n  add  push 0  store8
+  push LINE  load8  push 33  eq
+  if
+    push 248  push 113  push 113  call host_draw_fill
+    push 1  set s
+  else
+    push 74  push 222  push 128  call host_draw_fill
+  end
+  get x  push 10  add  get y  get rh  push 2  div  add  push 1  add  push 6  push 6  call host_draw_rect
+  get p  call ink_dim
+  get x  push 24  add  get y  push 4  add  push LINE  get s  add  call host_draw_str
+end
+
+// the row of tabs at y: the strip (lp+80 .. lp+84) shared by its rows
+func tab_row_at -> i32
+  param lp
+  param y
+  local i
+  local rows
+  local h
+  block loop
+    get i  get lp  push 88  add  load  ge  branch 1
+    get lp  push 92  add  get i  push 4  mul  add  load  push 16  shr_u  push 1  add  get rows  call imax  set rows
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get rows  push 1  call imax  set rows
+  get lp  push 84  add  load  get lp  push 80  add  load  sub  get rows  div  push 1  call imax  set h
+  get y  get lp  push 80  add  load  sub  get h  div
+end
+
+// a click on the toolbar or a tab: 1 if it was one
+func lay_click -> i32
+  param p
+  param x
+  param y
+  local lp
+  local i
+  local n
+  get p  call lay_at  set lp
+  get y  get lp  push 4  add  load  ge  get y  get lp  push 8  add  load  lt  and
+  if
+    get lp  push 12  add  load  set n
+    block loop
+      get i  get n  ge  branch 1
+      get x  get lp  push 16  add  get i  push 4  mul  add  load  ge
+      get x  get lp  push 48  add  get i  push 4  mul  add  load  lt  and
+      if
+        push FNB  push 0  store8
+        get p  push K_BUTTON  push FNB  push 31  call host_cas9_get  drop
+        push FNB  load8
+        if
+          push ARGS  get i  store
+          push FNB  push ARGS  push 1  push 0  call host_call  drop
+        end
+        push 1  return
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push 1  return
+  end
+  get y  get lp  push 80  add  load  ge  get y  get lp  push 84  add  load  lt  and
+  if
+    get lp  push 88  add  load  set n
+    // which row of tabs (the strip is th tall a row: from the first tab's
+    // row height, the strip's height over its rows)
+    block loop
+      get i  get n  ge  branch 1
+      get x  get lp  push 92  add  get i  push 4  mul  add  load  push 65535  and  ge
+      get x  get lp  push 124  add  get i  push 4  mul  add  load  push 65535  and  lt  and
+      get lp  push 92  add  get i  push 4  mul  add  load  push 16  shr_u  get lp  get y  call tab_row_at  eq  and
+      if
+        get p  push P_PANEL_TAB  get i  call host_cas10_set
+        push 1  return
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push 1  return
+  end
+  // the panel's text: fn(tab, row, column), the function the header
+  // names with `// panel_click: fn`
+  get lp  push 172  add  load  push 0  gt  get x  get lp  push 160  add  load  ge  and
+  get y  get lp  push 164  add  load  ge  and  get y  get lp  push 168  add  load  lt  and
+  if
+    push FNB  push 0  store8
+    get p  push K_PANEL_CLICK  push FNB  push 31  call host_cas9_get  drop
+    push FNB  load8
+    if
+      // the row of the text (the panel scrolls), from the first showing
+      get y  get lp  push 164  add  load  sub  get lp  push 172  add  load  push 2  mul  div
+      get lp  push 188  add  load  sub  push 0  call imax  set n
+      get n  push 31  gt
+      if
+        push 31  set n
+      end
+      push ARGS  get lp  push 176  add  load  store
+      // the row's line, and its part of it: a wrapped line takes rows
+      push ARGS  push 4  add  get lp  push 192  add  get n  push 2  mul  add  load8  store
+      push ARGS  push 8  add
+      get x  get lp  push 160  add  load  sub  get lp  push 172  add  load  div
+      get lp  push 193  add  get n  push 2  mul  add  load8  get lp  push 180  add  load  mul  add  store
+      // on a row of buttons: which button
+      get lp  push 193  add  get n  push 2  mul  add  load8  set i
+      get i  push 128  ge
+      if
+        get i  push 128  sub  set i
+        push ARGS  push 8  add
+        get x  get lp  push 160  add  load  sub  get i  mul  get lp  push 184  add  load  push 1  call imax  div
+        get i  push 1  sub  call imin  push 0  call imax  store
+      end
+      push FNB  push ARGS  push 3  push 0  call host_call  drop
+      push 1  return
+    end
+  end
+  push 0
+end
+
+// ── keyword colours in the code view ─────────────────────────────────
+// `keywords: kw` names a block of words (spaces or lines between them);
+// with it the code view colours keywords, numbers, strings and comments
+// with kw_color, num_color, str_color and hint_color.
+
+func kw_load
+  param p
+  local n
+  push KWN  push 0  store
+  get p  push P_KEYWORDS  push PBLK  call pstr
+  push PBLK  load8  eqz
+  if
+    return
+  end
+  get p  push PBLK  push KWB  push KWB_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push KWB  get n  add  push 0  store8
+  push KWN  get n  store
+end
+
+// is LINE[a..b) one of the keywords?
+func kw_has -> i32
+  param a
+  param b
+  local i
+  local j
+  local c
+  local n
+  push KWN  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    // at the start of a word: compare
+    push 0  set j
+    block loop
+      get a  get j  add  get b  ge  branch 1
+      push KWB  get i  add  get j  add  load8  push LINE  get a  add  get j  add  load8  ne  branch 1
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get a  get j  add  get b  ge
+    if
+      push KWB  get i  add  get j  add  load8  push 32  le
+      if
+        push 1  return
+      end
+    end
+    // on to the next word
+    block loop
+      get i  get n  ge  branch 1
+      push KWB  get i  add  load8  push 32  le  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    block loop
+      get i  get n  ge  branch 1
+      push KWB  get i  add  load8  push 32  gt  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    jump 0
+  end end
+  push 0
+end
+
+func is_word_ch -> i32
+  param c
+  get c  push 95  eq
+  get c  push 48  ge  get c  push 57  le  and  or
+  get c  push 65  ge  get c  push 90  le  and  or
+  get c  push 97  ge  get c  push 122  le  and  or
+end
+
+// draw LINE (code, not a comment line) from x, coloured by token
+func code_line
+  param p
+  param x
+  param y
+  local cw
+  local i
+  local j
+  local c
+  local k
+  local rs
+  local rk
+  get p  call scale  push 8  mul  set cw
+  push KWN  load  eqz
+  if
+    get p  call ink
+    get x  get y  push LINE  call host_draw_str
+    return
+  end
+  // tokens of one colour (and the spaces between them) are drawn as one
+  // run: one colour and one string a run, not one a token
+  push -1  set rk
+  block loop
+    push LINE  get i  add  load8  set c
+    get c  eqz  branch 1
+    get i  push 1  add  set j
+    push 0  set k
+    get c  push 34  eq
+    if
+      block loop
+        push LINE  get j  add  load8  eqz  branch 1
+        push LINE  get j  add  load8  push 34  eq  branch 1
+        get j  push 1  add  set j
+        jump 0
+      end end
+      push LINE  get j  add  load8
+      if
+        get j  push 1  add  set j
+      end
+      push 3  set k
+    else
+      get c  push 47  eq  push LINE  get i  add  push 1  add  load8  push 47  eq  and
+      if
+        block loop
+          push LINE  get j  add  load8  eqz  branch 1
+          get j  push 1  add  set j
+          jump 0
+        end end
+        push 4  set k
+      else
+        get c  call is_word_ch
+        if
+          block loop
+            push LINE  get j  add  load8  call is_word_ch  eqz  branch 1
+            get j  push 1  add  set j
+            jump 0
+          end end
+          get c  push 48  ge  get c  push 57  le  and
+          if
+            push 2  set k
+          else
+            get i  get j  call kw_has
+            if
+              push 1  set k
+            end
+          end
+        end
+      end
+    end
+    // a space goes with the run it is in
+    get c  push 32  eq  get rk  push 0  ge  and
+    if
+      get rk  set k
+    end
+    get k  get rk  ne
+    if
+      get rk  push 0  ge
+      if
+        get p  get x  get y  get cw  get rs  get i  get rk  call code_run
+      end
+      get i  set rs
+      get k  set rk
+    end
+    get j  set i
+    jump 0
+  end end
+  get rk  push 0  ge
+  if
+    get p  get x  get y  get cw  get rs  get i  get rk  call code_run
+  end
+end
+
+// LINE[rs..re) drawn in the colour of token kind k
+func code_run
+  param p
+  param x
+  param y
+  param cw
+  param rs
+  param re
+  param k
+  local keep
+  get k  push 1  eq
+  if
+    get p  push P_KW  push 92  push 184  push 255  call pcol
+  end
+  get k  push 2  eq
+  if
+    get p  push P_NUM  push 217  push 160  push 255  call pcol
+  end
+  get k  push 3  eq
+  if
+    get p  push P_STR  push 255  push 224  push 102  call pcol
+  end
+  get k  push 4  eq
+  if
+    get p  call ink_dim
+  end
+  get k  eqz
+  if
+    get p  call ink
+  end
+  push LINE  get re  add  load8  set keep
+  push LINE  get re  add  push 0  store8
+  get x  get rs  get cw  mul  add  get y  push LINE  get rs  add  call host_draw_str
+  push LINE  get re  add  get keep  store8
+end
+
+// ── paint and keys ───────────────────────────────────────────────────
+export func winedit_paint -> i32
+  param s
+  param x
+  param y
+  param w
+  param h
+  param off
+  param offx
+  local onlyscroll
+  local p
+  local kind
+  local n
+  local r
+  local wrap
+  local lay
+  local ox
+  local oy
+  local ow
+  local oh
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push 0  return
+  end
+  push G_EXTRA  push 0  store
+  get s  call slot_at  set p
+  get p  push SL_CW  add  push 0  store
+  get p  push SL_KIND  add  load  set kind
+  get kind  push KIND_FORM  ne  get kind  push KIND_LIST  ne  and
+  if
+    push VALB  push 0  store8
+    get p  push K_VIEW  push VALB  push 60  call host_cas10_str  drop
+    push VALB  call vsum  get p  push SL_VSUM  add  load  ne
+    if
+      get s  get p  push 0  call winedit_open
+      get p  push SL_KIND  add  load  set kind
+    end
+  end
+  get kind  push KIND_FORM  eq
+  if
+    get p  get x  get y  get w  get h  get off  call form_paint
+    return
+  end
+  get kind  push KIND_LIST  eq
+  if
+    get p  get x  get y  get w  get h  get off  call list_paint
+    return
+  end
+  // let the module refresh what it shows, unless this paint only
+  // scrolled (a finger or the wheel moving the view): the content is
+  // the same, and rebuilding it each frame made scrolling jump (a
+  // module that reads the card or formats a page on its tick)
+  // (the side panel's part counts too: scroller slot s + 16)
+  push ARGS  get s  push 16  add  store
+  push S_SCR_Y  push ARGS  push 1  push 0  call host_call  set r
+  get p  push SL_LOFF  add  load  push 0  ne
+  get p  push SL_LOFF  add  load  get off  push 1  add  ne
+  get p  push SL_LOFFX  add  load  get offx  push 1  add  ne  or
+  get p  push SL_LPOFF  add  load  get r  push 1  add  ne  or  and
+  set onlyscroll
+  get p  push SL_LOFF  add  get off  push 1  add  store
+  get p  push SL_LOFFX  add  get offx  push 1  add  store
+  get p  push SL_LPOFF  add  get r  push 1  add  store
+  push 0  set r
+  get onlyscroll  eqz
+  if
+    get p  push SL_TICK  add  load8
+    if
+      get p  push SL_TICK  add  push ARGS  push 0  push 0  call host_call  drop
+    end
+    get p  push SL_DEC  add  load8
+    if
+      get p  push SFX_VIEW  push 1  call dec_call
+    end
+  end
+  get p  call load_block  set n
+  // `new_top: 1` (a module's footer): a new document (its first two
+  // lines changed: a browser's title and address) is shown from its top
+  get p  push P_NEWTOP  push 0  push 0  call host_cas10_num
+  if
+    get p  get n  call top_new
+  end
+  get p  push P_WRAP  push 0  push 1  call host_cas10_num  push 0  ne  set wrap
+  // a toolbar, panel or status line: the view gets what is left
+  get x  set ox
+  get y  set oy
+  get w  set ow
+  get h  set oh
+  get p  get x  get y  get w  get h  call lay_rect  set lay
+  get lay
+  if
+    push G_LX  load  set x
+    push G_LY  load  set y
+    push G_LW  load  set w
+    push G_LH  load  set h
+    push G_EXTRA  get oh  get h  sub  store
+    get x  get y  get w  get h  call host_draw_clip
+  end
+  get y  global_set G_VY0
+  get y  get h  add  global_set G_VY1
+  get p  push P_BUTTONS  push 0  push 1  call host_cas10_num  push 0  ne  global_set G_CBTNS
+  get p  push P_BTNR  push 0  push 3  call host_cas10_num  push 1  call imax  global_set G_CBTNR
+  get p  push P_FILL  push 0  push 0  call host_cas10_num  global_set G_CFILL
+  get p  push P_CHOSEN  push 0  push 0  call host_cas10_num  global_set G_CHOSE
+  get p  global_set G_CP
+  push 0  global_set G_CCN
+  get onlyscroll  global_set G_ONLYS
+  get kind  push KIND_TEXT  eq
+  if
+    get p  get x  get y  get w  get h  get off  get offx  get n  push 1  get wrap  call rows_paint  set r
+  end
+  get kind  push KIND_SHOW  eq
+  if
+    get p  get x  get y  get w  get h  get off  get offx  get n
+    get p  push P_CURSOR  push 0  push 0  call host_cas10_num
+    get wrap  call rows_paint  set r
+  end
+  get kind  push KIND_CODE  eq
+  if
+    get p  get x  get y  get w  get h  get off  get offx  get n  call code_paint  set r
+  end
+  get kind  push KIND_BARS  eq
+  if
+    get p  get x  get y  get w  get h  get n  call bars_paint
+  end
+  get kind  push KIND_PIXELS  eq
+  if
+    get p  get x  get y  get w  get h  get n  get offx  get off  call pixels_paint  set r
+  end
+  push -1000000  global_set G_VY0
+  push 1000000  global_set G_VY1
+  get lay
+  if
+    push 0  push 0  push 0  push 0  call host_draw_clip
+    push G_PW  load
+    if
+      get p  call lay_panel
+    end
+    get p  call lay_at  push 8  add  load
+    if
+      get p  get ox  get ow  call lay_toolbar
+    end
+    push G_SB  load  push 0  ge
+    if
+      get p  get ox  get ow  call lay_status
+    end
+    // the view is shorter by what the layout takes: it scrolls that much
+    // further
+    get r
+    if
+      get r  push G_EXTRA  load  add  set r
+    end
+  end
+  push 0  global_set G_CP
+  push 0  global_set G_CHOSE
+  push 0  global_set G_ONLYS
+  get r
+end
+
+// how wide the content last painted in slot s is (0: it fits)
+export func winedit_content_w -> i32
+  param s
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push 0  return
+  end
+  get s  call slot_at  push SL_CW  add  load
+end
+
+export func winedit_key -> i32
+  param s
+  param ch
+  local p
+  local kind
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push 0  return
+  end
+  get s  call slot_at  set p
+  get p  push SL_KIND  add  load  set kind
+  get kind  push KIND_LIST  eq
+  if
+    // Ctrl-O again goes back, as Esc does
+    get ch  push 15  eq
+    if
+      push 27  set ch
+    end
+    get p  get ch  call mlist_key
+    return
+  end
+  // Ctrl-O on a parameter form: the list of all modules
+  get ch  push 15  eq
+  if
+    get kind  push KIND_FORM  eq
+    if
+      get p  call list_open
+      push 1  return
+    end
+    push 0  return
+  end
+  get kind  push KIND_FORM  eq
+  if
+    get p  get ch  call form_key
+    return
+  end
+  get kind  push KIND_TEXT  eq
+  if
+    get p  get ch  call text_key
+    return
+  end
+  // its decoder's key function
+  get p  push SL_DEC  add  load8
+  if
+    push ARGS  push 4  add  get ch  store
+    get p  push SFX_KEY  push 2  call dec_call
+    push 1  return
+  end
+  // the module's own key function
+  get p  push SL_KEY  add  load8
+  if
+    push ARGS  get ch  store
+    get p  push SL_KEY  add  push ARGS  push 1  push 0  call host_call  set kind
+    call host_call_ok  eqz
+    if
+      push 1  set kind
+    end
+    // typing where a cursor is drawn at the end: the end comes into view
+    get p  push SL_KIND  add  load  push KIND_SHOW  eq  get p  push P_CURSOR  push 0  push 0  call host_cas10_num  push 1  eq  and
+    if
+      get p  push SL_WANT  add  push 1  store
+    end
+    // the module's answer: 0 if it did not use the key (the desktop may
+    // then scroll the window with it)
+    get kind  push 0  ne  return
+  end
+  push 0
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// word_wrap: 0                         

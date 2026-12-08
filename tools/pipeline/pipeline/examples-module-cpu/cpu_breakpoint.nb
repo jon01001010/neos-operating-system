@@ -1,0 +1,211 @@
+// name: cpu_breakpoint
+// version: 1
+// category: cpu
+// description: breakpoints — list of PC values that pause execution
+// public: cpu_bp_init cpu_bp_set cpu_bp_clear cpu_bp_check cpu_bp_count
+// memory: 1
+// requires:
+// init: cpu_bp_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose breakpoints — list of PC values that pause execution
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_breakpoint — set of PC addresses that pause execution
+// ══════════════════════════════════════════════════════════════════════
+//
+// 8 slots. Each slot is one i32:
+//   -1 (0xFFFFFFFF) = empty
+//   anything else = the PC value at which to pause
+//
+// cpu_exec consults cpu_bp_check(pc) BEFORE executing the instruction
+// at that pc. If check returns 1, exec returns 0 (halt).
+//
+// Use cpu_bp_set to add, cpu_bp_clear to remove. cpu_bp_clear with
+// pc=-1 clears all.
+//
+// Layout: 8 slots × 4 bytes = 32 bytes at offset 0.
+
+const NSLOTS 8
+const EMPTY  0xFFFFFFFF
+
+export func cpu_bp_init
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    push NSLOTS
+    ge
+    branch 1
+    // mem[i*4] = EMPTY (write -1)
+    get i
+    push 4
+    mul
+    push EMPTY
+    store
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end
+
+// Set a breakpoint at pc. Returns 1 on success, 0 if no free slot.
+export func cpu_bp_set -> i32
+  param pc
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    push NSLOTS
+    ge
+    branch 1
+    // if mem[i*4] == EMPTY: store and return 1
+    get i
+    push 4
+    mul
+    load
+    push EMPTY
+    eq
+    if
+      get i
+      push 4
+      mul
+      get pc
+      store
+      push 1
+      return
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  push 0
+end
+
+// Clear a breakpoint at pc (or all if pc == -1).
+export func cpu_bp_clear
+  param pc
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    push NSLOTS
+    ge
+    branch 1
+    // if pc == -1 OR mem[i*4] == pc: clear
+    get pc
+    push EMPTY
+    eq
+    if
+      get i
+      push 4
+      mul
+      push EMPTY
+      store
+    else
+      get i
+      push 4
+      mul
+      load
+      get pc
+      eq
+      if
+        get i
+        push 4
+        mul
+        push EMPTY
+        store
+      end
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end
+
+// Returns 1 if pc matches any active breakpoint, 0 otherwise.
+export func cpu_bp_check -> i32
+  param pc
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    push NSLOTS
+    ge
+    branch 1
+    get i
+    push 4
+    mul
+    load
+    get pc
+    eq
+    if
+      push 1
+      return
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  push 0
+end
+
+// Count of active breakpoints.
+export func cpu_bp_count -> i32
+  local i
+  local n
+  push 0
+  set i
+  push 0
+  set n
+  block
+  loop
+    get i
+    push NSLOTS
+    ge
+    branch 1
+    get i
+    push 4
+    mul
+    load
+    push EMPTY
+    eq
+    if
+    else
+      get n
+      push 1
+      add
+      set n
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get n
+end

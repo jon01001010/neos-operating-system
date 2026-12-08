@@ -1,0 +1,785 @@
+// cas9: 1
+// name: example_rainbow
+// version: 1
+// category: example
+// description: Rainbow - hsl, randi, switch, band demo
+// format: nb
+// decoder: kernel
+// init: example_rainbow__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named rainbow.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern i32 host_pointer(i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global hue_off f32 0
+
+global example_rainbow__ran 0
+export func example_rainbow__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 0 global_set hue_off
+end
+
+export func example_rainbow_init
+ push 0 pushf 50 call _an push 1 pushf 50 call _an push 2 pushf 50 call _an push 3 pushf 50 call _an push 4 pushf 50 call _an
+local i f32
+ pushf 0 set i block loop get i pushf 50 flt eqz branch 1 push 3 get i pushf 0 call _as get i pushf 1 fadd set i jump 0 end end
+end
+
+export func example_rainbow_findSlot -> f32
+
+local i f32
+ pushf 0 set i block loop get i pushf 50 flt eqz branch 1 push 3 get i call _ag pushf 0 fle if get i return end get i pushf 1 fadd set i jump 0 end end
+ pushf 0 return pushf 0
+end
+
+export func example_rainbow_tick
+  global_get example_rainbow__ran
+  eqz
+  if
+  push 1
+  global_set example_rainbow__ran
+  call example_rainbow_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H global_get hue_off global_get _dt pushf 15 fmul fadd global_set hue_off
+local mshift f32
+ push 0 call _rf call host_pointer i2f get W fdiv pushf 120 fmul set mshift
+local rows f32
+ pushf 20 set rows
+local rh f32
+ get H get rows fdiv set rh
+local r f32
+ pushf 0 set r block loop get r get rows flt eqz branch 1
+local hue f32
+ get r get rows fdiv pushf 360 fmul global_get hue_off fadd get mshift fadd set hue
+local sat f32
+ pushf 80 set sat
+local lit f32
+ pushf 50 set lit
+local group f32
+ get r pushf 4 call _md set group get group
+local _w1 f32
+ set _w1 block get _w1 pushf 0 feq if pushf 90 set sat pushf 45 set lit jump 1 end get _w1 pushf 1 feq if pushf 75 set sat pushf 50 set lit jump 1 end get _w1 pushf 2
+ feq if pushf 85 set sat pushf 55 set lit jump 1 end get _w1 pushf 3 feq if pushf 70 set sat pushf 48 set lit jump 1 end end get hue get sat get lit call _hs pushf 0
+ get r get rh fmul get W get rh pushf 1 fadd call _rc get r pushf 1 fadd set r jump 0 end end
+local cols f32
+ pushf 30 set cols
+local cw f32
+ get W get cols fdiv pushf 1 fadd set cw
+local c f32
+ pushf 0 set c block loop get c get cols flt eqz branch 1 get c get cols fdiv pushf 360 fmul global_get hue_off pushf 0.5 fmul fadd set hue get hue pushf 60 pushf 50 call _hs pushf 0.08
+ call _aa get c get cw fmul pushf 0 get cw get H call _rc get c pushf 1 fadd set c jump 0 end end pushf 1 call _aa global_get _ck if
+local j f32
+ pushf 0 set j block loop get j pushf 12 flt eqz branch 1
+local slot f32
+
+call example_rainbow_findSlot
+ set slot push 0 get slot push 0 call _rf call host_pointer i2f pushf -50 pushf 50 call _ri fadd call _as push 1 get slot push 1 call _rf call host_pointer i2f pushf -50 pushf 50 call _ri fadd
+ call _as push 2 get slot pushf 0 pushf 360 call _ri call _as push 3 get slot pushf 1.5 call _rn pushf 1.5 fmul fadd call _as push 4 get slot pushf 3 call _rn pushf 6 fmul fadd
+ call _as get j pushf 1 fadd set j jump 0 end end end
+local i f32
+ pushf 0 set i block loop get i pushf 50 flt eqz branch 1
+local life f32
+ push 3 get i call _ag set life get life pushf 0 fgt if get life global_get _dt fsub set life push 3 get i get life call _as
+local sx f32
+ push 0 get i call _ag set sx
+local sy f32
+ push 1 get i call _ag set sy push 2 get i call _ag pushf 100 pushf 70 call _hs get life pushf 0.5 fmul call _aa get sx get sy push 4 get i call _ag call _ci end
+ get i pushf 1 fadd set i jump 0 end end pushf 1 call _aa
+local val f32
+ push 0 call _rf call host_pointer i2f get W fdiv pushf 255 fmul call _fl set val get val pushf 0 flt if pushf 0 set val end get val pushf 255 fgt if pushf 255 set val
+ end pushf 0 pushf 0 pushf 0 call _fi pushf 0.6 call _aa pushf 8 pushf 8 pushf 240 pushf 50 call _rc pushf 255 pushf 255 pushf 255 call _fi push 16 push 30 push 8 sub get val
+ call _nf call _ff call host_draw_str
+local bit f32
+ pushf 0 set bit block loop get bit pushf 8 flt eqz branch 1
+local mask f32
+ push 1 get bit f2i shl i2f set mask
+local on f32
+ get val f2i get mask f2i and i2f set on get on pushf 0 fgt if get bit pushf 45 fmul global_get hue_off fadd pushf 80 pushf 60 call _hs pushf 110 get bit pushf 16 fmul fadd pushf 33
+ pushf 6 call _ci else pushf 60 pushf 60 pushf 80 call _fi pushf 0.6 call _aa pushf 110 get bit pushf 16 fmul fadd pushf 33 pushf 6 call _ci end get bit pushf 1 fadd set bit jump 0
+ end end pushf 1 call _aa
+local mx f32
+ push 0 call _rf call host_pointer i2f set mx
+local my f32
+ push 1 call _rf call host_pointer i2f set my
+local quadrant f32
+ pushf 0 set quadrant get mx get W pushf 2 fdiv fgt get my get H pushf 2 fdiv flt and if pushf 1 set quadrant end get mx get W pushf 2 fdiv fle get my
+ get H pushf 2 fdiv fge and if pushf 2 set quadrant end get mx get W pushf 2 fdiv fgt get my get H pushf 2 fdiv fge and if pushf 3 set quadrant
+ end pushf 0 pushf 0 pushf 0 call _fi pushf 0.7 call _aa get mx pushf 12 fadd get my pushf 18 fsub pushf 40 pushf 22 call _rc pushf 255 pushf 255 pushf 255 call _fi get quadrant
+local _w2 f32
+ set _w2 block get _w2 pushf 0 feq if
+local _a
+
+local _b
+ get mx pushf 16 fadd f2i set _a get my pushf 6 fsub f2i set _b get _a get _b push 84 call _ch get _a push 10 add get _b push 76 call _ch jump 1 end get _w2
+ pushf 1 feq if get mx pushf 16 fadd f2i set _a get my pushf 6 fsub f2i set _b get _a get _b push 84 call _ch get _a push 10 add get _b push 82 call _ch jump 1
+ end get _w2 pushf 2 feq if get mx pushf 16 fadd f2i set _a get my pushf 6 fsub f2i set _b get _a get _b push 66 call _ch get _a push 10 add get _b push 76
+ call _ch jump 1 end get _w2 pushf 3 feq if get mx pushf 16 fadd f2i set _a get my pushf 6 fsub f2i set _b get _a get _b push 66 call _ch get _a push 10 add
+ get _b push 82 call _ch jump 1 end end call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _ri -> f32
+param a f32
+param b f32
+get a fneg call _fl fneg set a
+get b call _fl set b
+call _rn  get b get a fsub pushf 1 fadd  fmul call _fl  get a fadd
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _hc -> f32
+param n f32
+param h f32
+param l f32
+param a f32
+get n  get h pushf 30 fdiv  fadd pushf 12 call _md set n
+get l  get a  get n pushf 3 fsub  pushf 9 get n fsub  fmin pushf 1 fmin pushf -1 fmax  fmul  fsub
+pushf 255 fmul pushf 0.5 fadd
+end
+
+
+func _hs
+param a f32
+param b f32
+param c f32
+get a f2i i2f pushf 360 call _md set a
+get b f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set b
+get c f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set c
+get b  get c  pushf 1 get c fsub  fmin  fmul set b
+pushf 0 get a get c get b call _hc
+pushf 8 get a get c get b call _hc
+pushf 4 get a get c get b call _hc
+call _fi
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_rainbow_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: rainbow
+//| // Rainbow - hsl, randi, switch, band demo
+//| // Move mouse to shift hue, click to scatter sparkles
+//| 
+//| let hue_off = 0
+//| 
+//| func init,
+//|   array sp_x 50
+//|   array sp_y 50
+//|   array sp_h 50
+//|   array sp_life 50
+//|   array sp_sz 50
+//|   for i 0 to 50,
+//|     set sp_life i = 0
+//|   .
+//| .
+//| 
+//| func findSlot,
+//|   for i 0 to 50,
+//|     if get sp_life i <= 0, return i .
+//|   .
+//|   return 0
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//| 
+//|   // Slowly rotate hue
+//|   hue_off = hue_off + dt * 15
+//| 
+//|   // Mouse shifts hue
+//|   let mshift = mousex / W * 120
+//| 
+//|   // Background - smooth HSL rainbow bands
+//|   let rows = 20
+//|   let rh = H / rows
+//|   for r 0 to rows,
+//|     let hue = (r / rows) * 360 + hue_off + mshift
+//|     let sat = 80
+//|     let lit = 50
+//|     let group = r % 4
+//|     switch group,
+//|       case 0, sat = 90 ; lit = 45 .
+//|       case 1, sat = 75 ; lit = 50 .
+//|       case 2, sat = 85 ; lit = 55 .
+//|       case 3, sat = 70 ; lit = 48 .
+//|     .
+//|     hsl hue sat lit
+//|     rect 0 (r * rh) W (rh + 1)
+//|   .
+//| 
+//|   // Subtle vertical overlay
+//|   let cols = 30
+//|   let cw = W / cols + 1
+//|   for c 0 to cols,
+//|     let hue = (c / cols) * 360 + hue_off * 0.5
+//|     hsl hue 60 50
+//|     alpha 0.08
+//|     rect (c * cw) 0 cw H
+//|   .
+//|   alpha 1
+//| 
+//|   // Click spawns sparkles - recycles dead slots
+//|   if click,
+//|     for j 0 to 12,
+//|       let slot = findSlot
+//|       set sp_x slot = mousex + (randi -50 50)
+//|       set sp_y slot = mousey + (randi -50 50)
+//|       set sp_h slot = randi 0 360
+//|       set sp_life slot = 1.5 + rand * 1.5
+//|       set sp_sz slot = 3 + rand * 6
+//|     .
+//|   .
+//| 
+//|   // Draw sparkles
+//|   for i 0 to 50,
+//|     let life = get sp_life i
+//|     if life > 0,
+//|       life -= dt
+//|       set sp_life i = life
+//|       let sx = get sp_x i
+//|       let sy = get sp_y i
+//|       hsl (get sp_h i) 100 70
+//|       alpha (life * 0.5)
+//|       circle sx sy (get sp_sz i)
+//|     .
+//|   .
+//|   alpha 1
+//| 
+//|   // Binary display - mouse X as bits
+//|   let val = floor (mousex / W * 255)
+//|   if val < 0, val = 0 .
+//|   if val > 255, val = 255 .
+//| 
+//|   rgba 0 0 0 0.6
+//|   rect 8 8 240 50
+//|   fill 255 255 255
+//|   drawnum 16 30 val
+//| 
+//|   for bit 0 to 8,
+//|     let mask = bshl 1 bit
+//|     let on = band val mask
+//|     if on > 0,
+//|       hsl (bit * 45 + hue_off) 80 60
+//|       circle (110 + bit * 16) 33 6
+//|     . else,
+//|       rgba 60 60 80 0.6
+//|       circle (110 + bit * 16) 33 6
+//|     .
+//|   .
+//|   alpha 1
+//| 
+//|   // Quadrant label follows mouse
+//|   let mx = mousex
+//|   let my = mousey
+//|   let quadrant = 0
+//|   if mx > W / 2 and my < H / 2, quadrant = 1 .
+//|   if mx <= W / 2 and my >= H / 2, quadrant = 2 .
+//|   if mx > W / 2 and my >= H / 2, quadrant = 3 .
+//| 
+//|   rgba 0 0 0 0.7
+//|   rect (mx + 12) (my - 18) 40 22
+//|   fill 255 255 255
+//|   switch quadrant,
+//|     case 0, text (mx + 16) (my - 6) 84 76 .
+//|     case 1, text (mx + 16) (my - 6) 84 82 .
+//|     case 2, text (mx + 16) (my - 6) 66 76 .
+//|     case 3, text (mx + 16) (my - 6) 66 82 .
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

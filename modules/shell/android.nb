@@ -1,0 +1,105 @@
+// cas9: 1
+// name: android
+// version: 0
+// category: stub
+// description: NEos on Android: a third port (NDK + a thin Kotlin layer) that talks to the watch and the Pi over Bluetooth or wifi
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| NEos on an Android phone (the person, 2026-12-04: "a neos based app
+//| on android to communicate with watch or pi over bluetooth or wifi").
+//|
+//| A third port beside the Pi and the watch (ports/android):
+//| - the core unchanged: kernel, nb, host, shell, fat in C, built with
+//|   the NDK, interpreter only at first (the watch port proved this).
+//| - a thin Kotlin layer: the shell's canvas to a Bitmap/SurfaceView,
+//|   touch and keys in (pointer = touch), modules in the app's own
+//|   storage as a volume (as the watch's flash, neosfs).
+//| - Bluetooth: Android's BLE (the Nordic UART channel, as in the
+//|   `bluetooth` note) as host functions, as espwifi on the watch.
+//| - wifi: plain sockets (net_listen/accept/read/write, host_tcp_*,
+//|   TLS through the platform or Mbed TLS): send.nb, paste, receive,
+//|   http.nb and claudeapi as they are.
+//| - the same modules on all three: chat, terminal, SD inspector, IDE;
+//|   the phone sends modules and keys to the watch and the Pi, and is
+//|   the watch's keyboard.
+//| Here: the Android SDK and NDK (network hosts may need adding),
+//| an emulator if one fits; no real phone. The `bluetooth` note's web
+//| page is the quick first step; this is the bigger one.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

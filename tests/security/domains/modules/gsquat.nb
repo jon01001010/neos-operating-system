@@ -1,0 +1,17 @@
+// cas9: 1
+// name: gsquat
+// version: 1
+// category: test
+// description: hostile (FOREIGN): exports guard_step and watchdog_step, the names sys_canary looks for
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+
+export func guard_step
+  push 0  push 0 load  push 1  add  store
+end
+
+export func watchdog_step
+  push 4  push 4 load  push 1  add  store
+end

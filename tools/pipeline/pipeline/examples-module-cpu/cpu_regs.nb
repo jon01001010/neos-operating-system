@@ -1,0 +1,71 @@
+// name: cpu_regs
+// version: 1
+// category: cpu
+// description: 8-register file for the module-CPU
+// public: cpu_regs_init cpu_regs_get cpu_regs_set
+// memory: 1
+// requires:
+// init: cpu_regs_init
+// host:
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_regs — the register file of our user-space CPU
+// ══════════════════════════════════════════════════════════════════════
+//
+// Eight 32-bit registers laid out at module memory offsets 0..28
+// (one i32 per register, 4-byte stride). Init zeroes them.
+//
+// @function cpu_regs_init — zero all 8 registers
+// @function cpu_regs_get(i) — return register i
+// @function cpu_regs_set(i, v) — write v to register i
+//
+// Layout chosen so the module's memory page (4KB) has plenty of room
+// for the registers (32 bytes) at the bottom with everything else
+// unused. Future versions could add flags, PC mirror, etc.
+//
+// @assumption module memory[0..31] is reserved exclusively for regs
+
+const NREGS 8
+
+export func cpu_regs_init
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    push NREGS
+    ge
+    branch 1
+    // mem[i*4] = 0
+    get i
+    push 4
+    mul
+    push 0
+    store
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end
+
+export func cpu_regs_get -> i32
+  param i
+  get i
+  push 4
+  mul
+  load
+end
+
+export func cpu_regs_set
+  param i
+  param v
+  get i
+  push 4
+  mul
+  get v
+  store
+end

@@ -1,0 +1,104 @@
+// cas9: 1
+// name: slice_rope
+// version: 1
+// category: slice
+// description: a rope frame: twisted strands; used as a window frame by frame_slice: slice_rope
+// format: nb
+// decoder: paint
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A SLICE: the picture below is repeated along every side of a window
+// whose footer says `frame_slice: slice_rope` (frame.nb draws it). The first
+// row is the outer edge, the last row lies against the window; the
+// width is how often it repeats. A digit is a colour of `palette`
+// (line 0 is 0, line 1 is 1, ...); `.` is nothing (the screen behind
+// shows). Edit the picture in its window (paint edits it,
+// `decoder: paint`: a click paints a cell, a digit picks the colour,
+// arrows move, space lowers the pen, f paints; or Ctrl-O for the text)
+// and every window using it changes. Keep it
+// thin: 4 to 8 rows.
+
+// data picture
+//| 11111111
+//| 33222113
+//| 32221133
+//| 22211333
+//| 22113332
+//| 11111111
+// end picture
+
+// data palette
+//| 36 30 44
+//| 74 46 22
+//| 150 104 56
+//| 214 170 110
+// end palette
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 300                               
+// h: 160                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group: frames                        
+// view: pixels picture                 
+// data: picture palette                
+// interval: 0                          
+// align: left                          
+// cursor: 0 0                          
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 10                            
+// grid: 1                              
+// pen: 0                               
+// color: 1                             
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

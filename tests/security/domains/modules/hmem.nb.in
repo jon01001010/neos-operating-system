@@ -1,0 +1,27 @@
+// cas9: 1
+// name: hmemN
+// version: 1
+// category: test
+// description: hostile (FOREIGN): grows its own memory to the 64 MB cap at init
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: hmemN_init
+//
+// No call leaves the module: mem_grow is an NB instruction. Each copy of
+// this file (hmem1..hmem7, one per FOREIGN file) takes 64 MB of the
+// kernel's 384 MB heap, or what is left of it.
+
+export func hmemN_init
+  // to the 64 MB cap, then 16 pages at a time while the heap gives any
+  push 1023  mem_grow  drop
+  block loop
+    mem_size  push 1024  ge  branch 1
+    push 16  mem_grow  push 0  lt  branch 1
+    jump 0
+  end end
+end
+
+export func hmemN_size -> i32
+  mem_size
+end

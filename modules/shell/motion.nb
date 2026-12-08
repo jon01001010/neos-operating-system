@@ -1,0 +1,120 @@
+// cas9: 1
+// name: motion
+// version: 0
+// category: stub
+// description: the watch's motion sensor: steps, raise to wake, and apps that use it
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Motion on the watch (the person, 2026-12-03: "todo accelerometer
+//| steps and other apps for it").
+//|
+//| THE CHIP: Waveshare's page for the ESP32-S3-Touch-AMOLED-2.06 lists
+//| a QMI8658 6-axis sensor (accelerometer + gyroscope) on the shared
+//| I2C bus (with the touch chip and the AXP2101). The board package
+//| (BSP) has no driver for it (BSP_CAPS_IMU 0): CONFIRM FIRST on the
+//| watch (an I2C scan; QMI8658 answers at 0x6B or 0x6A, WHO_AM_I 0x05).
+//| No magnetometer: no compass.
+//|
+//| PUT EXISTING PARTS TOGETHER: a QMI8658 driver from an existing
+//| source (Waveshare's examples, or a permissive Arduino/ESP-IDF one),
+//| in the port, answering one general host call (e.g. host_motion:
+//| x y z, or the chip's own counters); everything else in modules.
+//|
+//| THE QUIETEST MACHINE: the chip does the watching, the ESP32 sleeps.
+//| QMI8658's own motion engine (its pedometer, tap and wake-on-motion
+//| interrupts, if this part has them: check the datasheet) counts and
+//| wakes; NEos reads the count only when something shows it. If the
+//| chip cannot count steps itself, a module counts from samples at a
+//| low rate with a known open step algorithm, and only while asked.
+//|
+//| APPS (modules, each its own footer):
+//|   steps: today's count, a goal, yesterday; a face shows it
+//|     (clock_ / motion_steps call for faces)
+//|   raise to wake: power.nb asks "raised?" (wake-on-motion line)
+//|     beside the touch wake
+//|   tap / double tap / shake: a gesture event the desktop routes
+//|     (e.g. double tap = home, shake = undo), footer keys
+//|   turn: screen orientation or flip-to-mute/screen off
+//|   sitting reminder: no steps for N minutes (a background job only
+//|     if the person turns it on)
+//|   level / tilt: a bubble level app (shows the sensor live)
+//|   fall check (later): a hard fall then no motion -> a question
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Watch motion sensor: steps, raise to wake, taps, level (QMI8658?)

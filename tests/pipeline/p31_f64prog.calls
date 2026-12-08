@@ -1,0 +1,48 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (d double, f float, l 64-bit, i 32-bit)
+l newton_sqrt dd 2
+l newton_sqrt dd 0.25
+l newton_sqrt dd 1e-10
+l newton_sqrt dd 1e300
+l newton_sqrt dd 152399025
+l newton_sqrt dd -4
+l newton_sqrt dd nan
+l mean di 10
+l mean di 3
+l mean di 0
+l variance di 10
+l variance di 4
+l stddev di 10
+l dist dii 0 1
+l dist dii 2 3
+l dist dii 1 1
+l area d
+l move_x did 2 0.125
+l move_x did 0 -1e-3
+l area d
+l dist dii 0 2
+l apply did 0 3.5
+l apply did 1 -1.5
+l apply did 2 7
+l apply did 3 81
+l apply did 7 2
+l compose diid 1 2 3
+l compose diid 3 1 -12.5
+l simpson didd 1 0 3
+l simpson didd 3 0 1
+l simpson didd 2 -1 1
+l fmt6_hash id 3.14159265358979
+l fmt6_hash id -0.0000004
+l fmt6_hash id 123456789.9999996
+l fmt6_hash id 0
+l fmt6_hash id nan
+l fmt6 id -1234.5678
+l lerp_f fffd 1 2 0.3
+l lerp_f fffd -1e30 1e30 0.75
+l sum_floats di 10
+l sum_floats di 60
+l sqrt_milli ii 2
+l sqrt_milli ii 1000000
+l mean_milli ii 10
+l stddev_milli ii 10
+l area_milli i
+l simpson_milli iiii 1 0 3

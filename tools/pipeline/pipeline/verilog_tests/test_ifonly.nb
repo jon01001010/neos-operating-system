@@ -1,0 +1,13 @@
+export func ifonly -> i32
+  param a
+  param c
+  get a
+  push 100
+  get c
+  if
+  drop
+  push 999
+  end
+  add
+  return
+end

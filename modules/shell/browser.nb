@@ -1,0 +1,4962 @@
+// cas9: 1
+// name: browser
+// version: 1
+// category: app
+// description: a small web browser: a page's text, its links as buttons and its pictures in a window
+// format: nb
+// decoder: kernel
+// memory: 64
+// budget: 2000000000
+// init: web_start
+// key: web_key
+// click: web_click
+// public: web_start web_open web_link web_back web_key web_click browser_draw_line
+// host:
+// extern i32 host_providers(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 http_begin(str, str, i32)
+// extern i32 http_header(i32, str)
+// extern i32 http_status(i32)
+// extern i32 http_get_header(i32, str, out, i32)
+// extern i32 http_header_at(i32, str, i32, out, i32)
+// extern i32 http_read(i32, out, i32)
+// extern i32 http_url(i32, out, i32)
+// extern i32 http_close(i32)
+// extern i32 http_write(i32, buf, i32)
+// extern i32 http_why(out, i32)
+// extern i32 http_resolve(str, str, out, i32)
+// extern i32 desktop_open(str)
+// extern i32 wrap_file(str, str)
+// extern i32 host_card_append(i32, i32, i32, i32)
+// extern i32 host_card_delete(i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern void term_print(buf, i32)
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern void field_put(out, i32, str, i32, i32)
+// extern i32 jpeg_rows(str, str, i32, i32, i32, out, i32)
+// extern i32 png_rows(str, str, i32, i32, i32, out, i32)
+// extern void host_draw_pixels(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_str(i32, i32, buf)
+//
+// THE FIRST VERSION. A page is fetched (http.nb: TLS or TCP over wifi
+// when the ip module has an address, else the relay), its HTML
+// read into text: headings, paragraphs, lists, line breaks; scripts
+// and styles dropped; entities decoded. The text goes into this
+// module's working block ~page, which its window shows (winedit, as the
+// terminal). No CSS, no scripts: it runs nothing it fetches.
+//   call web_open "http://example.com/"    open a page
+//   web_link(n), web_back() from anywhere; b in the window goes back
+// SIMPLER (the person, 2026-12-08: "can it show links and the pics? the
+// pics are after all jpeg or png"; links: "words are the button";
+// pictures: "show all at once"):
+//   a link on a line of its own (a menu, a list) is a button of its
+//   words, [ Moon ]; links side by side are one row of buttons. A link
+//   inside a sentence stays words there, and its button comes in a row
+//   under that line. No numbers. ORD keeps which link each [ on the
+//   page is, in order, so a tap (the row's item) finds it.
+//   a picture (PNG or JPEG) is a drawn line (winedit: byte 2, its rows):
+//   every picture of the page is fetched when the page comes, decoded
+//   by png.nb / jpeg.nb (png_rows / jpeg_rows, a row at a time from this
+//   module's working block ~pic), shrunk to fit pic_w x pic_h and kept
+//   here; browser_draw_line draws it. A tap on it follows its link, or
+//   opens the picture as a module. Footer pictures (1), pic_max (12),
+//   pic_w (240), pic_h (160).
+
+const S_OUTN 8
+const S_SP 12
+const S_NL 16
+const S_PRE 20
+const S_INA 24
+const S_NLINK 28
+const S_NUM 48
+const S_HIST 52
+const S_TITLEN 56
+const S_ST 60
+const S_PLAIN 32
+// the address typed is a field (field.nb edits it): 16 bytes before
+// its text at ADDRB, the length (S_ADDRN) first; while it is not empty
+// the window is typing an address. S_HEADN: how long it is shown
+const FLD 14336
+const S_ADDRN 14336
+const ADDRB 14352
+const FLD_N 257
+const S_HEADN 68
+const PAGE2 0xC0000
+const NUMB 256
+const TAG 320
+const URLB 2048
+const TMPU 2560
+const ATTR 3072
+const TITLE 3584
+const LINE 4096
+const HIST 12288
+const OUT 0x10000
+const OUT_MAX 60000
+const LINKS 0x20000
+const LINK_SZ 256
+const LINK_MAX 200
+const RESP 0x40000
+const RESP_MAX 0x80000
+const CHUNK 4000
+// forms: the controls (CTL_SZ each), the forms (method, then the action
+// address), the options of the choices, the answer being sent (BODY)
+const S_NCTL 72
+const S_NFORM 76
+const S_FORM 80
+const S_KEEPN 84
+const S_EDIT 88
+const S_OPTN 92
+const S_RESPN 96
+const S_POST 100
+const S_BODYN 104
+const S_QUIET 108
+const S_KEEP 112
+const LKIND 0x2D000
+const TYPEB 0x2D400
+const XB 0x2D500
+const CTL 0x30000
+const CTL_SZ 512
+const CTL_MAX 64
+const C_KIND 0
+const C_FORM 4
+const C_ON 8
+const C_NUM 12
+const C_OPT 16
+const C_NOPT 20
+const C_NAME 32
+const C_VAL 96
+const C_LAB 352
+const FORMS 0x38000
+const FORM_SZ 512
+const FORM_MAX 16
+const FLD2 0x3A000
+const OPTS 0x3A200
+const OPTS_MAX 7600
+const S_SIDE 116
+const S_NSIDE 120
+const S_DEEP 124
+const S_U8 132
+const S_U8N 136
+const S_ALNUM 140
+const S_LABOK 144
+const WORDB 0x2D900
+// the address before a fetch: put back when the fetch fails
+const OLDU 0x2DC00
+const C_RAD 456
+const C_AT 460
+const C_END 464
+const C_NL 468
+const HOSTB 0x2D800
+const IMGN 0x2D880
+const SIDES 0x2E000
+const SIDE_MAX 64
+const BODY 0x3C000
+const BODY_MAX 16000
+// links as buttons; pictures in the page
+const S_NPIC 148
+const S_NORD 152
+const S_NLQ 156
+const S_LBTN 160
+const S_LAT 164
+const S_LPIC 168
+const S_AFTERB 172
+const S_LBS 176
+const S_PICON 180
+const S_PBW 184
+const S_PBH 188
+const S_LBE 192
+// clusters: the row of buttons just written (its kind 1 links, 2 a
+// form's; where it starts and ends, how many), the row of pictures
+const S_ROWK 196
+const S_ROWS 200
+const S_ROWE 204
+const S_ROWN 208
+const S_JOINED 212
+const S_PICE 216
+const S_PICL 220
+const S_PICW 224
+const S_SQ 228
+const S_SQD 232
+const S_CELL 236
+const S_LDEP 240
+const S_LNEST 244
+const S_MAINE 248
+const C_ORD 472
+const ORD 0x162000
+const ORD_MAX 1024
+const LQ 0x163000
+const LQ_MAX 64
+const LWORD 0x164000
+const PICRAW 0x100000
+const PICRAW_MAX 0x20000
+const PICHEX 0x120000
+const PICS 0x160000
+const PIC_SZ 512
+const PIC_MAX 12
+const P_URL 0
+const P_ALT 256
+const P_LINK 384
+const P_ST 388
+const P_W 392
+const P_H 396
+const P_BW 400
+const P_BH 404
+const ROWB 0x168000
+const PIXB 0x170000
+const PIX_SZ 153600
+
+string SELF "browser"
+string F_TERM "term_print"
+string K_KEYB "keyboard"
+string B_STATUS "~status"
+string B_PAGE "~page"
+string F_DESK "desktop_open"
+string P_HTTP "http://"
+string P_HTTPS "https://"
+string R_GET "GET"
+string R_REST "user-agent: NEos-browser/1"
+string R_ACC "accept: text/html, text/plain"
+string H_PLAIN "text/plain"
+string H_CT "content-type"
+string M_FETCH "browser: "
+string M_HTTP "HTTP "
+string M_BAD "browser: the answer could not be read"
+string M_EMPTY "browser: give an address like http://example.com/"
+string M_LINKS "Links:"
+string M_NOLINK "browser: no such link"
+string M_KEYS "(a tap follows a link; b goes back; type an address to open it)"
+string M_ADDR "address: "
+string M_S1 "Browser"
+string M_S2 "Type an address here and press Enter: example.com opens https://example.com/. A letter or digit starts it; / starts one that begins with b. Esc cancels."
+string M_S3 "On a page: a tap on a link follows it, b goes back."
+string M_S4 "From the terminal: web example.com"
+string T_SCRIPT "script"
+string T_STYLE "style"
+string T_NOSCRIPT "noscript"
+string T_TEMPLATE "template"
+string T_SVG "svg"
+string Q_SO "<script"
+string Q_SC "</script"
+string Q_YO "<style"
+string Q_YC "</style"
+string Q_VO "<svg"
+string Q_VC "</svg"
+string T_TITLE "title"
+string T_A "a"
+string T_BR "br"
+string T_LI "li"
+string T_UL "ul"
+string T_OL "ol"
+string T_PRE "pre"
+string T_IMG "img"
+string T_HREF "href"
+string T_FORM "form"
+string T_INPUT "input"
+string T_BUTTON "button"
+string T_SELECT "select"
+string T_TEXTAREA "textarea"
+string A_ACTION "action"
+string A_METHOD "method"
+string A_TYPE "type"
+string A_NAME "name"
+string A_VALUE "value"
+string A_PH "placeholder"
+string A_ARIA "aria-label"
+string A_CHECKED "checked"
+string A_SELECTED "selected"
+string V_POST "post"
+string V_HIDDEN "hidden"
+string V_PASSWORD "password"
+string V_CHECKBOX "checkbox"
+string V_RADIO "radio"
+string V_SUBMIT "submit"
+string V_IMAGE "image"
+string V_BUTTON "button"
+string V_RESET "reset"
+string V_FILE "file"
+string V_ON "on"
+string L_SUBMIT "Submit"
+string E_BUTTON "</button"
+string E_SELECT "</select"
+string E_TEXTAREA "</textarea"
+string E_OPTION "<option"
+string R_POST "POST"
+string R_FORMCT "content-type: application/x-www-form-urlencoded"
+string H_LOC "location"
+string M_NOFORM "browser: that button needs a script; NEos runs none"
+string T_ALT "alt"
+string T_TD "td"
+string T_TH "th"
+string A_SRC "src"
+string FOLD1 "AAAAAA.CEEEEIIII.NOOOOO..UUUUY..aaaaaa.ceeeeiiii.nooooo..uuuuy.yAaAaAaCcCcCcCcDd..EeEeEeEeEeGgGgGgGgHh..IiIiIiIiI.IiJjKk.LlLlLlLl..NnNnNnn..OoOoOo..RrRrRrSsSsSsSsTtTt..UuUuUuUuUuUuWwYyYZzZzZzs................................Oo.............Uu...................DDdLLlNNnAaIiOoUuUuUuUuUu.AaAa....GgKkOoOo..jDDdGg..NnAa....AaAaEeEeIiIiOoOoRrRrUuUuSsTt..Hh......AaEeOoOoOoOoYy............................"
+string FOLD2 "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLlMmMmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVvWwWwWwWwWwXxXxYyZzZzZzhtwyas....AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy......"
+string W_BANNER "banner"
+string W_DONAT "donat"
+string W_PROMO "promo"
+string W_NOTICE "notice"
+string W_LANG "-lang"
+string W_ILANG "interlanguage"
+string T_LABEL "<label"
+string E_LABEL "</label"
+string P_SEP "://"
+string SIDE_TAGS " nav aside footer "
+string MAIN_TAGS " main article "
+string T_HEADER "header"
+string T_SPAN "span"
+string A_ROLE "role"
+string SIDE_ROLES " navigation banner contentinfo complementary "
+string A_ID "id"
+string A_CLASS "class"
+string A_AHID "aria-hidden"
+string V_TRUE "true"
+string W_COOKIE "cookie"
+string W_CONSENT "consent"
+string K_READER "reader"
+string M_MORE "More on this page:"
+string W_MAIN "<main"
+string W_RMAIN "role="
+string W_MAINV "main"
+string W_ARTICLE "<article"
+string M_PIC "picture: "
+string M_GO "Go"
+string W_PNG "png"
+string W_JPEG "jpeg"
+string W_JPG "jpg"
+string D_WEB "WEB"
+string F_PNG "picture.png"
+string F_JPG "picture.jpg"
+string F_WRAP "wrap_file"
+string B_PIC "~pic"
+string F_JR "jpeg_rows"
+string F_PR "png_rows"
+string K_PICS "pictures"
+string K_PICMAX "pic_max"
+string K_PICW "pic_w"
+string K_PICH "pic_h"
+string K_FS "font_size"
+string A_WIDTH "width"
+string A_HEIGHT "height"
+string W_SVG ".svg"
+string P_DATA "data:"
+string M_PICQ "(picture)"
+string K_PICROW "pic_row"
+string K_W "w"
+string M_IMGBAD "browser: the picture could not be fetched"
+string M_IMGTYPE "browser: only PNG and JPEG pictures open"
+string M_IMGMOD "browser: the picture could not be made a module"
+string A_DOMAIN "domain="
+string A_MAXAGE0 "max-age=0"
+string BLOCK2 " p ul ol table blockquote dl form h1 h2 h3 h4 h5 h6 pre hr section article "
+string BLOCK1 " div tr header footer nav main aside dt dd figure figcaption address center option details summary "
+string E_AMP "amp"
+string E_LT "lt"
+string E_GT "gt"
+string E_QUOT "quot"
+string E_APOS "apos"
+string E_NBSP "nbsp"
+string E_MDASH "mdash"
+string E_NDASH "ndash"
+string E_COPY "copy"
+string E_HELLIP "hellip"
+string E_RSQUO "rsquo"
+string E_LSQUO "lsquo"
+string E_ASCII " bull=- middot=- raquo=> laquo=< rsaquo=> lsaquo=< times=x rarr=-> larr=<- trade=(TM) reg=(R) deg=deg shy= zwj= zwnj= ensp=  emsp=  thinsp=  half=1/2 frac12=1/2 frac14=1/4 cent=c euro=EUR pound=GBP yen=JPY sect=S para=P dagger=+ prime=' Prime=\" sbquo=, bdquo=\" "
+string E_RDQUO "rdquo"
+string E_LDQUO "ldquo"
+
+// ── small helpers ──
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func lower -> i32
+  param c
+  get c  push 65  ge  get c  push 90  le  and
+  if
+    get c  push 32  add  return
+  end
+  get c
+end
+
+// 1 if [p, e) begins with the lower-case string s, any case
+func startsci -> i32
+  param p
+  param e
+  param s
+  local i
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    get p  get i  add  get e  ge_u
+    if
+      push 0  return
+    end
+    get p  get i  add  load8  call lower  get c  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// where the lower-case s is in [p, e), any case; 0 if not
+func findci -> i32
+  param p
+  param e
+  param s
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  get e  get s  call startsci
+    if
+      get p  return
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// what the browser has to say (fetching, a failure): the terminal's,
+// where there is one; else the window's status line (block ~status,
+// footer `status: ~status`; the watch has no terminal, 2026-12-08)
+func tell
+  param p
+  param n
+  push F_TERM  call host_providers
+  if
+    get p  get n  call term_print
+  else
+    push SELF  push B_STATUS  get p  get n  call host_data_write  drop
+  end
+end
+
+func say
+  param s
+  get s  get s  call slen  call tell
+end
+
+// a line: prefix s, then n bytes at p
+func say2
+  param s
+  param p
+  param n
+  local k
+  get s  call slen  set k
+  push LINE  get s  get k  call mcopy
+  get n  push 200  gt
+  if
+    push 200  set n
+  end
+  push LINE  get k  add  get p  get n  call mcopy
+  push LINE  get k  get n  add  call tell
+end
+
+// ── the text being written (OUT) ──
+func put
+  param c
+  push S_OUTN  load  push OUT_MAX  ge
+  if
+    return
+  end
+  get c  push 32  gt
+  if
+    push S_CELL  push 0  store
+  end
+  push OUT  push S_OUTN  load  add  get c  store8
+  push S_OUTN  push S_OUTN  load  push 1  add  store
+end
+
+func puts
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call put
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func putdec
+  param v
+  local n
+  push NUMB  push 16  add  set n
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  block loop
+    get n  push NUMB  push 16  add  ge  branch 1
+    get n  load8  call put
+    get n  push 1  add  set n
+    jump 0
+  end end
+end
+
+// a character of the page: white space collapses (not in pre), and
+// line breaks asked for come before the next visible character
+// a byte of the page: UTF-8 put together, then folded to what the font
+// draws (fold)
+func emit
+  param c
+  push S_U8N  load
+  if
+    get c  push 0xC0  and  push 0x80  eq
+    if
+      push S_U8  push S_U8  load  push 6  shl  get c  push 63  and  or  store
+      push S_U8N  push S_U8N  load  push 1  sub  store
+      push S_U8N  load  eqz
+      if
+        push S_U8  load  call fold
+      end
+      return
+    end
+    // a sequence cut short: left out
+    push S_U8N  push 0  store
+  end
+  get c  push 0x80  lt
+  if
+    get c  call emit1  return
+  end
+  get c  push 0xE0  and  push 0xC0  eq
+  if
+    push S_U8  get c  push 31  and  store  push S_U8N  push 1  store  return
+  end
+  get c  push 0xF0  and  push 0xE0  eq
+  if
+    push S_U8  get c  push 15  and  store  push S_U8N  push 2  store  return
+  end
+  get c  push 0xF8  and  push 0xF0  eq
+  if
+    push S_U8  get c  push 7  and  store  push S_U8N  push 3  store  return
+  end
+end
+
+// one character (its code u) as the 8x16 font can draw it: ASCII as it
+// is; a Latin letter with a mark as the plain letter (e, c, n, ss, ae);
+// quotes, dashes, the ellipsis as ASCII; a letter of another script
+// (Cyrillic, Greek, Chinese ...) is left out: the font has none
+func fold
+  param u
+  local c
+  get u  push 128  lt
+  if
+    get u  call emit1  return
+  end
+  get u  push 160  eq
+  if
+    push 32  call emit1
+    return
+  end
+  get u  push 198  eq
+  if
+    push 65  call emit1
+    push 69  call emit1
+    return
+  end
+  get u  push 230  eq
+  if
+    push 97  call emit1
+    push 101  call emit1
+    return
+  end
+  get u  push 223  eq
+  if
+    push 115  call emit1
+    push 115  call emit1
+    return
+  end
+  get u  push 338  eq
+  if
+    push 79  call emit1
+    push 69  call emit1
+    return
+  end
+  get u  push 339  eq
+  if
+    push 111  call emit1
+    push 101  call emit1
+    return
+  end
+  get u  push 208  eq
+  if
+    push 68  call emit1
+    return
+  end
+  get u  push 240  eq
+  if
+    push 100  call emit1
+    return
+  end
+  get u  push 222  eq
+  if
+    push 84  call emit1
+    push 104  call emit1
+    return
+  end
+  get u  push 254  eq
+  if
+    push 116  call emit1
+    push 104  call emit1
+    return
+  end
+  get u  push 216  eq
+  if
+    push 79  call emit1
+    return
+  end
+  get u  push 248  eq
+  if
+    push 111  call emit1
+    return
+  end
+  get u  push 321  eq
+  if
+    push 76  call emit1
+    return
+  end
+  get u  push 322  eq
+  if
+    push 108  call emit1
+    return
+  end
+  get u  push 272  eq
+  if
+    push 68  call emit1
+    return
+  end
+  get u  push 273  eq
+  if
+    push 100  call emit1
+    return
+  end
+  get u  push 305  eq
+  if
+    push 105  call emit1
+    return
+  end
+  get u  push 215  eq
+  if
+    push 120  call emit1
+    return
+  end
+  get u  push 247  eq
+  if
+    push 47  call emit1
+    return
+  end
+  get u  push 8216  eq
+  if
+    push 39  call emit1
+    return
+  end
+  get u  push 8217  eq
+  if
+    push 39  call emit1
+    return
+  end
+  get u  push 8218  eq
+  if
+    push 39  call emit1
+    return
+  end
+  get u  push 8242  eq
+  if
+    push 39  call emit1
+    return
+  end
+  get u  push 8220  eq
+  if
+    push 34  call emit1
+    return
+  end
+  get u  push 8221  eq
+  if
+    push 34  call emit1
+    return
+  end
+  get u  push 8222  eq
+  if
+    push 34  call emit1
+    return
+  end
+  get u  push 8211  eq
+  if
+    push 45  call emit1
+    return
+  end
+  get u  push 8212  eq
+  if
+    push 45  call emit1
+    return
+  end
+  get u  push 8722  eq
+  if
+    push 45  call emit1
+    return
+  end
+  get u  push 8208  eq
+  if
+    push 45  call emit1
+    return
+  end
+  get u  push 8209  eq
+  if
+    push 45  call emit1
+    return
+  end
+  get u  push 8230  eq
+  if
+    push 46  call emit1
+    push 46  call emit1
+    push 46  call emit1
+    return
+  end
+  get u  push 8226  eq
+  if
+    push 42  call emit1
+    return
+  end
+  get u  push 183  eq
+  if
+    push 46  call emit1
+    return
+  end
+  get u  push 169  eq
+  if
+    push 40  call emit1
+    push 99  call emit1
+    push 41  call emit1
+    return
+  end
+  get u  push 174  eq
+  if
+    push 40  call emit1
+    push 114  call emit1
+    push 41  call emit1
+    return
+  end
+  get u  push 8482  eq
+  if
+    push 84  call emit1
+    push 77  call emit1
+    return
+  end
+  get u  push 8594  eq
+  if
+    push 45  call emit1
+    push 62  call emit1
+    return
+  end
+  get u  push 8592  eq
+  if
+    push 60  call emit1
+    push 45  call emit1
+    return
+  end
+  get u  push 171  eq
+  if
+    push 60  call emit1
+    push 60  call emit1
+    return
+  end
+  get u  push 187  eq
+  if
+    push 62  call emit1
+    push 62  call emit1
+    return
+  end
+  get u  push 176  eq
+  if
+    push 111  call emit1
+    return
+  end
+  get u  push 8364  eq
+  if
+    push 69  call emit1
+    push 85  call emit1
+    push 82  call emit1
+    return
+  end
+  get u  push 163  eq
+  if
+    push 71  call emit1
+    push 66  call emit1
+    push 80  call emit1
+    return
+  end
+  get u  push 165  eq
+  if
+    push 74  call emit1
+    push 80  call emit1
+    push 89  call emit1
+    return
+  end
+  get u  push 8201  eq
+  if
+    push 32  call emit1
+    return
+  end
+  get u  push 8194  eq
+  if
+    push 32  call emit1
+    return
+  end
+  get u  push 8195  eq
+  if
+    push 32  call emit1
+    return
+  end
+  get u  push 8239  eq
+  if
+    push 32  call emit1
+    return
+  end
+  get u  push 189  eq
+  if
+    push 49  call emit1
+    push 47  call emit1
+    push 50  call emit1
+    return
+  end
+  get u  push 188  eq
+  if
+    push 49  call emit1
+    push 47  call emit1
+    push 52  call emit1
+    return
+  end
+  get u  push 190  eq
+  if
+    push 51  call emit1
+    push 47  call emit1
+    push 52  call emit1
+    return
+  end
+  get u  push 8240  eq
+  if
+    push 37  call emit1
+    push 46  call emit1
+    return
+  end
+  get u  push 0xC0  ge  get u  push 0x250  lt  and
+  if
+    push FOLD1  get u  push 0xC0  sub  add  load8  set c
+  end
+  get u  push 0x1E00  ge  get u  push 0x1F00  lt  and
+  if
+    push FOLD2  get u  push 0x1E00  sub  add  load8  set c
+  end
+  get c  push 0  gt  get c  push 46  ne  and
+  if
+    get c  call emit1
+  end
+end
+
+// an ASCII byte into the text
+func emit1
+  param c
+  local i
+  // the page's own [ ] would read as buttons
+  get c  push 91  eq
+  if
+    push 40  set c
+  end
+  get c  push 93  eq
+  if
+    push 41  set c
+  end
+  get c  push 32  or  push 97  ge  get c  push 32  or  push 122  le  and
+  if
+    push S_ALNUM  push 1  store
+  end
+  get c  push 32  or  push 97  ge  get c  push 32  or  push 122  le  and
+  get c  push 48  ge  get c  push 57  le  and  or
+  if
+    // words after a link's button: a button alone on its line goes back
+    // to words in the sentence (its button comes under the line); after
+    // a row of buttons the words start a line of their own
+    push S_AFTERB  load  push S_LBTN  load  eqz  and  push S_PRE  load  eqz  and  push S_NL  load  eqz  and
+    if
+      push S_AFTERB  push 0  store
+      call unbutton
+    end
+  end
+  push S_PRE  load
+  if
+    get c  push 13  eq
+    if
+      return
+    end
+    call flush_nl
+    get c  call put
+    return
+  end
+  get c  push 33  lt
+  if
+    push S_SP  push 1  store
+    return
+  end
+  call flush_nl
+  push S_SP  load
+  if
+    push S_OUTN  load
+    if
+      push 32  call put
+    end
+    push S_SP  push 0  store
+  end
+  get c  call put
+end
+
+func emits
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call emit
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+// the line breaks owed, written
+func flush_nl
+  local i
+  push S_NL  load  eqz
+  if
+    return
+  end
+  // inside a link's button: a space, not a new line
+  push S_LBTN  load
+  if
+    push S_NL  push 0  store
+    push S_SP  push 1  store
+    return
+  end
+  push S_AFTERB  push 0  store
+  push S_OUTN  load
+  if
+    call qflush
+    block loop
+      get i  push S_NL  load  ge  branch 1
+      push 10  call put
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  push S_NL  push 0  store
+  push S_SP  push 0  store
+end
+
+// link k (1 up) is the next [ on the page
+func ordadd
+  param k
+  push S_NORD  load  push ORD_MAX  lt
+  if
+    push ORD  push S_NORD  load  push 4  mul  add  get k  store
+    push S_NORD  push S_NORD  load  push 1  add  store
+  end
+end
+
+// a link's words (n bytes at s, 0 after not needed) waiting for their
+// button under the line; link k
+func qadd
+  param s
+  param n
+  param k
+  local d
+  local i
+  local c
+  push S_NLQ  load  push LQ_MAX  ge
+  if
+    return
+  end
+  push LWORD  push S_NLQ  load  push 64  mul  add  set d
+  get d  push 0  store8
+  block loop
+    get i  get n  ge  branch 1
+    get s  get i  add  load8  set c
+    get c  push 33  lt
+    if
+      push 32  set c
+    end
+    // no leading blanks, no two together, at most 58
+    get c  push 32  eq  get d  load8  eqz  get d  get d  load8  add  load8  push 32  eq  or  and  eqz
+    if
+      get d  load8  push 58  lt
+      if
+        get d  get d  load8  add  push 1  add  get c  store8
+        get d  get d  load8  push 1  add  store8
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get d  load8
+  if
+    get d  get d  load8  add  load8  push 32  eq
+    if
+      get d  get d  load8  push 1  sub  store8
+    end
+  end
+  get d  load8  eqz
+  if
+    return
+  end
+  push LQ  push S_NLQ  load  push 4  mul  add  get k  store
+  push S_NLQ  push S_NLQ  load  push 1  add  store
+end
+
+// how many characters a row of buttons may take: the window's width in
+// characters, less a margin, at most 72 (wider rows cut their labels)
+func row_max -> i32
+  local n
+  local f
+  push SELF  push K_FS  push 8  call host_cas10_get  set f
+  get f  push 8  lt
+  if
+    push 8  set f
+  end
+  push SELF  push K_W  push 520  call host_cas10_get  get f  div_u  push 6  sub  set n
+  get n  push 72  gt
+  if
+    push 72  set n
+  end
+  get n  push 20  lt
+  if
+    push 20  set n
+  end
+  get n
+end
+
+// the buttons waiting, rows of them under the line just ended
+func qflush
+  local j
+  local n
+  local d
+  local i
+  push S_NLQ  load  eqz
+  if
+    return
+  end
+  push 10  call put
+  push S_ROWK  push 0  store
+  block loop
+    get j  push S_NLQ  load  ge  branch 1
+    push LWORD  get j  push 64  mul  add  set d
+    get n
+    if
+      get n  get d  load8  add  push 6  add  call row_max  gt
+      if
+        push 10  call put
+        push 0  set n
+      else
+        push 32  call put  push 32  call put
+      end
+    end
+    push 91  call put  push 32  call put
+    push 0  set i
+    block loop
+      get i  get d  load8  ge  branch 1
+      get d  push 1  add  get i  add  load8  call put
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push 32  call put  push 93  call put
+    push LQ  get j  push 4  mul  add  load  call ordadd
+    get n  get d  load8  add  push 6  add  set n
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push S_NLQ  push 0  store
+end
+
+// words came after a link's button: alone on its line, the button goes
+// back to words (queued for a button under the line); else a new line
+func unbutton
+  local b
+  local e
+  local n
+  local t
+  local k
+  push S_LBS  load  set b
+  push S_LBE  load  set e
+  get b
+  if
+    push OUT  get b  add  push 1  sub  load8  push 10  ne
+    if
+      push 1  call brk
+      return
+    end
+  end
+  // [ words ] from b to e, then what came after it (t bytes)
+  get e  get b  sub  push 4  sub  set n
+  push S_OUTN  load  get e  sub  set t
+  get n  push 1  lt  push S_NORD  load  push 1  lt  or  get t  push 0  lt  or
+  if
+    push 1  call brk
+    return
+  end
+  push S_NORD  push S_NORD  load  push 1  sub  store
+  push S_ROWK  push 0  store
+  push S_PICE  push -1  store
+  push ORD  push S_NORD  load  push 4  mul  add  load  set k
+  push OUT  get b  add  push 2  add  get n  get k  call qadd
+  push OUT  get b  add  push OUT  get b  add  push 2  add  get n  call mcopy
+  push OUT  get b  add  get n  add  push OUT  get e  add  get t  call mcopy
+  push S_OUTN  get b  get n  add  get t  add  store
+end
+
+// a break of n lines (1 or 2) before what comes next
+func brk
+  param n
+  push S_NL  load  get n  lt
+  if
+    push S_NL  get n  store
+  end
+end
+
+func utf8put
+  param u
+  get u  call fold
+end
+
+// 1 if the name [p, p+n) is the string s
+func nameis -> i32
+  param p
+  param n
+  param s
+  get s  call slen  get n  ne
+  if
+    push 0  return
+  end
+  get p  get p  get n  add  get s  call startsci
+end
+
+// an entity at p (just past &): the character emitted; the position
+// past it (past the ;), or p if it is not one
+func entity -> i32
+  param p
+  param e
+  local q
+  local n
+  local v
+  local d
+  get p  set q
+  block loop
+    get q  get e  ge_u  branch 1
+    get q  load8  push 59  eq  branch 1
+    get q  get p  sub  push 10  gt  branch 1
+    get q  push 1  add  set q
+    jump 0
+  end end
+  get q  get e  ge_u
+  if
+    get p  return
+  end
+  get q  load8  push 59  ne
+  if
+    get p  return
+  end
+  get q  get p  sub  set n
+  get p  load8  push 35  eq
+  if
+    get p  push 1  add  load8  call lower  push 120  eq
+    if
+      get p  push 2  add  set d
+      block loop
+        get d  get q  ge_u  branch 1
+        get d  load8  call lower  set n
+        get n  push 48  ge  get n  push 57  le  and
+        if
+          get v  push 4  shl  get n  push 48  sub  or  set v
+        else
+          get v  push 4  shl  get n  push 87  sub  or  set v
+        end
+        get d  push 1  add  set d
+        jump 0
+      end end
+    else
+      get p  push 1  add  set d
+      block loop
+        get d  get q  ge_u  branch 1
+        get v  push 10  mul  get d  load8  push 48  sub  add  set v
+        get d  push 1  add  set d
+        jump 0
+      end end
+    end
+    get v  push 0  gt  get v  push 0x110000  lt  and
+    if
+      get v  call utf8put
+    end
+    get q  push 1  add  return
+  end
+  get p  get n  push E_AMP  call nameis
+  if
+    push 38  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_LT  call nameis
+  if
+    push 60  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_GT  call nameis
+  if
+    push 62  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_QUOT  call nameis
+  if
+    push 34  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_APOS  call nameis
+  if
+    push 39  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_NBSP  call nameis
+  if
+    push 32  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_MDASH  call nameis
+  if
+    push 0x2014  call utf8put  get q  push 1  add  return
+  end
+  get p  get n  push E_NDASH  call nameis
+  if
+    push 0x2013  call utf8put  get q  push 1  add  return
+  end
+  get p  get n  push E_COPY  call nameis
+  if
+    push 0xA9  call utf8put  get q  push 1  add  return
+  end
+  get p  get n  push E_HELLIP  call nameis
+  if
+    push 0x2026  call utf8put  get q  push 1  add  return
+  end
+  get p  get n  push E_RSQUO  call nameis  get p  get n  push E_LSQUO  call nameis  or
+  if
+    push 39  call emit  get q  push 1  add  return
+  end
+  get p  get n  push E_RDQUO  call nameis  get p  get n  push E_LDQUO  call nameis  or
+  if
+    push 34  call emit  get q  push 1  add  return
+  end
+  // the rest the font can show as plain letters: " name=letters " in
+  // E_ASCII (&bull; was shown as it came)
+  get p  get n  call ent_ascii
+  if
+    get q  push 1  add  return
+  end
+  get p
+end
+
+// an entity's name at p (n letters) found in E_ASCII: its letters put
+// out, 1; else 0
+func ent_ascii -> i32
+  param p
+  param n
+  local t
+  local i
+  push E_ASCII  set t
+  block loop
+    get t  load8  eqz  branch 1
+    get t  load8  push 32  eq
+    if
+      // a name starts after the blank: all n letters, then =
+      push 0  set i
+      block loop
+        get i  get n  ge  branch 1
+        get t  push 1  add  get i  add  load8  get p  get i  add  load8  ne  branch 1
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get i  get n  eq  get t  push 1  add  get n  add  load8  push 61  eq  and
+      if
+        get t  push 2  add  get n  add  set t
+        block loop
+          get t  load8  push 32  eq  branch 1
+          get t  load8  eqz  branch 1
+          get t  load8  call emit
+          get t  push 1  add  set t
+          jump 0
+        end end
+        push 1  return
+      end
+    end
+    get t  push 1  add  set t
+    jump 0
+  end end
+  push 0
+end
+
+// ── addresses: made absolute by http.nb (http_resolve) ──
+
+// v in decimal at d: how many digits
+func dec_at -> i32
+  param d
+  param v
+  local n
+  local i
+  push NUMB  push 16  add  set n
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  push NUMB  push 16  add  get n  sub  set i
+  get d  get n  get i  call mcopy
+  get i
+end
+
+func emit_dec
+  param v
+  local n
+  push NUMB  get v  call dec_at  set n
+  push NUMB  push 32  add  push NUMB  get n  call mcopy
+  push 0  set v
+  block loop
+    get v  get n  ge  branch 1
+    push NUMB  push 32  add  get v  add  load8  call emit
+    get v  push 1  add  set v
+    jump 0
+  end end
+end
+
+string C_OPEN "<!--"
+string C_CLOSE "-->"
+
+// past a comment (<!-- ... -->) or a <!...> declaration at p
+func skip_bang -> i32
+  param p
+  param e
+  local q
+  get p  get e  push C_OPEN  call startsci
+  if
+    get p  push 4  add  get e  push C_CLOSE  call findci  set q
+    get q  eqz
+    if
+      get e  return
+    end
+    get q  push 3  add  return
+  end
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 62  eq  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  push 1  add
+end
+
+// href (n bytes) made absolute against the page's address (URLB) into
+// dst (up to 250 bytes): its length, 0 if it is not a link to follow (#,
+// mailto:, javascript:). http.nb does it, for every module the same.
+func resolve -> i32
+  param h
+  param n
+  param dst
+  get n  push 500  gt
+  if
+    push 500  set n
+  end
+  push TMPU  get h  get n  call mcopy
+  push TMPU  get n  add  push 0  store8
+  push URLB  push TMPU  get dst  push 251  call http_resolve
+end
+
+// ── HTML to text ──
+// the value of attribute name in the tag text [p, e) into ATTR: its length, -1 if none
+func attr -> i32
+  param p
+  param e
+  param name
+  local q
+  local k
+  local c
+  local nl
+  get name  call slen  set nl
+  block loop
+    get p  get e  ge_u  branch 1
+    // an attribute name starts after white space
+    get p  load8  push 33  lt
+    if
+      get p  push 1  add  get e  get name  call startsci
+      if
+        get p  push 1  add  get nl  add  set q
+        block loop
+          get q  get e  ge_u  branch 1
+          get q  load8  push 33  ge  branch 1
+          get q  push 1  add  set q
+          jump 0
+        end end
+        get q  get e  lt_u
+        if
+          get q  load8  push 61  eq
+          if
+            get q  push 1  add  set q
+            block loop
+              get q  get e  ge_u  branch 1
+              get q  load8  push 33  ge  branch 1
+              get q  push 1  add  set q
+              jump 0
+            end end
+            push 0  set c
+            get q  get e  lt_u
+            if
+              get q  load8  push 34  eq  get q  load8  push 39  eq  or
+              if
+                get q  load8  set c
+                get q  push 1  add  set q
+              end
+            end
+            push 0  set k
+            block loop
+              get q  get e  ge_u  branch 1
+              get c
+              if
+                get q  load8  get c  eq  branch 2
+              else
+                get q  load8  push 33  lt  branch 2
+                get q  load8  push 62  eq  branch 2
+              end
+              get k  push 500  lt
+              if
+                push ATTR  get k  add  get q  load8  store8
+                get k  push 1  add  set k
+              end
+              get q  push 1  add  set q
+              jump 0
+            end end
+            push ATTR  get k  add  push 0  store8
+            get k  return
+          end
+        end
+      end
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push -1
+end
+
+// 1 if the tag name in TAG (n bytes) is in the list s (" a b c ")
+func inlist -> i32
+  param n
+  param s
+  push TAG  get n  get s  call inlist_at
+end
+
+// 1 if the n bytes at w are a word of the list s (" a b c "), any case
+func inlist_at -> i32
+  param w
+  param n
+  param s
+  local p
+  local e
+  get s  get s  call slen  add  set e
+  get s  set p
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 32  eq
+    if
+      get p  push 1  add  get e  get w  call startsci
+      if
+        get p  push 1  add  get n  add  load8  push 32  eq
+        if
+          push 1  return
+        end
+      end
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// [p, e) HTML into OUT, with LINKS
+// where the page's main part begins (its tag's <), its end in S_MAINE;
+// 0 if the page does not say
+func find_main -> i32
+  param p
+  param e
+  local s
+  local t
+  local n
+  local k
+  get p  get e  push W_MAIN  call findci  set s
+  get s
+  if
+    get s  push 5  add  load8  call isname
+    if
+      push 0  set s
+    end
+  end
+  get s  eqz
+  if
+    // role=main, role="main" or role='main'
+    get p  set k
+    block loop
+      get k  get e  push W_RMAIN  call findci  set k
+      get k  eqz  branch 1
+      get k  push 5  add  set t
+      get t  load8  push 34  eq  get t  load8  push 39  eq  or
+      if
+        get t  push 1  add  set t
+      end
+      get t  get e  push W_MAINV  call startsci
+      if
+        get t  push 4  add  load8  call isname  eqz  branch 2
+      end
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get k
+    if
+      // back to its tag's <
+      block loop
+        get k  get p  le  branch 1
+        get k  load8  push 60  eq  branch 1
+        get k  push 1  sub  set k
+        jump 0
+      end end
+      get k  load8  push 60  eq
+      if
+        get k  set s
+      end
+    end
+  end
+  get s  eqz
+  if
+    get p  get e  push W_ARTICLE  call findci  set s
+    get s
+    if
+      get s  push 8  add  load8  call isname
+      if
+        push 0  set s
+      end
+    end
+  end
+  get s  eqz
+  if
+    push 0  return
+  end
+  // its name into TAG, its > found, then its end
+  get s  push 1  add  set k
+  block loop
+    get k  get e  ge_u  branch 1
+    get k  load8  call isname  eqz  branch 1
+    push TAG  get n  add  get k  load8  call lower  store8
+    get n  push 1  add  set n
+    get k  push 1  add  set k
+    get n  push 30  ge  branch 1
+    jump 0
+  end end
+  push TAG  get n  add  push 0  store8
+  get n  eqz
+  if
+    push 0  return
+  end
+  block loop
+    get k  get e  ge_u  branch 1
+    get k  load8  push 62  eq  branch 1
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get k  get e  ge_u
+  if
+    push 0  return
+  end
+  get k  push 1  add  get e  get n  call skip_elem  set t
+  get t  eqz
+  if
+    get e  set t
+  end
+  push S_MAINE  get t  store
+  get s
+end
+
+export func render_html
+  param p
+  param e
+  local i
+  local m
+  push S_OUTN  push 0  store
+  push S_SP  push 0  store
+  push S_NL  push 0  store
+  push S_PRE  push 0  store
+  push S_INA  push 0  store
+  push S_NLINK  push 0  store
+  push S_TITLEN  push 0  store
+  // the controls: their values kept when the page is drawn again
+  push S_KEEP  load
+  if
+    push S_KEEPN  push S_NCTL  load  store
+  else
+    push S_KEEPN  push 0  store
+  end
+  push S_NCTL  push 0  store
+  push S_NFORM  push 0  store
+  push S_FORM  push -1  store
+  push S_OPTN  push 0  store
+  push S_DEEP  push 0  store
+  push S_NSIDE  push 0  store
+  push S_U8N  push 0  store
+  push S_NORD  push 0  store
+  push S_NLQ  push 0  store
+  push S_NPIC  push 0  store
+  push S_LBTN  push 0  store
+  push S_AFTERB  push 0  store
+  push S_LPIC  push 0  store
+  push S_ROWK  push 0  store
+  push S_JOINED  push 0  store
+  push S_PICE  push -1  store
+  push S_LDEP  push 0  store
+  push S_LNEST  push 0  store
+  push S_CELL  push 0  store
+  push S_PICON  push SELF  push K_PICS  push 1  call host_cas10_get  store
+  // the main part first: menus, footers, banners and cookie notices
+  // are kept aside and come after it (footer reader: 0 shows the page
+  // in its own order)
+  push S_SIDE  push SELF  push K_READER  push 1  call host_cas10_get  store
+  // the part the page calls its main one (<main>, role="main", else its
+  // first <article>) first; what is before and after it comes after,
+  // with the menus (the BBC's and the Times' menus are plain divs)
+  push S_SIDE  load
+  if
+    get p  get e  call find_main  set m
+  end
+  get m
+  if
+    get m  push S_MAINE  load  call render_part
+    call link_close
+    push S_NSIDE  load  push SIDE_MAX  push 1  sub  lt
+    if
+      push SIDES  push S_NSIDE  load  push 8  mul  add  get p  store
+      push SIDES  push S_NSIDE  load  push 8  mul  add  push 4  add  get m  store
+      push SIDES  push S_NSIDE  load  push 8  mul  add  push 8  add  push S_MAINE  load  store
+      push SIDES  push S_NSIDE  load  push 8  mul  add  push 12  add  get e  store
+      push S_NSIDE  push S_NSIDE  load  push 2  add  store
+    end
+  else
+    get p  get e  call render_part
+    call link_close
+  end
+  push S_SIDE  push 0  store
+  push S_NSIDE  load
+  if
+    push 2  call brk
+    push M_MORE  call emits
+    push 2  call brk
+    push S_FORM  push -1  store
+    block loop
+      get i  push S_NSIDE  load  ge  branch 1
+      push SIDES  get i  push 8  mul  add  load  push SIDES  get i  push 8  mul  add  push 4  add  load  call render_part
+      call link_close
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  // the last buttons waiting
+  push 1  call brk
+  call flush_nl
+end
+
+// a button of kind k (1 a link, 2 a form's) about to start a line: put
+// on the row of the same kind just before it instead, if that row ends
+// where we are (nothing but one line break between) and has room. 1 if
+// joined (a blank written), else 0
+func row_join -> i32
+  param k
+  push S_ROWK  load  get k  ne  push S_ROWN  load  push 6  ge  or
+  push S_ROWE  load  push S_ROWS  load  sub  call row_max  push 8  sub  gt  or
+  if
+    push 0  return
+  end
+  push S_OUTN  load  push S_ROWE  load  eq  push S_NL  load  push 3  lt  and
+  push S_OUTN  load  push S_ROWE  load  push 1  add  eq  push OUT  push S_ROWE  load  add  load8  push 10  eq  and  push S_NL  load  eqz  and  or
+  eqz
+  if
+    push 0  return
+  end
+  push S_OUTN  push S_ROWE  load  store
+  push S_NL  push 0  store
+  push S_SP  push 0  store
+  push 32  call put
+  push S_JOINED  push 1  store
+  push 1
+end
+
+// a button of kind k that began at b has ended: the row it is on noted;
+// joined to a row that grew too long, it starts the next line instead
+func row_end
+  param k
+  param b
+  push S_JOINED  load
+  if
+    push S_OUTN  load  push S_ROWS  load  sub  call row_max  gt
+    if
+      push OUT  get b  add  push 1  sub  push 10  store8
+      push S_ROWS  get b  store
+      push S_ROWN  push 1  store
+    else
+      push S_ROWN  push S_ROWN  load  push 1  add  store
+    end
+  else
+    push S_ROWS  get b  store
+    push S_ROWN  push 1  store
+  end
+  push S_ROWE  push S_OUTN  load  store
+  push S_ROWK  get k  store
+  push S_JOINED  push 0  store
+end
+
+// a link begins (S_INA): on a line of its own (or after a link's
+// button, with nothing but blanks between) it is a button of its words;
+// in a sentence its words stay there (S_LAT: where they begin)
+func link_open
+  local i
+  push S_LPIC  push 0  store
+  push S_ALNUM  push 0  store
+  push S_LBTN  push 0  store
+  push S_OUTN  load  set i
+  block loop
+    get i  eqz  branch 1
+    push OUT  get i  add  push 1  sub  load8  push 10  eq  branch 1
+    get i  push 1  sub  set i
+    jump 0
+  end end
+  // a list's "- " left out: the button says it
+  push S_OUTN  load  get i  sub  push 1  eq  push OUT  get i  add  load8  push 45  eq  and  push S_NL  load  eqz  and
+  if
+    push S_OUTN  get i  store
+    push S_SP  push 0  store
+  end
+  push S_CELL  load  push S_OUTN  load  get i  ne  and  push S_NL  load  eqz  and
+  if
+    push 1  call brk
+  end
+  push S_OUTN  load  get i  eq  push S_NL  load  or  push S_AFTERB  load  or
+  if
+    push S_AFTERB  load  push S_NL  load  eqz  and
+    if
+      push 32  call put
+      push S_JOINED  push 1  store
+    else
+      push 1  call row_join  eqz
+      if
+        call flush_nl
+      end
+    end
+    push S_SP  push 0  store
+    push S_LBS  push S_OUTN  load  store
+    push 91  call put  push 32  call put
+    push S_LBTN  push 1  store
+    push S_INA  load  call ordadd
+  end
+  push S_AFTERB  push 0  store
+  push S_LAT  push S_OUTN  load  store
+end
+
+// the link ends: its button closed, or its words queued for a button
+// under the line; words the font cannot draw (or none): its site
+func link_close
+  local u
+  push S_INA  load  eqz
+  if
+    return
+  end
+  push LINKS  push S_INA  load  push 1  sub  push LINK_SZ  mul  add  push 1  add  set u
+  push S_LBTN  load
+  if
+    push S_ALNUM  load  eqz
+    if
+      get u  call host_of
+      if
+        push S_OUTN  push S_LBS  load  push 2  add  store
+        push S_SP  push 0  store
+        push HOSTB  call emits
+      end
+    end
+    push S_LBTN  push 0  store
+    push 32  call put  push 93  call put
+    push 1  push S_LBS  load  call row_end
+    push S_LBE  push S_OUTN  load  store
+    push S_AFTERB  push 1  store
+    push S_SP  push 0  store
+  else
+    // a picture that is the whole link: the picture is its button
+    push S_LPIC  load  push S_ALNUM  load  eqz  and  eqz
+    if
+      push S_ALNUM  load
+      if
+        push OUT  push S_LAT  load  add  push S_OUTN  load  push S_LAT  load  sub  push S_INA  load  call qadd
+      else
+        get u  call host_of
+        if
+          push HOSTB  push HOSTB  call slen  push S_INA  load  call qadd
+        end
+      end
+    end
+  end
+  push S_INA  push 0  store
+end
+
+// [p, e) HTML into OUT (one part of the page)
+func render_part
+  param p
+  param e
+  local q
+  local c
+  local n
+  local close
+  local t
+  local k
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  set c
+    get c  push 38  eq
+    if
+      get p  push 1  add  get e  call entity  set q
+      get q  get p  push 1  add  eq
+      if
+        push 38  call emit
+      end
+      get q  set p
+      jump 1
+    end
+    get c  push 60  ne
+    if
+      get c  call emit
+      get p  push 1  add  set p
+      jump 1
+    end
+    // a comment or <!doctype>
+    get p  push 1  add  load8  push 33  eq
+    if
+      get p  get e  call skip_bang  set p
+      jump 1
+    end
+    // a tag: its name, lower case, into TAG
+    get p  push 1  add  set q
+    push 0  set close
+    get q  get e  lt_u
+    if
+      get q  load8  push 47  eq
+      if
+        push 1  set close
+        get q  push 1  add  set q
+      end
+    end
+    push 0  set n
+    block loop
+      get q  get e  ge_u  branch 1
+      get q  load8  call lower  set c
+      get c  push 97  ge  get c  push 122  le  and  get c  push 48  ge  get c  push 57  le  and  or  eqz  branch 1
+      get n  push 15  lt
+      if
+        push TAG  get n  add  get c  store8
+        get n  push 1  add  set n
+      end
+      get q  push 1  add  set q
+      jump 0
+    end end
+    push TAG  get n  add  push 0  store8
+    // the end of the tag: a > inside a quoted value is not it (CNN's
+    // data-...-html="<span>..." showed the rest of the tag as words)
+    get q  set t
+    block loop
+      get t  get e  ge_u  branch 1
+      get t  load8  push 62  eq  branch 1
+      get t  load8  push 61  eq
+      if
+        // after =, blanks, then a quote: on to its pair
+        get t  push 1  add  set t
+        block loop
+          get t  get e  ge_u  branch 1
+          get t  load8  push 32  gt  branch 1
+          get t  push 1  add  set t
+          jump 0
+        end end
+        get t  get e  lt_u
+        if
+          get t  load8  set k
+          get k  push 34  eq  get k  push 39  eq  or
+          if
+            get t  push 1  add  set t
+            block loop
+              get t  get e  ge_u  branch 1
+              get t  load8  get k  eq  branch 1
+              get t  push 1  add  set t
+              jump 0
+            end end
+            get t  get e  lt_u
+            if
+              get t  push 1  add  set t
+            end
+          end
+        end
+        push 0  set k
+        jump 1
+      end
+      get t  push 1  add  set t
+      jump 0
+    end end
+    get n  eqz
+    if
+      push 60  call emit
+      get p  push 1  add  set p
+      jump 1
+    end
+    // a menu, footer, banner or cookie notice: kept for after the main
+    // part (1), or hidden by the page itself and dropped (2)
+    get close  eqz
+    if
+      get q  get t  get n  call is_side  set k
+      // kept for after only while the main part is read; what the page
+      // hides is dropped everywhere
+      get k  push 1  eq  push S_SIDE  load  eqz  and
+      if
+        push 0  set k
+      end
+      get k
+      if
+        get p  get t  get e  get n  get k  call side_add  set p
+        jump 2
+      end
+    end
+    get close  eqz
+    if
+      // whose content is not shown: skipped to its closing tag
+      push TAG  get n  push T_SCRIPT  call nameis  push TAG  get n  push T_STYLE  call nameis  or
+      push TAG  get n  push T_NOSCRIPT  call nameis  or  push TAG  get n  push T_TEMPLATE  call nameis  or
+      push TAG  get n  push T_SVG  call nameis  or
+      if
+        push LINE  push 60  store8
+        push LINE  push 1  add  push 47  store8
+        push LINE  push 2  add  push TAG  get n  call mcopy
+        push LINE  push 2  add  get n  add  push 0  store8
+        get t  get e  push LINE  call findci  set k
+        get k  eqz
+        if
+          get e  set p
+        else
+          get k  set p
+        end
+        jump 2
+      end
+      push TAG  get n  push T_TITLE  call nameis
+      if
+        get t  push 1  add  set k
+        push LINE  push 60  store8  push LINE  push 1  add  push 47  store8
+        push LINE  push 2  add  push T_TITLE  push 5  call mcopy  push LINE  push 7  add  push 0  store8
+        get k  get e  push LINE  call findci  set q
+        get q
+        if
+          get q  get k  sub  set c
+          get c  push 200  gt
+          if
+            push 200  set c
+          end
+          push TITLE  get k  get c  call mcopy
+          push S_TITLEN  get c  store
+          get q  set p
+          jump 3
+        end
+      end
+    end
+    push TAG  get n  push T_BR  call nameis
+    if
+      push 1  call brk
+    end
+    // a table's cells apart
+    push TAG  get n  push T_TD  call nameis  push TAG  get n  push T_TH  call nameis  or
+    if
+      push S_SP  push 1  store
+      // a cell that begins with a link: the link is a button (its
+      // words would else be shown twice: in the line and under it)
+      push S_CELL  get close  eqz  store
+    end
+    // a list inside a list: no blank line around it
+    push TAG  get n  push T_UL  call nameis  push TAG  get n  push T_OL  call nameis  or
+    if
+      get close
+      if
+        push S_LDEP  push S_LDEP  load  push 1  sub  push 0  call imax  store
+      else
+        push S_LDEP  push S_LDEP  load  push 1  add  store
+      end
+      push S_LNEST  push S_LDEP  load  get close  eqz  sub  push 0  gt  store
+      push S_LNEST  load
+      if
+        push 1  call brk
+      end
+    else
+      push S_LNEST  push 0  store
+    end
+    get n  push BLOCK2  call inlist  push S_LNEST  load  eqz  and
+    if
+      push 2  call brk
+      push TAG  load8  push 104  eq  get n  push 2  eq  and  get close  eqz  and
+      if
+        push 35  call emit  push 32  call emit
+      end
+    end
+    get n  push BLOCK1  call inlist
+    if
+      push 1  call brk
+    end
+    get n  push MAIN_TAGS  call inlist
+    if
+      get close
+      if
+        push S_DEEP  load
+        if
+          push S_DEEP  push S_DEEP  load  push 1  sub  store
+        end
+      else
+        push S_DEEP  push S_DEEP  load  push 1  add  store
+      end
+    end
+    push TAG  get n  push T_PRE  call nameis
+    if
+      push S_PRE  get close  eqz  store
+    end
+    push TAG  get n  push T_LI  call nameis  get close  eqz  and
+    if
+      push 1  call brk
+      push 45  call emit  push 32  call emit
+    end
+    push TAG  get n  push T_IMG  call nameis
+    if
+      // a picture: drawn in the page (pic_add); else its words, plain
+      // inside a link, in ( ) elsewhere; never [ ], read as a button
+      get q  get t  call pic_add  eqz
+      if
+        get q  get t  push T_ALT  call attr  set k
+        get k  push 0  gt
+        if
+          push S_INA  load  eqz
+          if
+            push 40  call emit
+          end
+          push 0  set c
+          block loop
+            get c  get k  ge  branch 1
+            push ATTR  get c  add  load8  call emit
+            get c  push 1  add  set c
+            jump 0
+          end end
+          push S_INA  load  eqz
+          if
+            push 41  call emit
+          end
+        end
+      end
+    end
+    push TAG  get n  push T_A  call nameis
+    if
+      get close
+      if
+        call link_close
+      else
+        call link_close
+        get q  get t  push T_HREF  call attr  set k
+        get k  push 0  gt  push S_NLINK  load  push LINK_MAX  lt  and
+        if
+          // a link inside the page (#...) is only words
+          push ATTR  load8  push 35  ne
+          if
+            push ATTR  get k  push LINKS  push S_NLINK  load  push LINK_SZ  mul  add  push 1  add  call resolve  set c
+            get c
+            if
+              push LINKS  push S_NLINK  load  push LINK_SZ  mul  add  get c  store8
+              push LKIND  push S_NLINK  load  push 4  mul  add  push 0  store
+              push S_NLINK  push S_NLINK  load  push 1  add  store
+              push S_INA  push S_NLINK  load  store
+              call link_open
+            end
+          end
+        end
+      end
+    end
+    // forms: a box, a choice, a tick box, a button each a line
+    push TAG  get n  push T_FORM  call nameis
+    if
+      get close
+      if
+        push S_FORM  push -1  store
+      else
+        get q  get t  call form_open
+      end
+    end
+    get close  eqz
+    if
+      push TAG  get n  push T_INPUT  call nameis
+      if
+        get q  get t  get e  call ctl_input  set p
+        jump 2
+      end
+      push TAG  get n  push T_BUTTON  call nameis
+      if
+        get q  get t  get e  call ctl_button  set p
+        jump 2
+      end
+      push TAG  get n  push T_SELECT  call nameis
+      if
+        get q  get t  get e  call ctl_select  set p
+        jump 2
+      end
+      push TAG  get n  push T_TEXTAREA  call nameis
+      if
+        get q  get t  get e  call ctl_area  set p
+        jump 2
+      end
+    end
+    get t  push 1  add  set p
+    jump 0
+  end end
+end
+
+// ── forms (the person, 2026-12-07: "if there is a button then there is a
+// button, doesnt have to be like they wanted at all, just has to do the
+// job"). A box, a choice, a tick box and a button each get a number in
+// the links' numbering and a line of their own:
+//   [4 Search: hello ]       a box: a tap (or 4 and Enter) types into it
+//                            (field.nb); Enter keeps it and sends the form
+//   [5 on] Remember me       a tick box or radio (on / off): a tap flips it
+//   [6 Size: Large ]         a choice: a tap moves to the next one
+//   [7 Go ]                  a button: a tap sends the form
+// The form goes as the page asked: GET (the answers after ? in the
+// address) or POST (application/x-www-form-urlencoded) through http.nb;
+// a POST answered with a redirect is then fetched with GET. A value
+// changed redraws the page from the answer kept in RESP (S_KEEP: the
+// values stay). A button that only runs a script does nothing: NEos
+// runs no script; it says so.
+
+// the attribute name of the tag [q, t) into dst (at most max-1 bytes, a
+// 0 after): its length, -1 if there is none
+func aget -> i32
+  param q
+  param t
+  param name
+  param dst
+  param max
+  local k
+  get q  get t  get name  call attr  set k
+  get k  push 0  lt
+  if
+    get dst  push 0  store8
+    push -1  return
+  end
+  get k  get max  push 1  sub  gt
+  if
+    get max  push 1  sub  set k
+  end
+  get dst  push ATTR  get k  call mcopy
+  get dst  get k  add  push 0  store8
+  get k
+end
+
+// 1 if the tag [p, e) has the attribute name, with a value or without
+// (checked, selected)
+func has_attr -> i32
+  param p
+  param e
+  param name
+  local c
+  local nl
+  get name  call slen  set nl
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 33  lt
+    if
+      get p  push 1  add  get e  get name  call startsci
+      if
+        get p  push 1  add  get nl  add  get e  ge_u
+        if
+          push 1  return
+        end
+        get p  push 1  add  get nl  add  load8  set c
+        get c  push 33  lt  get c  push 61  eq  or  get c  push 47  eq  or  get c  push 62  eq  or
+        if
+          push 1  return
+        end
+      end
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+func streq -> i32
+  param a
+  param b
+  local i
+  block loop
+    get a  get i  add  load8  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get a  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// 1 if the 0-ended a is the lower-case s, any case
+func streqci -> i32
+  param a
+  param s
+  get a  call slen  get s  call slen  ne
+  if
+    push 0  return
+  end
+  get a  get a  get a  call slen  add  get s  call startsci
+end
+
+// the words of [p, e) without its tags, white space as one blank, into
+// dst (at most max-1 bytes, a 0 after; ] written as ) so a button's
+// label cannot end early): its length
+func textcopy -> i32
+  param p
+  param e
+  param dst
+  param max
+  local n
+  local sp
+  local c
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  set c
+    get c  push 60  eq
+    if
+      block loop
+        get p  get e  ge_u  branch 1
+        get p  load8  push 62  eq  branch 1
+        get p  push 1  add  set p
+        jump 0
+      end end
+      push 1  set sp
+    else
+      get c  push 33  lt
+      if
+        push 1  set sp
+      else
+        get n  get max  push 2  sub  lt
+        if
+          get sp  get n  push 0  gt  and
+          if
+            get dst  get n  add  push 32  store8
+            get n  push 1  add  set n
+          end
+          push 0  set sp
+          get c  push 93  eq
+          if
+            push 41  set c
+          end
+          get dst  get n  add  get c  store8
+          get n  push 1  add  set n
+        end
+      end
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+  get n
+end
+
+// a 0-ended text into the page, line ends and ] made harmless (a value
+// shown inside a button)
+func putsafe
+  param s
+  local c
+  local a
+  local d
+  // through emit, so its UTF-8 is folded to what the font draws (a
+  // label in another script would be blank bytes); S_LABOK: 1 if a
+  // letter or a digit was written
+  push S_ALNUM  load  set a
+  push S_ALNUM  push 0  store
+  push S_SP  push 0  store
+  push S_U8N  push 0  store
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    get c  push 93  eq
+    if
+      push 41  set c
+    end
+    get c  push 91  eq
+    if
+      push 40  set c
+    end
+    get c  push 48  ge  get c  push 57  le  and
+    if
+      push 1  set d
+    end
+    get c  call emit
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push S_U8N  push 0  store
+  push S_SP  push 0  store
+  push S_LABOK  push S_ALNUM  load  get d  or  store
+  push S_ALNUM  get a  store
+end
+
+// the control's words, or its name when they have none the font can
+// draw (a label in another script), or Go for a button with neither
+func putlab
+  param c
+  get c  push C_LAB  add  call putsafe
+  push S_LABOK  load
+  if
+    return
+  end
+  get c  push C_NAME  add  call putsafe
+  push S_LABOK  load
+  if
+    return
+  end
+  get c  push C_KIND  add  load  push 6  eq
+  if
+    push M_GO  call puts
+  end
+end
+
+// a new control of kind kd (1 box, 2 password, 3 hidden, 4 tick box,
+// 5 radio, 6 button, 7 choice, 8 text area); shown: it takes a number
+// like a link's. Its entry, 0 if the tables are full
+func new_ctl -> i32
+  param kd
+  param shown
+  local i
+  local c
+  push S_NCTL  load  set i
+  get i  push CTL_MAX  ge
+  if
+    push 0  return
+  end
+  get shown  push S_NLINK  load  push LINK_MAX  ge  and
+  if
+    push 0  return
+  end
+  push CTL  get i  push CTL_SZ  mul  add  set c
+  push S_NCTL  get i  push 1  add  store
+  get i  push S_KEEPN  load  ge
+  if
+    get c  push C_ON  add  push 0  store
+    get c  push C_VAL  add  push 0  store8
+  end
+  get c  push C_KIND  add  get kd  store
+  get c  push C_FORM  add  push S_FORM  load  store
+  get c  push C_NUM  add  push 0  store
+  get c  push C_NOPT  add  push 0  store
+  get c  push C_NAME  add  push 0  store8
+  get c  push C_LAB  add  push 0  store8
+  get c  push C_RAD  add  push 0  store
+  get shown
+  if
+    push LINKS  push S_NLINK  load  push LINK_SZ  mul  add  push 0  store8
+    push LKIND  push S_NLINK  load  push 4  mul  add  get i  push 1  add  store
+    push S_NLINK  push S_NLINK  load  push 1  add  store
+    get c  push C_NUM  add  push S_NLINK  load  store
+  end
+  get c
+end
+
+// 1 if the control's value is new on this drawing (not kept from the
+// drawing before)
+func fresh -> i32
+  param c
+  get c  push CTL  sub  push CTL_SZ  div_u  push S_KEEPN  load  ge
+end
+
+// a control's words: its placeholder, else aria-label, title, name
+func ctl_label
+  param c
+  param q
+  param t
+  get q  get t  push A_PH  get c  push C_LAB  add  push 100  call aget  push 0  gt
+  if
+    return
+  end
+  get q  get t  push A_ARIA  get c  push C_LAB  add  push 100  call aget  push 0  gt
+  if
+    return
+  end
+  get q  get t  push T_TITLE  get c  push C_LAB  add  push 100  call aget  push 0  gt
+  if
+    return
+  end
+  get c  push C_LAB  add  get c  push C_NAME  add  get c  push C_NAME  add  call slen  push 1  add  call mcopy
+end
+
+// option j of a choice: its value (0-ended; its words follow its 0)
+func opt_at -> i32
+  param c
+  param j
+  local p
+  local i
+  push OPTS  get c  push C_OPT  add  load  add  set p
+  block loop
+    get i  get j  ge  branch 1
+    get p  call slen  get p  add  push 1  add  set p
+    get p  call slen  get p  add  push 1  add  set p
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p
+end
+
+// n bytes of s onto the options (a 0 after): 0 if they are full
+func optadd -> i32
+  param s
+  param n
+  local i
+  local c
+  push S_OPTN  load  get n  add  push 2  add  push OPTS_MAX  gt
+  if
+    push 0  return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get s  get i  add  load8  set c
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    push OPTS  push S_OPTN  load  add  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push OPTS  push S_OPTN  load  add  get n  add  push 0  store8
+  push S_OPTN  push S_OPTN  load  get n  add  push 1  add  store
+  push 1
+end
+
+// a control's line: [n] then its button, or the box being typed
+// a form's control: its own button, in a row with the controls just
+// before it (not a radio: its line is written again as it grows)
+func ctl_show
+  param c
+  local b
+  push 1  call brk
+  get c  push C_RAD  add  load  eqz
+  if
+    push 2  call row_join  drop
+  end
+  call flush_nl
+  push S_OUTN  load  set b
+  get c  call ctl_body
+  push OUT  push S_OUTN  load  add  push 1  sub  load8  push 93  eq
+  if
+    push 2  get b  call row_end
+  else
+    push S_ROWK  push 0  store
+  end
+end
+
+func ctl_body
+  param c
+  local k
+  local v
+  local n
+  local i
+  get c  push C_KIND  add  load  set k
+  // one button: [ Search: hello ]; the box being typed is the chosen
+  // one ([> ...]: winedit keeps it in view)
+  push 91  call put
+  get c  push C_NUM  add  load  call ordadd
+  push S_EDIT  load  get c  push CTL  sub  push CTL_SZ  div_u  push 1  add  eq
+  if
+    push 62  call put
+  end
+  push 32  call put
+  get k  push 4  eq  get k  push 5  eq  or
+  if
+    get c  push C_ON  add  load
+    if
+      push 111  call put  push 110  call put
+    else
+      push 111  call put  push 102  call put  push 102  call put
+    end
+    get k  push 4  eq  get c  push C_LAB  add  load8  push 0  gt  and
+    if
+      push 32  call put
+      get c  push C_LAB  add  call putsafe
+      push 32  call put  push 93  call put
+      push 1  call brk
+      return
+    end
+    push 32  call put  push 93  call put
+    // its words follow on the same line, as the page has them
+    push S_SP  push 1  store
+    return
+  end
+  get k  push 6  eq
+  if
+    get c  call putlab
+    push 32  call put  push 93  call put
+    push 1  call brk
+    return
+  end
+  get c  call putlab
+  push 58  call put  push 32  call put
+  get k  push 7  eq
+  if
+    get c  push C_NOPT  add  load
+    if
+      get c  get c  push C_ON  add  load  call opt_at  set v
+      get v  call slen  get v  add  push 1  add  call putsafe
+    end
+    push 32  call put  push 93  call put
+    push 1  call brk
+    return
+  end
+  // a box: while it is typed, the field with its cursor
+  push S_EDIT  load  get c  push CTL  sub  push CTL_SZ  div_u  push 1  add  eq
+  if
+    push FLD2  push FLD_N  push XB  push 300  push 0  call field_show  set n
+    block loop
+      get i  get n  ge  branch 1
+      push XB  get i  add  load8  call put
+      get i  push 1  add  set i
+      jump 0
+    end end
+  else
+    get c  push C_VAL  add  set v
+    get k  push 2  eq
+    if
+      block loop
+        get v  load8  eqz  branch 1
+        push 42  call put
+        get v  push 1  add  set v
+        jump 0
+      end end
+    else
+      get v  call putsafe
+    end
+  end
+  push 32  call put  push 93  call put
+  push 1  call brk
+end
+
+// <form action method>
+func form_open
+  param q
+  param t
+  local f
+  local k
+  push S_NFORM  load  set f
+  get f  push FORM_MAX  ge
+  if
+    push S_FORM  push -1  store
+    return
+  end
+  push S_NFORM  get f  push 1  add  store
+  push S_FORM  get f  store
+  push FORMS  get f  push FORM_SZ  mul  add  set f
+  get q  get t  push A_METHOD  push TYPEB  push 32  call aget  drop
+  get f  push TYPEB  push V_POST  call streqci  store
+  get q  get t  push A_ACTION  call attr  set k
+  get k  push 0  gt
+  if
+    push ATTR  get k  get f  push 4  add  call resolve  set k
+  else
+    push 0  set k
+  end
+  // no action (or #): the page's own address
+  get k  push 1  lt
+  if
+    push URLB  call slen  set k
+    get k  push 250  gt
+    if
+      push 250  set k
+    end
+    get f  push 4  add  push URLB  get k  call mcopy
+  end
+  get f  push 4  add  get k  add  push 0  store8
+end
+
+// <input type name value ...>
+func ctl_input -> i32
+  param q
+  param t
+  param e
+  local c
+  local kd
+  local nx
+  get t  push 1  add  set nx
+  get q  get t  push A_TYPE  push TYPEB  push 32  call aget  drop
+  push 1  set kd
+  push TYPEB  push V_HIDDEN  call streqci
+  if
+    push 3  set kd
+  end
+  push TYPEB  push V_PASSWORD  call streqci
+  if
+    push 2  set kd
+  end
+  push TYPEB  push V_CHECKBOX  call streqci
+  if
+    push 4  set kd
+  end
+  push TYPEB  push V_RADIO  call streqci
+  if
+    get q  get t  get e  call ctl_radio  return
+  end
+  push TYPEB  push V_SUBMIT  call streqci  push TYPEB  push V_IMAGE  call streqci  or
+  if
+    push 6  set kd
+  end
+  // a script's button, a reset, a file to send: nothing NEos can do
+  push TYPEB  push V_BUTTON  call streqci  push TYPEB  push V_RESET  call streqci  or
+  push TYPEB  push V_FILE  call streqci  or
+  if
+    get nx  return
+  end
+  get kd  get kd  push 3  ne  call new_ctl  set c
+  get c  eqz
+  if
+    get nx  return
+  end
+  get q  get t  push A_NAME  get c  push C_NAME  add  push 64  call aget  drop
+  get c  call fresh
+  if
+    get q  get t  push A_VALUE  get c  push C_VAL  add  push 256  call aget  drop
+    get kd  push 4  eq
+    if
+      get c  push C_ON  add  get q  get t  push A_CHECKED  call has_attr  store
+      get c  push C_VAL  add  load8  eqz
+      if
+        get c  push C_VAL  add  push V_ON  push 3  call mcopy
+      end
+    end
+  end
+  get kd  push 3  eq
+  if
+    get nx  return
+  end
+  get kd  push 6  eq
+  if
+    get q  get t  push A_VALUE  get c  push C_LAB  add  push 100  call aget  push 1  lt
+    if
+      get c  push C_LAB  add  push L_SUBMIT  push 7  call mcopy
+    end
+  else
+    get c  get q  get t  call ctl_label
+  end
+  get kd  push 4  eq
+  if
+    // a tick box carries its words: [5 on Remember me ]
+    get t  get e  call ctl_after  set nx
+    get c  push C_LAB  add  push WORDB  push WORDB  call slen  push 1  add  call mcopy
+  end
+  get c  call ctl_show
+  get nx
+end
+
+// the words just after a tag ending at t: a <label>'s, else the text up
+// to the next tag if it is short (at most 60), into WORDB; where reading
+// goes on (past them), or t+1 with WORDB empty
+func ctl_after -> i32
+  param t
+  param e
+  local r
+  local x
+  local k
+  push WORDB  push 0  store8
+  get t  push 1  add  set r
+  block loop
+    get r  get e  ge_u  branch 1
+    get r  load8  push 32  gt  branch 1
+    get r  push 1  add  set r
+    jump 0
+  end end
+  get r  get e  push T_LABEL  call startsci
+  if
+    get r  get e  push E_LABEL  call findci  set x
+    get x  eqz
+    if
+      get t  push 1  add  return
+    end
+    get r  get x  push WORDB  push 100  call textcopy  drop
+    block loop
+      get x  get e  ge_u  branch 1
+      get x  load8  push 62  eq  branch 1
+      get x  push 1  add  set x
+      jump 0
+    end end
+    get x  push 1  add  return
+  end
+  get r  set k
+  block loop
+    get k  get e  ge_u  branch 1
+    get k  load8  push 60  eq  branch 1
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get k  get r  sub  push 60  gt
+  if
+    get t  push 1  add  return
+  end
+  get r  get k  push WORDB  push 100  call textcopy  eqz
+  if
+    get t  push 1  add  return
+  end
+  get k
+end
+
+// a radio button: the radios of one name in a row are ONE choice
+// ([6 amount: 10 ], a tap the next), each one's words an option; the
+// line is written again as each one joins. Where reading goes on.
+func ctl_radio -> i32
+  param q
+  param t
+  param e
+  local c
+  local g
+  local nx
+  get t  get e  call ctl_after  set nx
+  get q  get t  push A_NAME  push XB  push 64  call aget  drop
+  // the group: the control made last, radios of this name in this form,
+  // nothing written after its line
+  push S_NCTL  load
+  if
+    push CTL  push S_NCTL  load  push 1  sub  push CTL_SZ  mul  add  set c
+    get c  push C_RAD  add  load
+    get c  push C_FORM  add  load  push S_FORM  load  eq  and
+    get c  push C_END  add  load  push S_OUTN  load  eq  and
+    if
+      push XB  get c  push C_NAME  add  call streq
+      if
+        get c  set g
+      end
+    end
+  end
+  get g  eqz
+  if
+    push 7  push 1  call new_ctl  set g
+    get g  eqz
+    if
+      get nx  return
+    end
+    get g  push C_NAME  add  push XB  push XB  call slen  push 1  add  call mcopy
+    get g  get q  get t  call ctl_label
+    get g  push C_RAD  add  push 1  store
+    get g  push C_OPT  add  push S_OPTN  load  store
+    push 1  call brk
+    call flush_nl
+    get g  push C_AT  add  push S_OUTN  load  store
+    get g  push C_NL  add  push S_NL  load  store
+    get g  push C_ORD  add  push S_NORD  load  store
+  else
+    // its line written again with this one: back to where it began
+    push S_OUTN  get g  push C_AT  add  load  store
+    push S_NORD  get g  push C_ORD  add  load  store
+    push S_NL  get g  push C_NL  add  load  store
+    push S_SP  push 0  store
+  end
+  // its value (value, else on); its words (after it, else its value)
+  get q  get t  push A_VALUE  push XB  push 256  add  push 200  call aget  push 1  lt
+  if
+    push XB  push 256  add  push V_ON  push 3  call mcopy
+  end
+  push WORDB  load8  eqz
+  if
+    push WORDB  push XB  push 256  add  push XB  push 256  add  call slen  push 1  add  call mcopy
+  end
+  push XB  push 256  add  push XB  push 256  add  call slen  call optadd
+  if
+    push WORDB  push WORDB  call slen  call optadd
+    if
+      get g  call fresh
+      if
+        get q  get t  push A_CHECKED  call has_attr
+        if
+          get g  push C_ON  add  get g  push C_NOPT  add  load  store
+        end
+      end
+      get g  push C_NOPT  add  get g  push C_NOPT  add  load  push 1  add  store
+    end
+  end
+  get g  call ctl_show
+  get g  push C_END  add  push S_OUTN  load  store
+  get nx
+end
+
+// <button ...>words</button>: where to read on (the closing tag)
+func ctl_button -> i32
+  param q
+  param t
+  param e
+  local c
+  local x
+  get t  push 1  add  get e  push E_BUTTON  call findci  set x
+  get x  eqz
+  if
+    get t  push 1  add  set x
+  end
+  get q  get t  push A_TYPE  push TYPEB  push 32  call aget  drop
+  push TYPEB  push V_BUTTON  call streqci  push TYPEB  push V_RESET  call streqci  or
+  push S_INA  load  push 0  gt  or
+  if
+    // a script's button, or a button inside a link (the link is the
+    // button): its words are shown as words
+    get t  push 1  add  return
+  end
+  push 6  push 1  call new_ctl  set c
+  get c  eqz
+  if
+    get t  push 1  add  return
+  end
+  get q  get t  push A_NAME  get c  push C_NAME  add  push 64  call aget  drop
+  get c  call fresh
+  if
+    get q  get t  push A_VALUE  get c  push C_VAL  add  push 256  call aget  drop
+  end
+  get t  push 1  add  get x  get c  push C_LAB  add  push 100  call textcopy  eqz
+  if
+    get c  push C_LAB  add  push L_SUBMIT  push 7  call mcopy
+  end
+  get c  call ctl_show
+  get x
+end
+
+// <textarea>words</textarea>: a box like the others
+func ctl_area -> i32
+  param q
+  param t
+  param e
+  local c
+  local x
+  local p
+  local n
+  get t  push 1  add  get e  push E_TEXTAREA  call findci  set x
+  get x  eqz
+  if
+    get e  set x
+  end
+  push 8  push 1  call new_ctl  set c
+  get c  eqz
+  if
+    get x  return
+  end
+  get q  get t  push A_NAME  get c  push C_NAME  add  push 64  call aget  drop
+  get c  get q  get t  call ctl_label
+  get c  call fresh
+  if
+    get t  push 1  add  set p
+    get p  get x  lt_u
+    if
+      get p  load8  push 10  eq
+      if
+        get p  push 1  add  set p
+      end
+    end
+    get x  get p  sub  set n
+    get n  push 255  gt
+    if
+      push 255  set n
+    end
+    get c  push C_VAL  add  get p  get n  call mcopy
+    get c  push C_VAL  add  get n  add  push 0  store8
+  end
+  get c  call ctl_show
+  get x
+end
+
+// <select name><option value>words ...</select>: a choice
+func ctl_select -> i32
+  param q
+  param t
+  param e
+  local c
+  local x
+  local p
+  local o
+  local r
+  local k
+  get t  push 1  add  get e  push E_SELECT  call findci  set x
+  get x  eqz
+  if
+    get e  set x
+  end
+  push 7  push 1  call new_ctl  set c
+  get c  eqz
+  if
+    get x  return
+  end
+  get q  get t  push A_NAME  get c  push C_NAME  add  push 64  call aget  drop
+  get q  get t  push A_ARIA  get c  push C_LAB  add  push 100  call aget  push 1  lt
+  if
+    get c  push C_LAB  add  get c  push C_NAME  add  get c  push C_NAME  add  call slen  push 1  add  call mcopy
+  end
+  get c  push C_OPT  add  push S_OPTN  load  store
+  get t  push 1  add  set p
+  block loop
+    get p  get x  push E_OPTION  call findci  set o
+    get o  eqz  branch 1
+    get o  set r
+    block loop
+      get r  get x  ge_u  branch 1
+      get r  load8  push 62  eq  branch 1
+      get r  push 1  add  set r
+      jump 0
+    end end
+    get r  get x  ge_u  branch 1
+    // its words: up to the next tag
+    get r  push 1  add  set k
+    block loop
+      get k  get x  ge_u  branch 1
+      get k  load8  push 60  eq  branch 1
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get r  push 1  add  get k  push XB  push 200  call textcopy  drop
+    // its value: the value attribute, else its words
+    get o  push 7  add  get r  push A_VALUE  push XB  push 256  add  push 200  call aget  push 0  lt
+    if
+      push XB  push 256  add  push XB  push XB  call slen  push 1  add  call mcopy
+    end
+    push XB  push 256  add  push XB  push 256  add  call slen  call optadd  eqz  branch 1
+    push XB  push XB  call slen  call optadd  eqz  branch 1
+    get c  call fresh
+    if
+      get o  push 7  add  get r  push A_SELECTED  call has_attr
+      if
+        get c  push C_ON  add  get c  push C_NOPT  add  load  store
+      end
+    end
+    get c  push C_NOPT  add  get c  push C_NOPT  add  load  push 1  add  store
+    get k  set p
+    jump 0
+  end end
+  get c  call ctl_show
+  get x
+end
+
+// ── sending a form ──
+func hexd -> i32
+  param v
+  get v  push 10  lt
+  if
+    get v  push 48  add  return
+  end
+  get v  push 55  add
+end
+
+func bput
+  param c
+  push S_BODYN  load  push BODY_MAX  ge
+  if
+    return
+  end
+  push BODY  push S_BODYN  load  add  get c  store8
+  push S_BODYN  push S_BODYN  load  push 1  add  store
+end
+
+// s as forms send it: letters, digits and - _ . ~ as they are, a blank
+// as +, the rest %XX
+func benc
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  push 97  ge  get c  push 122  le  and
+    get c  push 65  ge  get c  push 90  le  and  or
+    get c  push 48  ge  get c  push 57  le  and  or
+    get c  push 45  eq  or  get c  push 95  eq  or  get c  push 46  eq  or  get c  push 126  eq  or
+    if
+      get c  call bput
+    else
+      get c  push 32  eq
+      if
+        push 43  call bput
+      else
+        push 37  call bput
+        get c  push 4  shr_u  call hexd  call bput
+        get c  push 15  and  call hexd  call bput
+      end
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func bpair
+  param name
+  param v
+  push S_BODYN  load
+  if
+    push 38  call bput
+  end
+  get name  call benc
+  push 61  call bput
+  get v  call benc
+end
+
+// open u (n bytes) and put it on the history
+func open_hist
+  param u
+  param n
+  get u  get n  call go
+  if
+    call hist_push
+  end
+end
+
+// form f sent, with the button by that sent it (0: Enter in a box)
+func submit
+  param f
+  param by
+  local i
+  local c
+  local k
+  local u
+  local n
+  get f  push 0  lt
+  if
+    push M_NOFORM  call say
+    return
+  end
+  push S_BODYN  push 0  store
+  block loop
+    get i  push S_NCTL  load  ge  branch 1
+    push CTL  get i  push CTL_SZ  mul  add  set c
+    get c  push C_FORM  add  load  get f  eq  get c  push C_NAME  add  load8  push 0  ne  and
+    if
+      get c  push C_KIND  add  load  set k
+      get k  push 6  eq
+      if
+        get c  get by  eq
+        if
+          get c  push C_NAME  add  get c  push C_VAL  add  call bpair
+        end
+      else
+        get k  push 4  eq  get k  push 5  eq  or
+        if
+          get c  push C_ON  add  load
+          if
+            get c  push C_NAME  add  get c  push C_VAL  add  call bpair
+          end
+        else
+          get k  push 7  eq
+          if
+            get c  push C_NOPT  add  load
+            if
+              get c  push C_NAME  add  get c  get c  push C_ON  add  load  call opt_at  call bpair
+            end
+          else
+            get c  push C_NAME  add  get c  push C_VAL  add  call bpair
+          end
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push FORMS  get f  push FORM_SZ  mul  add  set u
+  get u  load
+  if
+    push S_POST  push 1  store
+    get u  push 4  add  get u  push 4  add  call slen  call open_hist
+    return
+  end
+  // GET: the answers after a ?, in place of the address's own
+  push S_POST  push 0  store
+  get u  push 4  add  set u
+  block loop
+    get u  get n  add  load8  set k
+    get k  eqz  branch 1
+    get k  push 63  eq  branch 1
+    get k  push 35  eq  branch 1
+    get n  push 400  ge  branch 1
+    push XB  get n  add  get k  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push XB  get n  add  push 63  store8
+  get n  push 1  add  set n
+  push S_BODYN  load  push 499  get n  sub  gt
+  if
+    push 499  get n  sub  set k
+  else
+    push S_BODYN  load  set k
+  end
+  push XB  get n  add  push BODY  get k  call mcopy
+  get n  get k  add  set n
+  push XB  get n  call open_hist
+end
+
+// what is typed in the box being typed kept as its value
+func keep_edit
+  local c
+  local n
+  push S_EDIT  load  eqz
+  if
+    return
+  end
+  push CTL  push S_EDIT  load  push 1  sub  push CTL_SZ  mul  add  set c
+  push S_EDIT  push 0  store
+  push FLD2  load  set n
+  get n  push 255  gt
+  if
+    push 255  set n
+  end
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  get c  push C_VAL  add  push FLD2  push 16  add  get n  call mcopy
+  get c  push C_VAL  add  get n  add  push 0  store8
+end
+
+// control i tapped (or its number and Enter)
+func ctl_act
+  param i
+  local c
+  local k
+  local j
+  local d
+  call keep_edit
+  push CTL  get i  push CTL_SZ  mul  add  set c
+  get c  push C_KIND  add  load  set k
+  get k  push 9  eq
+  if
+    get c  push C_VAL  add  call img_open
+    return
+  end
+  get k  push 6  eq
+  if
+    get c  push C_FORM  add  load  get c  call submit
+    return
+  end
+  get k  push 4  eq
+  if
+    get c  push C_ON  add  get c  push C_ON  add  load  eqz  store
+  end
+  get k  push 5  eq
+  if
+    // one of its name in its form: the others off
+    block loop
+      get j  push S_NCTL  load  ge  branch 1
+      push CTL  get j  push CTL_SZ  mul  add  set d
+      get d  push C_KIND  add  load  push 5  eq
+      get d  push C_FORM  add  load  get c  push C_FORM  add  load  eq  and
+      get d  push C_NAME  add  get c  push C_NAME  add  call streq  and
+      if
+        get d  push C_ON  add  push 0  store
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get c  push C_ON  add  push 1  store
+  end
+  get k  push 7  eq
+  if
+    get c  push C_NOPT  add  load
+    if
+      get c  push C_ON  add  get c  push C_ON  add  load  push 1  add  get c  push C_NOPT  add  load  rem_u  store
+    end
+  end
+  get k  push 1  eq  get k  push 2  eq  or  get k  push 8  eq  or
+  if
+    push S_EDIT  get i  push 1  add  store
+    push FLD2  push FLD_N  get c  push C_VAL  add  push 255  get k  push 2  eq  call field_put
+  end
+  call rerender
+end
+
+// ── the main part first (the person, 2026-12-08: "just the important
+// parts"). Menus (nav), side parts (aside), footers, a banner (header
+// outside main and article), the parts a role names so, and cookie or
+// consent notices are kept aside and drawn after the main part, under
+// "More on this page:"; what the page itself hides (hidden,
+// aria-hidden) is dropped. Footer reader: 0 shows the page in its order.
+
+// 0 a part like any, 1 kept for after, 2 dropped: the tag [q, t), its
+// name in TAG (n bytes)
+func is_side -> i32
+  param q
+  param t
+  param n
+  local k
+  get n  push SIDE_TAGS  call inlist
+  if
+    push 1  return
+  end
+  push TAG  get n  push T_HEADER  call nameis  push S_DEEP  load  eqz  and
+  if
+    push 1  return
+  end
+  get n  push BLOCK1  call inlist  get n  push BLOCK2  call inlist  or  push TAG  get n  push T_SPAN  call nameis  or  eqz
+  if
+    push 0  return
+  end
+  get q  get t  push V_HIDDEN  call has_attr
+  if
+    push 2  return
+  end
+  get q  get t  push A_AHID  call attr  push 4  eq
+  if
+    push ATTR  push V_TRUE  call streqci
+    if
+      push 2  return
+    end
+  end
+  get q  get t  push A_ROLE  call attr  set k
+  get k  push 0  gt
+  if
+    push ATTR  get k  push SIDE_ROLES  call inlist_at
+    if
+      push 1  return
+    end
+  end
+  get q  get t  push A_ID  call attr  set k
+  get k  push 0  gt
+  if
+    get k  call notice
+    if
+      push 1  return
+    end
+  end
+  get q  get t  push A_CLASS  call attr  set k
+  get k  push 0  gt
+  if
+    get k  call notice
+    if
+      push 1  return
+    end
+  end
+  push 0
+end
+
+// 1 if ATTR (k bytes) speaks of a cookie or consent notice, a banner,
+// a call for money, an advert or a language list
+func notice -> i32
+  param k
+  push ATTR  push ATTR  get k  add  push W_COOKIE  call findci
+  if
+    push 1  return
+  end
+  push ATTR  push ATTR  get k  add  push W_CONSENT  call findci
+  if
+    push 1  return
+  end
+  // a banner, a call for money, an advert: not the page's own words
+  push ATTR  push ATTR  get k  add  push W_BANNER  call findci
+  if
+    push 1  return
+  end
+  push ATTR  push ATTR  get k  add  push W_DONAT  call findci
+  if
+    push 1  return
+  end
+  push ATTR  push ATTR  get k  add  push W_PROMO  call findci
+  if
+    push 1  return
+  end
+  // a list of the same page in other languages (Wikipedia's 295 links
+  // took the whole link budget before the article)
+  push ATTR  push ATTR  get k  add  push W_LANG  call findci
+  if
+    push 1  return
+  end
+  push ATTR  push ATTR  get k  add  push W_ILANG  call findci
+  if
+    push 1  return
+  end
+  push ATTR  push ATTR  get k  add  push W_NOTICE  call findci  push 0  ne
+end
+
+// 1 if c can be part of a tag's name
+func isname -> i32
+  param c
+  get c  call lower  set c
+  get c  push 97  ge  get c  push 122  le  and  get c  push 48  ge  get c  push 57  le  and  or
+end
+
+// from p (after an opening tag named TAG, n bytes) to just past its
+// closing tag, counting the same tags inside: there, or 0 if it has none
+func skip_elem -> i32
+  param p
+  param e
+  param n
+  local d
+  push 1  set d
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 60  eq
+    if
+      get p  push 1  add  load8  push 47  eq
+      if
+        get p  push 2  add  get e  push TAG  call startsci
+        if
+          get p  push 2  add  get n  add  load8  call isname  eqz
+          if
+            get d  push 1  sub  set d
+            get d  eqz
+            if
+              block loop
+                get p  get e  ge_u  branch 1
+                get p  load8  push 62  eq  branch 1
+                get p  push 1  add  set p
+                jump 0
+              end end
+              get p  get e  lt_u
+              if
+                get p  push 1  add  return
+              end
+              get e  return
+            end
+          end
+        end
+      else
+        get p  push 1  add  get e  push TAG  call startsci
+        if
+          get p  push 1  add  get n  add  load8  call isname  eqz
+          if
+            get d  push 1  add  set d
+          end
+        end
+      end
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// the part from its tag (s, the tag's > at t) to its end kept for after
+// (kd 1) or dropped (kd 2): where reading goes on
+func side_add -> i32
+  param s
+  param t
+  param e
+  param n
+  param kd
+  local k
+  get t  push 1  add  get e  get n  call skip_elem  set k
+  get k  eqz
+  if
+    // no end to it: only the tag is passed over
+    get t  push 1  add  return
+  end
+  get kd  push 1  eq  push S_NSIDE  load  push SIDE_MAX  lt  and
+  if
+    push SIDES  push S_NSIDE  load  push 8  mul  add  get s  store
+    push SIDES  push S_NSIDE  load  push 8  mul  add  push 4  add  get k  store
+    push S_NSIDE  push S_NSIDE  load  push 1  add  store
+  end
+  get k
+end
+
+// ── pictures: one with words (alt) is a button, [n picture: words ]; a
+// tap fetches it (PNG or JPEG), writes it to the card (WEB/) a piece at
+// a time and wrap.nb makes it a picture module and opens it (the one
+// way a file becomes a module); the file then leaves WEB
+
+// the <img> [q, t) as a button: 1 made, 0 not (no address, too many)
+// fetch the picture at the address u and open it as a module
+func img_open
+  param u
+  local h
+  local r
+  local t
+  local x
+  push F_WRAP  call host_providers  eqz
+  if
+    push M_IMGMOD  call say  return
+  end
+  push R_GET  get u  push -1  call http_begin  set h
+  get h  push 0  lt
+  if
+    push M_IMGBAD  call say  return
+  end
+  get h  push R_REST  call http_header  drop
+  get h  call http_status  set r
+  get r  push 200  ne
+  if
+    get h  call http_close  drop
+    push M_IMGBAD  call say  return
+  end
+  get h  push H_CT  push LINE  push 400  call http_get_header  set t
+  get t  push 0  gt
+  if
+    push LINE  push LINE  get t  add  push W_PNG  call findci
+    if
+      push 1  set x
+    end
+    push LINE  push LINE  get t  add  push W_JPEG  call findci  push LINE  push LINE  get t  add  push W_JPG  call findci  or
+    if
+      push 2  set x
+    end
+  end
+  get x  eqz
+  if
+    get h  call http_close  drop
+    push M_IMGTYPE  call say  return
+  end
+  get x  push 1  eq
+  if
+    push IMGN  push F_PNG  push 12  call mcopy
+  else
+    push IMGN  push F_JPG  push 12  call mcopy
+  end
+  push D_WEB  push IMGN  call host_card_delete  drop
+  push 0  set t
+  block loop
+    get h  push BODY  push CHUNK  call http_read  set r
+    get r  push 0  le  branch 1
+    push D_WEB  push IMGN  push BODY  get r  call host_card_append  push 0  lt
+    if
+      push -1  set r  push 1  branch 2
+    end
+    get t  get r  add  set t
+    // wrap.nb takes at most 8 MB
+    get t  push 8000000  gt
+    if
+      push -1  set r  push 1  branch 2
+    end
+    jump 0
+  end end
+  get h  call http_close  drop
+  get r  push 0  lt  get t  push 1  lt  or
+  if
+    push D_WEB  push IMGN  call host_card_delete  drop
+    push M_IMGBAD  call say  return
+  end
+  push D_WEB  push IMGN  call wrap_file  set r
+  push D_WEB  push IMGN  call host_card_delete  drop
+  get r  push 1  ne
+  if
+    push M_IMGMOD  call say
+  end
+end
+
+// ── the host of an address (the link that shows its site). No cookies:
+// the browser keeps none and sends none (the person, 2026-12-08).
+
+// the host of the address u into HOSTB (small letters, 0 after): its length
+func host_of -> i32
+  param u
+  local n
+  local c
+  get u  get u  get u  call slen  add  push P_SEP  call findci  set c
+  get c
+  if
+    get c  push 3  add  set u
+  end
+  block loop
+    get u  get n  add  load8  set c
+    get c  push 33  lt  get c  push 47  eq  or  get c  push 58  eq  or  get c  push 63  eq  or  get c  push 35  eq  or  branch 1
+    get n  push 63  ge  branch 1
+    push HOSTB  get n  add  get c  call lower  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push HOSTB  get n  add  push 0  store8
+  get n
+end
+
+// the page drawn again from the answer kept (a value changed)
+func rerender
+  push S_RESPN  load  push 1  lt
+  if
+    return
+  end
+  push S_KEEP  push 1  store
+  push S_QUIET  push 1  store
+  push S_RESPN  load  call layout
+  push S_KEEP  push 0  store
+  push S_QUIET  push 0  store
+end
+
+// ── fetching: http.nb (the one HTTP: wifi or the relay, TLS, redirects,
+// chunked answers, the reason when it fails) ──
+// GET the page at URLB into RESP: its length, or < 0 (http_why says why).
+// URLB becomes the address that answered (after redirects); S_ST is its
+// status, S_PLAIN 1 if it is plain text
+func fetch -> i32
+  local h
+  local t
+  local r
+  push S_POST  load
+  if
+    push R_POST  push URLB  push S_BODYN  load  call http_begin  set h
+  else
+    push R_GET  push URLB  push -1  call http_begin  set h
+  end
+  get h  push 0  lt
+  if
+    get h  return
+  end
+  get h  push R_REST  call http_header  drop
+  get h  push R_ACC  call http_header  drop
+  push S_POST  load
+  if
+    // a form's answers, 4 KB a piece
+    get h  push R_FORMCT  call http_header  drop
+    block loop
+      get t  push S_BODYN  load  ge  branch 1
+      push S_BODYN  load  get t  sub  set r
+      get r  push CHUNK  gt
+      if
+        push CHUNK  set r
+      end
+      get h  push BODY  get t  add  get r  call http_write  push 0  lt
+      if
+        get h  call http_close  drop
+        push -1  return
+      end
+      get t  get r  add  set t
+      jump 0
+    end end
+    push 0  set t
+  end
+  get h  call http_status  set r
+  // a form sent with POST and answered "see there": that page, with GET
+  push S_POST  load  get r  push 301  eq  get r  push 302  eq  or  get r  push 303  eq  or  and
+  if
+    get h  push H_LOC  push LINE  push 400  call http_get_header  set t
+    get h  call http_close  drop
+    push S_POST  push 0  store
+    get t  push 0  gt
+    if
+      push LINE  get t  add  push 0  store8
+      push URLB  push LINE  push XB  push 500  call http_resolve  set t
+      get t  push 0  gt
+      if
+        push URLB  push XB  get t  call mcopy
+        push URLB  get t  add  push 0  store8
+        call fetch  return
+      end
+    end
+    push -1  return
+  end
+  get r  push 0  lt
+  if
+    get h  call http_close  drop
+    get r  return
+  end
+  push S_ST  get r  store
+  get h  push URLB  push 512  call http_url  drop
+  push S_PLAIN  push 0  store
+  get h  push H_CT  push LINE  push 400  call http_get_header  set r
+  get r  push 0  gt
+  if
+    push LINE  push LINE  get r  add  push H_PLAIN  call findci
+    if
+      push S_PLAIN  push 1  store
+    end
+  end
+  push S_SQ  push 0  store
+  push S_SQD  push 0  store
+  block loop
+    get t  push RESP_MAX  push CHUNK  sub  ge  branch 1
+    get h  push RESP  get t  add  push CHUNK  call http_read  set r
+    get r  push 0  le  branch 1
+    push S_PLAIN  load
+    if
+      get t  get r  add  set t
+    else
+      get t  get r  call resp_take  set t
+    end
+    jump 0
+  end end
+  get h  call http_close  drop
+  push RESP  get t  add  push 0  store8
+  get t
+end
+
+// the answer is kept without the insides of its scripts, styles and
+// drawings (svg): the page's text needs none of them, and on a big site
+// they are most of the file (a 1 MB page's body came after RESP_MAX).
+// The piece that came (RESP+t, r bytes) is looked at from S_SQD on; an
+// inside is let go as it comes (S_SQ: 1 script, 2 style, 3 svg), its
+// tags kept. The new length.
+func sq_open -> i32
+  param p
+  param e
+  local k
+  local q
+  get p  get e  push Q_SO  call startsci
+  if
+    push 1  set k  get p  push 7  add  set q
+  end
+  get p  get e  push Q_YO  call startsci
+  if
+    push 2  set k  get p  push 6  add  set q
+  end
+  get p  get e  push Q_VO  call startsci
+  if
+    push 3  set k  get p  push 4  add  set q
+  end
+  get k  eqz
+  if
+    push 0  return
+  end
+  get q  load8  set q
+  get q  push 62  eq  get q  push 47  eq  or  get q  push 33  lt  or
+  if
+    get k  return
+  end
+  push 0
+end
+
+func sq_close -> i32
+  param k
+  get k  push 1  eq
+  if
+    push Q_SC  return
+  end
+  get k  push 2  eq
+  if
+    push Q_YC  return
+  end
+  push Q_VC
+end
+
+func resp_take -> i32
+  param t
+  param r
+  local i
+  local w
+  local e
+  local k
+  local c
+  get t  get r  add  set e
+  push S_SQD  load  set i
+  get i  set w
+  block loop
+    get i  get e  ge_u  branch 1
+    push S_SQ  load  set k
+    get k
+    if
+      push RESP  get i  add  push RESP  get e  add  get k  call sq_close  call findci  set c
+      get c  eqz
+      if
+        // its end has not come: all but the last 8 bytes let go
+        get e  push 8  sub  set c
+        get c  get i  gt
+        if
+          get c  set i
+        end
+        push 1  branch 3
+      end
+      get c  push RESP  sub  set i
+      push S_SQ  push 0  store
+      jump 1
+    end
+    push RESP  get i  add  load8  set c
+    get c  push 60  eq
+    if
+      get e  get i  sub  push 9  lt
+      if
+        push 1  branch 3
+      end
+      push RESP  get i  add  push RESP  get e  add  call sq_open  set k
+      get k
+      if
+        // its tag kept whole: wait for its >
+        push RESP  get i  add  set c
+        block loop
+          get c  push RESP  get e  add  ge_u  branch 1
+          get c  load8  push 62  eq  branch 1
+          get c  push 1  add  set c
+          jump 0
+        end end
+        get c  push RESP  get e  add  ge_u
+        if
+          push 1  branch 4
+        end
+        get c  push 1  sub  load8  push 47  ne
+        if
+          push S_SQ  get k  store
+        end
+        get c  push 1  add  push RESP  sub  set c
+        block loop
+          get i  get c  ge_u  branch 1
+          push RESP  get w  add  push RESP  get i  add  load8  store8
+          get i  push 1  add  set i
+          get w  push 1  add  set w
+          jump 0
+        end end
+        jump 2
+      end
+    end
+    push RESP  get w  add  push RESP  get i  add  load8  store8
+    get i  push 1  add  set i
+    get w  push 1  add  set w
+    jump 0
+  end end
+  // what is not looked at yet moves down; the next piece starts there
+  push S_SQD  get w  store
+  block loop
+    get i  get e  ge_u  branch 1
+    push RESP  get w  add  push RESP  get i  add  load8  store8
+    get i  push 1  add  set i
+    get w  push 1  add  set w
+    jump 0
+  end end
+  get w
+end
+
+// how many links (not form controls) the page has
+func nlinks -> i32
+  local i
+  local n
+  block loop
+    get i  push S_NLINK  load  ge  branch 1
+    push LKIND  get i  push 4  mul  add  load  eqz
+    if
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n
+end
+
+// the page in ~page: title, address, text, links; the window opened
+func show
+  local i
+  local n
+  local e
+  push OUT_MAX  set n
+  // the text so far is at OUT; the head and the links are put around it
+  push S_OUTN  load  set e
+  get e  push 0  gt
+  if
+    push 10  call put  push 10  call put
+  end
+  push M_KEYS  call puts
+  call redraw
+  push F_DESK  call host_providers  push S_QUIET  load  eqz  and
+  if
+    push SELF  call desktop_open  drop
+  end
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+// the window's text: the address being typed (if any), then the page
+// the footer's `keyboard` says when the browser takes typing: a box or
+// the address being typed, or nothing shown yet (the start page). On the
+// watch the desktop brings the keyboard up when it turns 1 after a tap
+// and takes it away when it turns 0 (a tap on a box is a button's, never
+// the keyboard's: the box came up with no keyboard, 2026-12-08)
+global G_KB -1
+func kbd_sync
+  local w
+  push S_EDIT  load  push 0  ne  push S_ADDRN  load  push 0  ne  or  push S_OUTN  load  eqz  or  set w
+  get w  global_get G_KB  ne
+  if
+    get w  global_set G_KB
+    push SELF  push K_KEYB  get w  call host_cas10_set
+  end
+end
+
+func redraw
+  local n
+  local i
+  push S_ADDRN  load
+  if
+    push PAGE2  push M_ADDR  push 9  call mcopy
+    push FLD  push FLD_N  push PAGE2  push 9  add  push 300  push 0  call field_show  push 0  call imax  push 9  add  set n
+    push PAGE2  get n  add  push 10  store8
+    push PAGE2  get n  add  push 1  add  push 10  store8
+    get n  push 2  add  set n
+  end
+  push S_HEADN  get n  store
+  push PAGE2  get n  add  push OUT  push S_OUTN  load  call mcopy
+  push SELF  push B_PAGE  push PAGE2  get n  push S_OUTN  load  add  call host_data_write  drop
+  call kbd_sync
+end
+
+// the start page: how to use it (also what an empty window shows)
+export func web_start
+  local p
+  push 0  set p
+  push S_OUTN  push 0  store
+  push M_S1  call puts  push 10  call put  push 10  call put
+  push M_S2  call puts  push 10  call put  push 10  call put
+  push M_S3  call puts  push 10  call put  push 10  call put
+  push M_S4  call puts  push 10  call put
+  push S_ADDRN  push 0  store
+  call redraw
+end
+
+// open the address at u (n bytes): 1 shown, 0 not
+func go -> i32
+  param u
+  param n
+  local t
+  local b
+  local e
+  local k
+  get n  push 500  gt
+  if
+    push 500  set n
+  end
+  push OLDU  push URLB  push 512  call mcopy
+  push URLB  get u  get n  call mcopy
+  push URLB  get n  add  push 0  store8
+  push M_FETCH  push URLB  get n  call say2
+  push S_EDIT  push 0  store
+  call fetch  set t
+  push S_POST  push 0  store
+  get t  push 0  lt
+  if
+    // what failed, in words (http.nb's: the name, the connection, the
+    // TLS handshake, not an address)
+    push LINE  push 400  call http_why  set k
+    get k  push 0  gt
+    if
+      push LINE  get k  call tell
+    else
+      push M_BAD  call say
+    end
+    // the page shown stays, with its own address (links resolve on it)
+    push URLB  push OLDU  push 512  call mcopy
+    push 0  return
+  end
+  push S_ST  load  push 200  ne
+  if
+    push NUMB  push 40  add  push S_ST  load  call dec_at  set k
+    push M_HTTP  push NUMB  push 40  add  get k  call say2
+  end
+  push S_RESPN  get t  store
+  push S_KEEP  push 0  store
+  get t  call layout
+  // the page came: the status line (no terminal) says nothing more
+  push SELF  push B_STATUS  push LINE  push 0  call host_data_write  drop
+  // every picture of the page, then the page again with them
+  call pics_fetch
+  call redraw
+  push 1
+end
+
+// ── pictures in the page ──
+// a number written in the attribute text (k bytes at ATTR): 0 if none
+func anum -> i32
+  param k
+  local i
+  local v
+  local c
+  block loop
+    get i  get k  ge  branch 1
+    push ATTR  get i  add  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get v  push 10  mul  get c  add  push 48  sub  set v
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get v
+end
+
+// <img> at [q, t): a drawn line in the page (1), or 0 (not shown so:
+// pictures off, none left, no address, SVG, a 1-pixel tracker)
+func pic_add -> i32
+  param q
+  param t
+  local k
+  local e
+  local w
+  local h
+  local bw
+  local bh
+  local r
+  local i
+  push S_PICON  load  eqz
+  if
+    push 0  return
+  end
+  push S_NPIC  load  push SELF  push K_PICMAX  push 12  call host_cas10_get  push PIC_MAX  call imin  ge
+  if
+    push 0  return
+  end
+  // inside a link's button with words already: the words stay
+  push S_LBTN  load  push S_OUTN  load  push S_LBS  load  push 2  add  ne  and
+  if
+    push 0  return
+  end
+  get q  get t  push A_WIDTH  call attr  call anum  set w
+  get q  get t  push A_HEIGHT  call attr  call anum  set h
+  get w  push 0  gt  get w  push 16  lt  and  get h  push 0  gt  get h  push 16  lt  and  or
+  if
+    push 0  return
+  end
+  get q  get t  push A_SRC  call attr  set k
+  get k  push 1  lt
+  if
+    push 0  return
+  end
+  push ATTR  push ATTR  get k  add  push P_DATA  call startsci
+  if
+    push 0  return
+  end
+  push PICS  push S_NPIC  load  push PIC_SZ  mul  add  set e
+  push ATTR  get k  push XB  call resolve  set r
+  get r  push 1  lt  get r  push 250  gt  or
+  if
+    push 0  return
+  end
+  push XB  get r  add  push 0  store8
+  get r  push 4  ge
+  if
+    push XB  get r  add  push 4  sub  push XB  get r  add  push W_SVG  call findci  set k
+  else
+    push 0  set k
+  end
+  get k
+  if
+    push 0  return
+  end
+  // the same picture as last time (the page drawn again): kept
+  push XB  get e  push P_URL  add  call streq  eqz
+  if
+    get e  push P_URL  add  push XB  get r  push 1  add  call mcopy
+    get e  push P_ST  add  push 0  store
+  end
+  get q  get t  push T_ALT  get e  push P_ALT  add  push 100  call aget  drop
+  get e  push P_LINK  add  push S_INA  load  store
+  // its box: pic_w x pic_h, smaller if the page says it is
+  push SELF  push K_PICW  push 240  call host_cas10_get  push 240  call imin  push 16  call imax  set bw
+  push SELF  push K_PICH  push 160  call host_cas10_get  push 160  call imin  push 16  call imax  set bh
+  get w  push 0  gt  get h  push 0  gt  and
+  if
+    get w  get bw  le  get h  get bh  le  and
+    if
+      get w  set bw  get h  set bh
+    else
+      get w  get bh  mul  get h  get bw  mul  gt
+      if
+        get h  get bw  mul  get w  div_u  push 1  call imax  set bh
+      else
+        get w  get bh  mul  get h  div_u  push 1  call imax  set bw
+      end
+    end
+  end
+  get e  push P_BW  add  get bw  store
+  get e  push P_BH  add  get bh  store
+  // a link that is only this picture: no button, the picture is it
+  push S_LBTN  load
+  if
+    push S_OUTN  push S_LBS  load  store
+    push S_NORD  push S_NORD  load  push 1  sub  store
+    push S_LBTN  push 0  store
+    push S_JOINED  push 0  store
+  end
+  push S_INA  load
+  if
+    push S_LPIC  push 1  store
+  end
+  push S_ROWK  push 0  store
+  // the line: byte 2, its rows (two places), then which pictures: one
+  // just before it (nothing but a line break between) takes this one
+  // beside it while the row is under pic_row pixels
+  push SELF  push K_FS  push 8  call host_cas10_get  push 2  mul  push 1  call imax  set r
+  get bh  get r  add  push 1  sub  get r  div_u  set r
+  push S_OUTN  load  push S_PICE  load  eq  push S_NL  load  push 2  lt  and
+  push S_OUTN  load  push S_PICE  load  push 1  add  eq  push OUT  push S_PICE  load  add  load8  push 10  eq  and  push S_NL  load  eqz  and  or
+  push S_PICW  load  get bw  add  push 8  add  push SELF  push K_PICROW  push 480  call host_cas10_get  le  and
+  if
+    push S_OUTN  push S_PICE  load  store
+    push S_NL  push 0  store
+    push 32  call put
+    push S_NPIC  load  call putdec
+    push S_PICL  load  push 1  add  call rows_at  get r  lt
+    if
+      push S_PICL  load  push 1  add  get r  call rows_put
+    end
+    push S_PICW  push S_PICW  load  get bw  add  push 8  add  store
+  else
+    push 1  call brk
+    call flush_nl
+    push S_PICL  push S_OUTN  load  store
+    push 2  call put
+    push 32  call put  push 32  call put
+    push S_PICL  load  push 1  add  get r  call rows_put
+    push 32  call put
+    push S_NPIC  load  call putdec
+    push S_PICW  get bw  store
+  end
+  push S_PICE  push S_OUTN  load  store
+  push 1  call brk
+  push S_SP  push 0  store
+  push S_NPIC  push S_NPIC  load  push 1  add  store
+  push S_LAT  push S_OUTN  load  store
+  push 1
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+// rows of a picture from png.nb (1) or jpeg.nb (2): y < 0 the size
+// (w * 65536 + h), else row y into ROWB
+func pic_rows -> i32
+  param x
+  param bw
+  param bh
+  param y
+  get x  push 1  eq
+  if
+    push SELF  push B_PIC  get bw  get bh  get y  push ROWB  push 4096  call png_rows  return
+  end
+  push SELF  push B_PIC  get bw  get bh  get y  push ROWB  push 4096  call jpeg_rows
+end
+
+// every picture not fetched yet: fetched, decoded, kept small
+func pics_fetch
+  local i
+  local e
+  block loop
+    get i  push S_NPIC  load  ge  branch 1
+    push PICS  get i  push PIC_SZ  mul  add  set e
+    get e  push P_ST  add  load  eqz
+    if
+      get e  push P_ST  add  push -1  store
+      get e  get i  call pic_get
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // the hex text is not kept
+  push SELF  push B_PIC  push PICHEX  push 0  call host_data_write  drop
+  call pics_fit
+end
+
+// each line of pictures as tall as its tallest came (the room asked
+// first was the box's)
+func pics_fit
+  local i
+  local j
+  local k
+  local e
+  local r
+  local m
+  local rh
+  push SELF  push K_FS  push 8  call host_cas10_get  push 2  mul  push 1  call imax  set rh
+  block loop
+    get i  push S_OUTN  load  ge  branch 1
+    get i  eqz  push OUT  get i  add  push 1  sub  load8  push 10  eq  or  push OUT  get i  add  load8  push 2  eq  and
+    if
+      push 0  set m
+      push 0  set j
+      block loop
+        push OUT  get i  add  get j  call pic_at  set k
+        get k  push 0  lt  branch 1
+        push PICS  get k  push PIC_SZ  mul  add  set e
+        get e  push P_ST  add  load  push 1  eq
+        if
+          get e  push P_H  add  load  set r
+        else
+          get e  push P_BH  add  load  set r
+          // one that could not come: its words, one row
+          get e  push P_ST  add  load  push 0  lt
+          if
+            push 1  set r
+          end
+        end
+        get r  get rh  add  push 1  sub  get rh  div_u  get m  call imax  set m
+        get j  push 1  add  set j
+        jump 0
+      end end
+      get m
+      if
+        get i  push 1  add  get m  call rows_put
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the rows of a line of pictures: two places at OUT + a
+func rows_put
+  param a
+  param r
+  get r  push 1  call imax  push 64  call imin  set r
+  get r  push 10  ge
+  if
+    push OUT  get a  add  get r  push 10  div_u  push 48  add  store8
+    push OUT  get a  add  push 1  add  get r  push 10  rem_u  push 48  add  store8
+  else
+    push OUT  get a  add  get r  push 48  add  store8
+    push OUT  get a  add  push 1  add  push 32  store8
+  end
+end
+
+func rows_at -> i32
+  param a
+  local v
+  local c
+  local i
+  block loop
+    get i  push 2  ge  branch 1
+    push OUT  get a  add  get i  add  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get v  push 10  mul  get c  add  push 48  sub  set v
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get v
+end
+
+// the width a picture takes in its row (as it came, else its box)
+func pic_wd -> i32
+  param k
+  local e
+  push PICS  get k  push PIC_SZ  mul  add  set e
+  get e  push P_ST  add  load  push 1  eq
+  if
+    get e  push P_W  add  load  return
+  end
+  // one that could not come is its words: as wide as they are
+  get e  push P_ST  add  load  push 0  lt
+  if
+    get e  push P_ALT  add  load8
+    if
+      get e  push P_ALT  add  call slen  push 1  add  push 8  mul  push 480  call imin  return
+    end
+    push M_PICQ  call slen  push 1  add  push 8  mul  return
+  end
+  get e  push P_BW  add  load
+end
+
+
+func pic_get
+  param e
+  param i
+  local h
+  local r
+  local t
+  local x
+  local w
+  local ht
+  local f
+  local y
+  local c
+  local d
+  push R_GET  get e  push P_URL  add  push -1  call http_begin  set h
+  get h  push 0  lt
+  if
+    return
+  end
+  get h  push R_REST  call http_header  drop
+  get h  call http_status  push 200  ne
+  if
+    get h  call http_close  drop
+    return
+  end
+  block loop
+    push PICRAW_MAX  get t  sub  set r
+    get r  push CHUNK  gt
+    if
+      push CHUNK  set r
+    end
+    get r  push 1  lt
+    if
+      // too big to show in the page (a tap opens it)
+      push -1  set t  push 1  branch 2
+    end
+    get h  push PICRAW  get t  add  get r  call http_read  set r
+    get r  push 0  le  branch 1
+    get t  get r  add  set t
+    jump 0
+  end end
+  get h  call http_close  drop
+  get t  push 8  lt
+  if
+    return
+  end
+  // which: by its first bytes
+  push PICRAW  load8  push 0x89  eq  push PICRAW  push 1  add  load8  push 80  eq  and
+  if
+    push 1  set x
+  end
+  push PICRAW  load8  push 0xFF  eq  push PICRAW  push 1  add  load8  push 0xD8  eq  and
+  if
+    push 2  set x
+  end
+  get x  eqz
+  if
+    return
+  end
+  get x  push 1  eq  push F_PR  call host_providers  eqz  and  get x  push 2  eq  push F_JR  call host_providers  eqz  and  or
+  if
+    return
+  end
+  // as hex into the working block ~pic, where the decoder reads it
+  block loop
+    get y  get t  ge  branch 1
+    push PICRAW  get y  add  load8  set c
+    push PICHEX  get y  push 2  mul  add  set d
+    get d  get c  push 4  shr_u  call hexd  store8
+    get d  push 1  add  get c  push 15  and  call hexd  store8
+    get y  push 1  add  set y
+    jump 0
+  end end
+  push SELF  push B_PIC  push PICHEX  get t  push 2  mul  call host_data_write  drop
+  get x  get e  push P_BW  add  load  get e  push P_BH  add  load  push -1  call pic_rows  set r
+  get r  push 0  le
+  if
+    return
+  end
+  get r  push 16  shr_u  set w
+  get r  push 65535  and  set ht
+  // shrunk by a whole f to fit the box
+  get w  get e  push P_BW  add  load  add  push 1  sub  get e  push P_BW  add  load  div_u
+  get ht  get e  push P_BH  add  load  add  push 1  sub  get e  push P_BH  add  load  div_u  call imax  push 1  call imax  set f
+  get w  get f  div_u  push 1024  get f  div_u  call imin  set w
+  get ht  get f  div_u  set ht
+  get w  push 1  lt  get ht  push 1  lt  or
+  if
+    return
+  end
+  push PIXB  get i  push PIX_SZ  mul  add  set d
+  push 0  set y
+  block loop
+    get y  get ht  ge  branch 1
+    get x  get e  push P_BW  add  load  get e  push P_BH  add  load  get y  get f  mul  call pic_rows  push 0  lt  branch 1
+    push 0  set c
+    block loop
+      get c  get w  ge  branch 1
+      get d  get y  get w  mul  get c  add  push 4  mul  add  push ROWB  get c  get f  mul  push 4  mul  add  load  store
+      get c  push 1  add  set c
+      jump 0
+    end end
+    get y  push 1  add  set y
+    jump 0
+  end end
+  get y  push 1  lt
+  if
+    return
+  end
+  get e  push P_W  add  get w  store
+  get e  push P_H  add  get y  store
+  get e  push P_ST  add  push 1  store
+end
+
+// the line `row` of the window's text (PAGE2): its start, 0 past the end
+func line_at -> i32
+  param row
+  local p
+  local e
+  push PAGE2  set p
+  push PAGE2  push S_HEADN  load  push S_OUTN  load  add  add  set e
+  block loop
+    get row  push 1  lt  branch 1
+    get p  get e  ge  branch 1
+    get p  load8  push 10  eq
+    if
+      get row  push 1  sub  set row
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  get e  ge
+  if
+    push 0  return
+  end
+  get p
+end
+
+// a drawn line's n-th picture (after its rows: numbers apart), -1
+func pic_at -> i32
+  param p
+  param n
+  local k
+  local c
+  get p  eqz
+  if
+    push -1  return
+  end
+  get p  load8  push 2  ne
+  if
+    push -1  return
+  end
+  get p  push 1  add  set p
+  // the rows
+  block loop
+    get p  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  block loop
+    // blanks, then a number
+    block loop
+      get p  load8  push 32  ne  branch 1
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get p  load8  push 48  lt  get p  load8  push 57  gt  or
+    if
+      push -1  return
+    end
+    push 0  set k
+    block loop
+      get p  load8  set c
+      get c  push 48  lt  get c  push 57  gt  or  branch 1
+      get k  push 10  mul  get c  add  push 48  sub  set k
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get n  eqz  branch 1
+    get n  push 1  sub  set n
+    jump 0
+  end end
+  get k  push S_NPIC  load  ge
+  if
+    push -1  return
+  end
+  get k
+end
+
+// which picture of the drawn line at p is under pixel px of the row
+func pic_under -> i32
+  param p
+  param px
+  local j
+  local k
+  local o
+  block loop
+    get p  get j  call pic_at  set k
+    get k  push 0  lt  branch 1
+    get k  call pic_wd  get o  add  push 8  add  set o
+    get px  get o  lt
+    if
+      get k  return
+    end
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push -1
+end
+
+// winedit asks: draw the pictures of the drawn line `line`, side by
+// side; one not here (or too big for the window) is its words
+export func browser_draw_line
+  param x
+  param y
+  param w
+  param h
+  param line
+  local p
+  local j
+  local k
+  local e
+  local o
+  local d
+  local n
+  get line  call line_at  set p
+  block loop
+    get p  get j  call pic_at  set k
+    get k  push 0  lt  branch 1
+    get k  call pic_wd  set d
+    get o  get d  add  get w  gt  branch 1
+    push PICS  get k  push PIC_SZ  mul  add  set e
+    get e  push P_ST  add  load  push 1  eq  get e  push P_H  add  load  get h  le  and
+    if
+      push PIXB  get k  push PIX_SZ  mul  add  get e  push P_W  add  load  get e  push P_H  add  load  get x  get o  add  get y  push 1  call host_draw_pixels
+    else
+      // its words, cut to its width
+      push 146  push 152  push 174  call host_draw_fill
+      get e  push P_ALT  add  load8
+      if
+        get e  push P_ALT  add  set n
+      else
+        push M_PICQ  set n
+      end
+      push XB  get n  push 200  call mcopy
+      push XB  push 200  add  push 0  store8
+      get d  push 8  div_u  push 200  call imin  set n
+      push XB  get n  add  push 0  store8
+      get x  get o  add  get y  push XB  call host_draw_str
+    end
+    get o  get d  add  push 8  add  set o
+    get j  push 1  add  set j
+    jump 0
+  end end
+end
+
+// a tap on a picture: its link, else the picture opened as a module
+func pic_tap
+  param k
+  local e
+  push PICS  get k  push PIC_SZ  mul  add  set e
+  get e  push P_LINK  add  load
+  if
+    get e  push P_LINK  add  load  call web_link  drop
+    return
+  end
+  get e  push P_URL  add  call img_open
+end
+
+// the answer in RESP (t bytes) read and shown: its text, the title and
+// the address on top
+func layout
+  param t
+  local b
+  local e
+  local k
+  push RESP  set b
+  push RESP  get t  add  set e
+  push S_PLAIN  load
+  if
+    push S_PRE  push 0  store
+    push S_OUTN  push 0  store
+    push S_NLINK  push 0  store
+    push S_TITLEN  push 0  store
+    push S_NCTL  push 0  store
+    push S_NORD  push 0  store
+    push S_NPIC  push 0  store
+    block loop
+      get b  get e  ge_u  branch 1
+      get b  load8  call put
+      get b  push 1  add  set b
+      jump 0
+    end end
+  else
+    get b  get e  call render_html
+  end
+  // the title and the address first
+  push OUT  push S_OUTN  load  add  set k
+  push S_OUTN  load  push 1000  add  push OUT_MAX  le
+  if
+    push OUT  push 1000  add  push OUT  push S_OUTN  load  call mmove_up
+    push S_OUTN  load  set b
+    push S_OUTN  push 0  store
+    push S_TITLEN  load
+    if
+      // the title, its entities read
+      push S_NL  push 0  store  push S_SP  push 0  store  push S_PRE  push 0  store
+      push TITLE  set k
+      block loop
+        get k  push TITLE  push S_TITLEN  load  add  ge_u  branch 1
+        get k  load8  push 38  eq
+        if
+          get k  push 1  add  push TITLE  push S_TITLEN  load  add  call entity  set e
+          get e  get k  push 1  add  eq
+          if
+            push 38  call emit
+          end
+          get e  set k
+        else
+          get k  load8  call emit
+          get k  push 1  add  set k
+        end
+        jump 0
+      end end
+      push 10  call put
+    end
+    push URLB  call puts  push 10  call put  push 10  call put
+    push OUT  push 1000  add  get b  call put_n
+  end
+  // pictures already here (the page drawn again): their own height
+  call pics_fit
+  call show
+end
+
+func put_n
+  param p
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  call put
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// n bytes from s to d (d after s, overlapping): from the end
+func mmove_up
+  param d
+  param s
+  param n
+  block loop
+    get n  eqz  branch 1
+    get n  push 1  sub  set n
+    get d  get n  add  get s  get n  add  load8  store8
+    jump 0
+  end end
+end
+
+// ── what other modules (and the window) call ──
+export func web_open -> i32
+  param u
+  local n
+  get u  call slen  set n
+  get n  eqz
+  if
+    push M_EMPTY  call say
+    push 0  return
+  end
+  // no scheme given: https://
+  get u  get u  get n  add  push P_HTTP  call startsci  get u  get u  get n  add  push P_HTTPS  call startsci  or  eqz
+  get n  push 240  lt  and
+  if
+    push TMPU  push 1536  add  push P_HTTPS  push 8  call mcopy
+    push TMPU  push 1544  add  get u  get n  call mcopy
+    push TMPU  push 1536  add  set u
+    get n  push 8  add  set n
+  end
+  get u  get n  call go  set n
+  get n
+  if
+    call hist_push
+  end
+  get n
+end
+
+// the current address onto the history (8 kept)
+func hist_push
+  local n
+  local i
+  push S_HIST  load  push 8  ge
+  if
+    push HIST  push HIST  push 256  add  push 1792  call mcopy
+    push S_HIST  push 7  store
+  end
+  push URLB  call slen  set n
+  push HIST  push S_HIST  load  push 256  mul  add  set i
+  get i  get n  store8
+  get i  push 1  add  push URLB  get n  call mcopy
+  push S_HIST  push S_HIST  load  push 1  add  store
+end
+
+export func web_link -> i32
+  param k
+  local p
+  get k  push 1  lt  get k  push S_NLINK  load  gt  or
+  if
+    push M_NOLINK  call say
+    push 0  return
+  end
+  push LKIND  get k  push 1  sub  push 4  mul  add  load  set p
+  get p
+  if
+    get p  push 1  sub  call ctl_act
+    push 1  return
+  end
+  push LINKS  get k  push 1  sub  push LINK_SZ  mul  add  set p
+  push TMPU  push 1024  add  get p  push 1  add  get p  load8  call mcopy
+  push TMPU  push 1024  add  get p  load8  call go  set k
+  get k
+  if
+    call hist_push
+  end
+  get k
+end
+
+export func web_back -> i32
+  local p
+  push S_HIST  load  push 2  lt
+  if
+    push 0  return
+  end
+  push S_HIST  push S_HIST  load  push 1  sub  store
+  push HIST  push S_HIST  load  push 1  sub  push 256  mul  add  set p
+  push TMPU  push 1024  add  get p  push 1  add  get p  load8  call mcopy
+  push TMPU  push 1024  add  get p  load8  call go
+end
+
+// a click on line `row` of the window's text: on a picture, its link
+// (or the picture); on a row of buttons, button `col` of that row: the
+// [s before it on the page say which link (ORD)
+export func web_click
+  param col
+  param row
+  local p
+  local q
+  local j
+  local k
+  // a tap on the page's address (its second line) types a new one,
+  // starting from it: the keyboard comes up with it on the watch
+  get row  push 1  eq  push S_ADDRN  load  eqz  and  push S_EDIT  load  eqz  and  push S_OUTN  load  push 0  gt  and
+  if
+    push FLD  push FLD_N  push URLB  push 240  push 2  call field_put
+    call redraw
+    return
+  end
+  get row  call line_at  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  load8  push 2  eq
+  if
+    // the column, in pixels of the row (a cell is font_size wide)
+    get p  get col  push SELF  push K_FS  push 8  call host_cas10_get  mul  call pic_under  set k
+    get k  push 0  ge
+    if
+      get k  call pic_tap
+    end
+    return
+  end
+  get p  load8  push 91  ne
+  if
+    return
+  end
+  // the buttons on the rows above
+  push PAGE2  set q
+  block loop
+    get q  get p  ge  branch 1
+    get q  load8  push 91  eq
+    if
+      block loop
+        get q  get p  ge  branch 1
+        get q  load8  push 10  eq  branch 1
+        get q  load8  push 91  eq
+        if
+          get j  push 1  add  set j
+        end
+        get q  push 1  add  set q
+        jump 0
+      end end
+    end
+    block loop
+      get q  get p  ge  branch 1
+      get q  load8  push 10  eq  branch 1
+      get q  push 1  add  set q
+      jump 0
+    end end
+    get q  push 1  add  set q
+    jump 0
+  end end
+  get j  get col  add  set j
+  get j  push S_NORD  load  lt  get col  push 0  ge  and
+  if
+    push ORD  get j  push 4  mul  add  load  call web_link  drop
+  end
+end
+
+// a key in the window: an address typed (a letter or / starts it,
+// Enter opens it, Esc cancels); else digits and Enter follow a link,
+// b goes back
+export func web_key -> i32
+  param c
+  local r
+  local n
+  push S_EDIT  load
+  if
+    // a form's box being typed (field.nb): Enter keeps it and sends the
+    // form, Tab keeps it and goes to the next box, Esc puts it back
+    get c  push 9  eq
+    if
+      push S_EDIT  load  set n
+      call keep_edit
+      block loop
+        get n  push S_NCTL  load  ge  branch 1
+        push CTL  get n  push CTL_SZ  mul  add  push C_KIND  add  load  set r
+        get r  push 1  eq  get r  push 2  eq  or  get r  push 8  eq  or
+        if
+          get n  call ctl_act
+          push 1  return
+        end
+        get n  push 1  add  set n
+        jump 0
+      end end
+      call rerender
+      push 1  return
+    end
+    push FLD2  push 8  add  push 255  store
+    push FLD2  push FLD_N  push FLD2  push FLD_N  get c  call field_key  set r
+    get r  push 2  eq
+    if
+      push CTL  push S_EDIT  load  push 1  sub  push CTL_SZ  mul  add  set n
+      call keep_edit
+      get n  push C_FORM  add  load  push 0  call submit
+      push 1  return
+    end
+    get r  push 3  eq
+    if
+      push S_EDIT  push 0  store
+      call rerender
+      push 1  return
+    end
+    get r
+    if
+      call rerender
+    end
+    get r  push 0  ne  return
+  end
+  push S_ADDRN  load
+  if
+    // the typing is the field module's (no blanks in an address);
+    // Enter opens it, Esc cancels; emptied, the window is a page again
+    push FLD  push 8  add  push 240  store
+    push FLD  push 12  add  push 2  store
+    push FLD  push FLD_N  push FLD  push FLD_N  get c  call field_key  set r
+    get r  push 2  eq
+    if
+      push S_ADDRN  push 0  store
+      // a leading / only started the typing
+      push ADDRB  load8  push 47  eq
+      if
+        push TMPU  push 1024  add  push ADDRB  push 1  add  push 255  call mcopy
+      else
+        push TMPU  push 1024  add  push ADDRB  push 256  call mcopy
+      end
+      push TMPU  push 1024  add  call web_open  drop
+      push 1  return
+    end
+    get r  push 3  eq
+    if
+      push S_ADDRN  push 0  store
+    end
+    call redraw
+    push 1  return
+  end
+  // a letter (not b), a digit (an address like 10.0.2.2) or / starts an address
+  get c  call lower  set n
+  get n  push 97  ge  get n  push 122  le  and  get n  push 98  ne  and  get c  push 47  eq  or
+  get c  push 48  ge  get c  push 57  le  and  or
+  if
+    push S_NUM  push 0  store
+    // the first character starts the field ("/" stays: it marks the
+    // typing and is dropped when the address is opened)
+    push TMPU  get c  store8
+    push TMPU  push 1  add  push 0  store8
+    push FLD  push FLD_N  push TMPU  push 240  push 2  call field_put
+    call redraw
+    push 1  return
+  end
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    push S_NUM  push S_NUM  load  push 10  mul  get c  push 48  sub  add  store
+    push 1  return
+  end
+  get c  push 13  eq  get c  push 10  eq  or
+  if
+    push S_NUM  load
+    if
+      push S_NUM  load  call web_link  drop
+    end
+    push S_NUM  push 0  store
+    push 1  return
+  end
+  get c  push 98  eq
+  if
+    push S_NUM  push 0  store
+    call web_back  drop
+    push 1  return
+  end
+  push 0
+end
+
+// data info
+//| A tiny browser in NB (idea 2026-11-25)
+//|
+//| Why it can be small: it runs no code it downloads (but see CONVERT
+//| AS IT GOES below: scripts converted to NB, run under a hard clamp). No JavaScript,
+//| no WebAssembly, no .nb from the web: a page is DATA (HTML, CSS,
+//| images) that NEos's own modules read and draw. Most of a big
+//| browser is its script engine and the sandbox around it; without
+//| downloaded code neither is needed.
+//|
+//| What still needs care: pages are untrusted input. The parsers
+//| (HTML, CSS, PNG, fonts, TLS) read whatever a server sends, so a
+//| parser bug is the attack surface. NEos helps here by design: each
+//| module has its own memory and every access is checked against it,
+//| so a bad page can at worst upset the parser module, not the rest.
+//| Also: no cookies or storage unless asked, no third-party loads
+//| by default (privacy), a size limit per page.
+//|
+//| What it shows well: documents. Text sites, Wikipedia, docs,
+//| blogs, Gemini-style pages. Web apps that need JavaScript will not
+//| work, by choice.
+//|
+//| CONVERT AS IT GOES (wanted 2026-11-25): a page of HTML, CSS and
+//| JavaScript is turned into a .nb module as it arrives, then shown.
+//| HTML and CSS become the page module's data (the tree, the styles);
+//| the JavaScript is converted to NB (the pipeline's js2pars ->
+//| pars2nb path) and becomes the page module's code. Then the page
+//| is a module like any other: loaded, shown in a window, unloaded
+//| when the window closes (as the forge's RUN: never saved unless
+//| asked).
+//|
+//| That brings downloaded code back, so a page module is fenced in
+//| with what the kernel already has: a HARD CLAMP (kernel.h, "Counting
+//| and clamps"): it may call only the functions on its allow list,
+//| a calls-per-second budget, and no changes to any other module's
+//| file. Its allow list is the browser's own page API, nothing else:
+//|   page_get / page_set     read and change its own tree (the DOM)
+//|   page_on                 events (click, key, timer) for itself
+//|   page_fetch              network, only to its own site, through
+//|                           the browser (which can say no)
+//|   page_draw               its canvas, inside its window
+//| (BUILT 2026-11-25, better than the clamp: kernel DOMAINS. A page
+//| module goes in a domain of its own (host_domain_new, then
+//| host_mod_domain(name, d)), and
+//| sees only its own functions and what host_fn_share gave it: the
+//| page API. System names do not exist for it. See MODULES.md.)
+//| So a page can never call wl_*, host_mod_delete, power or the
+//| terminal: the agent in NEos has no limit, a web page has a hard
+//| one. Each page module also has its own memory, as every module.
+//|
+//| Where the conversion runs: the pipeline is JavaScript (node) today.
+//| Either it is converted to NB too (it can convert itself: the
+//| pipeline's own JS through js2pars), or, first, a converter on the
+//| home network does it and sends the Pi the finished module. JS
+//| converts well only in part (no eval, limited dynamic features):
+//| pages whose script does not convert are shown without it.
+//|
+//| FIRST VERSION, BUILT 2026-11-26 (call web_open "http://..."): fetch
+//| through https_open (the relay works today, wifi later, no change),
+//| an HTML reader that keeps text, headings, links and lists (no CSS,
+//| no scripts), lines wrapped to the window, links numbered: type a
+//| number to follow one. Tested in make check with saved pages.
+//|
+//| Parts (modules, calls by name):
+//|   fetch      HTTP/1.1 over TCP, then TLS (the same chain the
+//|              Claude API to-do needs: wifi, DHCP, DNS, TCP, TLS)
+//|   html       tokenizer and a forgiving tree builder
+//|   css        a small subset: colours, fonts, sizes, margins,
+//|              display block / inline, lists
+//|   layout     boxes and lines; text wraps (winedit's word flow)
+//|   draw       through winedit's views, like every NEos window
+//|   images     png.nb already decodes PNG; JPEG and GIF later
+//|   links      Tab / click to follow; back and forward; history
+//| The pipeline (tools/pipeline) has html2json and css2json: their
+//| logic can be converted to NB, or a page can be turned into a
+//| module off the Pi for a first test without any network.
+// data start
+//| Browser
+//| Type an address and press Enter: example.com opens https://example.com/.
+//| A tap on a link follows it, b goes back, a tap on the address types a new one.
+
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 20                                
+// y: 20                                
+// w: 760                               
+// h: 410                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 0                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~page                     
+// data: info start                     
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: 0                        
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// empty: start                         
+// stub: Browser: links as buttons of their words, pictures in the page, forms; next CSS, scripts
+// reader: 1                            
+// pictures: 1                          
+// pic_max: 12                          
+// pic_w: 240                           
+// pic_h: 160                           
+// button_rows: 2                       
+// button_fill: 2                       
+// new_top: 1                           
+// word_wrap: 1                         

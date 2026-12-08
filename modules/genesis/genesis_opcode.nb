@@ -1,0 +1,5858 @@
+// cas9: 1
+// name: opcode
+// version: 3
+// category: library
+// description: Opcode language compiler - turns Opcode source into NB text
+// format: nb
+// decoder: kernel
+// public: oc_init oc_input oc_inmax oc_compile oc_output oc_outlen oc_error oc_errmsg
+// memory: 4
+// init: oc_init
+// host:
+// extern i32 host_data_read(i32, i32, i32, i32)
+
+// Opcode is the small language typed into the IDE (the language of the
+// Opcode IDE, opcode-5). This module compiles it to NB text, which the
+// kernel then loads like any other module. Every value is a number (f32
+// here; bitwise words cut it to a whole number first).
+//
+//   let X = expr   const X = expr   X = expr   X += -= *= /= expr
+//   func name a b, body .     a function with parameters a and b;
+//                             `return expr` gives a value. fn = func.
+//   if c, . elif c, . else, .   loop c, .   while c, .   break
+//   for I a to b, .   for I a to b step s, .   I from a while I < b
+//   switch e, case v, . else, . .     pick c a b  (c ? a : b)
+//   + - * / %   == != < > <= >=  (1 or 0)   and or not  && || !
+//   band bor bxor bshl bshr a b
+//   sqrt sin cos tan log floor ceil abs round x   min max pow atan2 a b
+//   rand  randi lo hi  dist hitcirc hitrect  PI
+//   array A n   get A i   set A i = v   len A   push A v   pop A
+//   data A 1 2 3   data A "text"   strcmp A B   strlen A   substr A B o n
+//   struct S f g   let p = new S 1 2   p.f   p.f = v   put p f = v
+//   of p f   free p   store i = v   load i
+//   clear  fill r g b  rgba r g b a  hsl h s l  alpha a  stroke w
+//   rect x y w h  circle x y r  oval x y rx ry  arc x y r a0 a1
+//   line x0 y0 x1 y1  tri x0 y0 x1 y1 x2 y2  pixel x y  pixel i = v
+//   text x y c c c  drawnum x y v  drawstr x y "s"  drawtext A x y
+//   sprite id w h rgba..  spr id x y [scale]  camera x y
+//   print c  print "s"  printnum v  println  beep f ms  tone f ms kind
+//   key  down k  mousex  mousey  click  press x y w h  width  height
+//   time  dt  mdx  mdy        showpad lockmouse frame play input
+//                             clearinput: accepted, do nothing here
+//   name a b c / name(a b c)  call a function of the system (i32)
+//   ; or a new line ends a statement; // comments.  nop does nothing.
+//   The words ending in 3d (Three.js) are refused.
+//
+// What the NB text looks like:
+//   - every function is `export func NAME`, every value f32; a call to
+//     one of the program's functions is a line `call NAME` of its own
+//     (the shell puts the program's name in front of both);
+//   - top-level variables are NB globals of the same name; a let inside
+//     a function makes a local (params too), for the whole function; a
+//     name starting with _ gets _u in front (the runtime's start with _);
+//   - arrays are numbered, structs and fields too: the table is at
+//     compile time, so they can be used before the line that makes them;
+//   - `_globals_init` sets the top-level variables, then makes the
+//     top-level arrays; tick first calls _fz (time, click) when the
+//     program uses dt, click or press; set_size (the desktop gives the
+//     window's size, which width and height are; the screen's until
+//     then) is always added; handle_key is added when it uses
+//     key or down; a program with render or main and no tick gets a
+//     tick that runs it once (render: its pixels are drawn each frame);
+//   - the runtime functions it needs (_md, _sn, _an, ...) are copied
+//     after the program's own from this module's data block `runtime`.
+//
+// Fewer calls of the system (each one goes through the kernel). Inside
+// tick (from its start, _tb, to its end or a return, _te; the flag _qi):
+//   - fill only notes the colour (_qf for shapes, _qs for lines). It is
+//     sent before a drawing in that colour (circle, tri, oval, arc,
+//     pixel, text: _ff) or a line (_fk), and only if it is not the one
+//     sent last (_qa, _qb). tick starts with none known: others draw
+//     between frames;
+//   - rect adds a record x y w h rgb (rgb = r<<16 | g<<8 | b) to a buffer
+//     in the heap (_qr, 512 records); _rf draws them with one
+//     host_draw_rects call, which leaves the fill colour the last
+//     record's. _rf runs before every other call of the system the
+//     program makes (any drawing, alpha, stroke, text, time, the mouse,
+//     keys, print, sound, a function of another module), when the
+//     buffer is full, and at the end of tick;
+//   - time (and down) read host_time_ms once a tick (_tm);
+//   - a function of the system called by name that may draw
+//     (host_draw_..., wm_..., scr_...) gets the colours sent before it
+//     (_sy), and after it the system's colours count again (_iv: a rect
+//     is drawn at once until the next fill).
+// Outside a tick (_globals_init, init, a function called from outside)
+// every word calls the system at once, as it always did.
+//
+// Where NEos differs from the Opcode IDE:
+//   - a top-level let is worked out when the program loads (the IDE
+//     takes only a number there and makes anything else 0);
+//   - mousex, mousey and press use the pointer's place on the screen
+//     (a program cannot ask where its window is);
+//   - no input boxes (input is 0), no melodies (play), one frame per
+//     sprite (frame); showpad and lockmouse do nothing;
+//   - text is the system font, 8 by 16, its middle at y.
+//
+// The compiled program's memory:
+//   0      unused (a struct field of an empty variable lands here)
+//   1024   text of a number, a character, a string being drawn
+//   1536   arrays: 12 bytes each (address, length, room), 128 of them
+//   3072   free structs of each kind, 32 kinds
+//   3200   sprites: 12 bytes each (address, w, h), 64 of them
+//   4096   store/load cells (64 KB, when the program uses them)
+//   then   the heap: arrays, structs, sprites, the render pixels, the
+//          rects of a tick (10 KB); it grows the memory when it is full
+//
+// How to use it from outside:
+//   1. write the source text at oc_input() (at most oc_inmax() bytes)
+//   2. n = oc_compile(oc_input(), length)
+//   3. n >= 0: n bytes of NB text, NUL-terminated, are at oc_output()
+//      n <  0: oc_errmsg() is the address of a message such as
+//              "L3: unknown identifier"; oc_error() is 1 for an error
+//              in the source, 2 when the NB text did not fit.
+//
+// Memory map of the compiler:
+//   256    text of the current token (32 bytes)
+//   384    token text saved for stepping back one token
+//   448    digits of a number being written
+//   512    the error message (160 bytes)
+//   704    the field of an a.b token; 736 its saved copy
+//   800    a literal being written again as an i32
+//   4096   table of callable functions, 16 bytes each:
+//          name address, argument count, returns
+//   8192   text of a string literal (1 KB)
+//   9216   names held while an expression is read (64 of 32 bytes)
+//   11264  which runtime functions the program needs (64 bytes)
+//   16384  tables of 48 bytes an entry (name, then a b c d):
+//          globals (a: const), locals, functions (a: params,
+//          b: returns), arrays (a: data offset), structs (a: fields),
+//          fields (a: struct, b: index)
+//   65536  source text in  (16 KB)
+//   131072 NB text out     (64 KB)
+//   196608 the runtime block (32 KB)
+
+const TOKTEXT 256
+const SAVETEXT 384
+const NUMBUF 448
+const ERRBUF 512
+const FLDTEXT 704
+const SAVEFLD 736
+const LITBUF 800
+const CALLTBL 4096
+const STRTEXT 8192
+const STR_MAX 1000
+const NSTK 9216
+const USED 11264
+const GTBL 16384
+const LTBL 28672
+const FTBL 34816
+const ATBL 37888
+const STBL 44032
+const FLDTBL 45568
+const SRCBUF 65536
+const SRC_MAX 16384
+const OUTBUF 131072
+const OUT_MAX 65536
+const RTBUF 196608
+const RT_MAX 32768
+
+// Token kinds
+const T_EOF 0
+const T_NUM 1
+const T_ID 2
+const T_OPEN 3
+const T_CLOSE 4
+const T_NL 5
+const T_OP 6
+const T_LP 7
+const T_RP 8
+const T_STR 9
+const T_DOT 10
+
+// The runtime functions, in the order of the runtime block
+const H_MD 0
+const H_FL 1
+const H_SN 2
+const H_CS 3
+const H_TN 4
+const H_AT 5
+const H_LN 6
+const H_EX 7
+const H_PW 8
+const H_RN 9
+const H_RI 10
+const H_AL 11
+const H_AN 12
+const H_AG 13
+const H_AS 14
+const H_AU 15
+const H_AO 16
+const H_NW 17
+const H_FR 18
+const H_NF 19
+const H_CH 20
+const H_PC 21
+const H_FI 22
+const H_HC 23
+const H_HS 24
+const H_AR 25
+const H_PR 26
+const H_DN 27
+const H_HK 28
+const H_FZ 29
+const H_HI 30
+const H_HR 31
+const H_DI 32
+const H_SL 33
+const H_SC 34
+const H_SS 35
+const H_AD 36
+const H_DT 37
+const H_SP 38
+const H_SQ 39
+const H_PX 40
+const H_QX 41
+const H_QY 42
+const H_RC 43
+const H_CI 44
+const H_LI 45
+const H_TR 46
+const H_OV 47
+const H_AA 48
+const H_GW 49
+const H_GH 50
+const H_SZ 51
+const H_RF 52
+const H_FF 53
+const H_FK 54
+const H_SY 55
+const H_IV 56
+const H_TB 57
+const H_TE 58
+const H_TM 59
+const H_GLOBALS 60
+
+// The compiled program's memory (see above)
+const P_ARR 1536
+const P_RAW 4096
+
+// The source being read
+global g_src 0
+global g_len 0
+global g_pos 0
+global g_line 1
+// The current token
+global t_type 0
+global t_line 0
+// A saved reading position, for stepping back one token
+global s_pos 0
+global s_line 0
+global s_type 0
+global s_tline 0
+// Output
+global o_pos 0
+global o_full 0
+global o_ntok 0
+global o_litpos 0
+global o_litend 0
+global o_litint 0
+global o_i2f 0
+global o_mem 0
+// Error
+global e_msg 0
+global e_line 0
+global e_code 0
+// Tables
+global n_calls 0
+global n_g 0
+global n_l 0
+global n_f 0
+global n_a 0
+global n_s 0
+global n_fld 0
+global n_str 0
+global n_tmp 0
+global nsp 0
+global rt_len 0
+// The function being compiled
+global f_ret 0
+global f_tmp 0
+global f_tick 0
+global brk 0
+global loops 0
+// What the program uses (found before compiling)
+global u_raw 0
+global u_cam 0
+global u_frame 0
+global u_key 0
+global u_rand 0
+global u_time 0
+global has_tick 0
+global has_render 0
+global has_main 0
+global has_hk 0
+global has_sz 0
+
+// Words of the language
+string K_let "let"
+string K_const "const"
+string K_fn "fn"
+string K_func "func"
+string K_export "export"
+string K_if "if"
+string K_elif "elif"
+string K_else "else"
+string K_loop "loop"
+string K_while "while"
+string K_for "for"
+string K_to "to"
+string K_step "step"
+string K_break "break"
+string K_return "return"
+string K_nop "nop"
+string K_struct "struct"
+string K_array "array"
+string K_store "store"
+string K_load "load"
+string K_pixel "pixel"
+string K_print "print"
+string K_printnum "printnum"
+string K_println "println"
+string K_set "set"
+string K_get "get"
+string K_len "len"
+string K_push "push"
+string K_pop "pop"
+string K_data "data"
+string K_put "put"
+string K_of "of"
+string K_free "free"
+string K_new "new"
+string K_clear "clear"
+string K_showpad "showpad"
+string K_lockmouse "lockmouse"
+string K_fill "fill"
+string K_alpha "alpha"
+string K_stroke "stroke"
+string K_rect "rect"
+string K_circle "circle"
+string K_line "line"
+string K_tri "tri"
+string K_oval "oval"
+string K_arc "arc"
+string K_text "text"
+string K_drawnum "drawnum"
+string K_drawtext "drawtext"
+string K_drawstr "drawstr"
+string K_camera "camera"
+string K_beep "beep"
+string K_tone "tone"
+string K_clearinput "clearinput"
+string K_input "input"
+string K_switch "switch"
+string K_case "case"
+string K_strcmp "strcmp"
+string K_strlen "strlen"
+string K_substr "substr"
+string K_hsl "hsl"
+string K_rgba "rgba"
+string K_sprite "sprite"
+string K_spr "spr"
+string K_frame "frame"
+string K_play "play"
+string K_pick "pick"
+string K_key "key"
+string K_mousex "mousex"
+string K_mousey "mousey"
+string K_click "click"
+string K_width "width"
+string K_height "height"
+string K_dt "dt"
+string K_time "time"
+string K_mdx "mdx"
+string K_mdy "mdy"
+string K_down "down"
+string K_press "press"
+string K_atan2 "atan2"
+string K_min "min"
+string K_max "max"
+string K_pow "pow"
+string K_randi "randi"
+string K_band "band"
+string K_bor "bor"
+string K_bxor "bxor"
+string K_bshl "bshl"
+string K_bshr "bshr"
+string K_hitcirc "hitcirc"
+string K_hitrect "hitrect"
+string K_dist "dist"
+string K_rand "rand"
+string K_sqrt "sqrt"
+string K_sin "sin"
+string K_cos "cos"
+string K_tan "tan"
+string K_log "log"
+string K_floor "floor"
+string K_ceil "ceil"
+string K_abs "abs"
+string K_round "round"
+string K_PI "PI"
+string K_not "not"
+string K_and "and"
+string K_or "or"
+string K_tick "tick"
+string K_render "render"
+string K_main "main"
+string K_hk "handle_key"
+string K_set_size "set_size"
+
+// Pieces of the NB text written out
+string W_pushf "pushf"
+string W_gget "global_get"
+string W_gset "global_set"
+string W_call "call"
+string W_end "end"
+string W_block "block"
+string W_branch "branch"
+string W_jump "jump"
+string W_drop "drop"
+string W_dup "dup"
+string W_add "add"
+string W_sub "sub"
+string W_mul "mul"
+string W_shl "shl"
+string W_shr "shr"
+string W_xor "xor"
+string W_eqz "eqz"
+string W_fadd "fadd"
+string W_fsub "fsub"
+string W_fmul "fmul"
+string W_fdiv "fdiv"
+string W_fneg "fneg"
+string W_fabs "fabs"
+string W_fsqrt "fsqrt"
+string W_fmin "fmin"
+string W_fmax "fmax"
+string W_feq "feq"
+string W_fne "fne"
+string W_flt "flt"
+string W_fgt "fgt"
+string W_fle "fle"
+string W_fge "fge"
+string W_i2f "i2f"
+string W_f2i "f2i"
+string W_fload "fload"
+string W_fstore "fstore"
+string W_store8 "store8"
+string W_select "select"
+string S_PUSH " push "
+string S_PUSHF " pushf "
+string S_CALL "call "
+string S_FUNC "export func "
+string S_RET " -> f32"
+string S_PARAM "param "
+string S_LOCAL "local "
+string S_F32 " f32"
+string S_STRING "string _s"
+string S_GLOBALS "export func _globals_init"
+string S_GHEAD "global "
+string S_GF32 " f32 0"
+string S_HP "global _hp "
+string S_HL "global _hl "
+string S_END "end"
+string H_NAME "name: user"
+string H_MEMORY "memory: 0001"
+string P_u "_u"
+string P_s "_s"
+string P_w "_w"
+string P_p "_p"
+string P_none ""
+string V_a "_a"
+string V_b "_b"
+string V_k "_k"
+string V_ck "_ck"
+string V_dt "_dt"
+string V_mx "_mx"
+string V_my "_my"
+string V_vx "_vx"
+string V_vy "_vy"
+string V_t0 "_t0"
+string V_sd "_sd"
+string V_rd "_rd"
+string V_fb "_fb"
+string V_fw "_fw"
+string V_fh "_fh"
+string V_WIDTH "WIDTH"
+string V_HEIGHT "HEIGHT"
+string RT_NAMES "md fl sn cs tn at ln ex pw rn ri al an ag as au ao nw fr nf ch pc fi hc hs ar pr dn hk fz hi hr di sl sc ss ad dt sp sq px qx qy rc ci li tr ov aa gw gh sz rf ff fk sy iv tb te tm"
+string SELF "opcode"
+string B_RUNTIME "runtime"
+string N_clear "host_draw_clear"
+string N_pixel "host_draw_pixel"
+string N_pixels "host_draw_pixels"
+string N_stroke "host_draw_stroke"
+string N_str "host_draw_str"
+string N_print_str "host_print_str"
+string N_beep "host_audio_beep"
+string N_tone "host_audio_tone"
+string N_pointer "host_pointer"
+string N_time "host_time_ms"
+
+// Error messages
+string E_RPAREN "expected ')'"
+string E_CALLRP "expected ')' after call args"
+string E_NEEDLP "n-arg callable in expression needs (...)"
+string E_UNKNOWN "unknown identifier"
+string E_EXPR "expected expression"
+string E_LETNAME "let: expected name"
+string E_LETEQ "let: expected '='"
+string E_VARS "too many vars"
+string E_IFOPEN "if: expected ','"
+string E_ELSEOPEN "else: expected ','"
+string E_LOOPOPEN "loop: expected ','"
+string E_FORNAME "for: expected name"
+string E_FORTO "for: expected 'to'"
+string E_FOROPEN "for: expected ','"
+string E_ASSIGN "assign to unknown var"
+string E_FNNAME "fn: expected name"
+string E_FNOPEN "fn: expected ','"
+string E_OPEN "expected ','"
+string E_CLOSE "expected '.'"
+string E_EQ "expected '='"
+string E_NAME "expected a name"
+string E_ARRAY "unknown array"
+string E_STRUCT "unknown struct"
+string E_FIELD "unknown field"
+string E_CONST "cannot reassign const"
+string E_BREAK "break outside a loop"
+string E_CASE "switch: expected case"
+string E_3D "3d words are not supported on NEos"
+string E_TABLE "too many names"
+string E_FULL "output buffer full"
+string E_LONG "source too long"
+string E_RT "the runtime block is missing"
+
+// Names of the functions of the system an Opcode program may call
+string N_host_draw_clear "host_draw_clear"
+string N_host_draw_fill "host_draw_fill"
+string N_host_draw_hsl "host_draw_hsl"
+string N_host_draw_rect "host_draw_rect"
+string N_host_draw_line "host_draw_line"
+string N_host_draw_circle "host_draw_circle"
+string N_host_draw_pixel "host_draw_pixel"
+string N_host_draw_width "host_draw_width"
+string N_host_draw_height "host_draw_height"
+string N_host_draw_alpha "host_draw_alpha"
+string N_host_draw_stroke "host_draw_stroke"
+string N_host_draw_stroke_color "host_draw_stroke_color"
+string N_host_draw_rect_stroke "host_draw_rect_stroke"
+string N_host_draw_circle_stroke "host_draw_circle_stroke"
+string N_host_draw_rrect "host_draw_rrect"
+string N_host_draw_tri "host_draw_tri"
+string N_host_draw_font "host_draw_font"
+string N_host_draw_textnum "host_draw_textnum"
+string N_host_print "host_print"
+string N_host_printnum "host_printnum"
+string N_host_time_ms "host_time_ms"
+string N_host_audio_beep "host_audio_beep"
+string N_host_audio_tone "host_audio_tone"
+string N_host_audio_stop "host_audio_stop"
+string N_host_kmod_count "host_kmod_count"
+string N_host_kmod_name "host_kmod_name"
+string N_host_kfn_count "host_kfn_count"
+string N_host_kfn_name "host_kfn_name"
+string N_wm_open "wm_open"
+string N_wm_close "wm_close"
+string N_wm_focus "wm_focus"
+string N_wm_count "wm_count"
+string N_wm_get_focused "wm_get_focused"
+string N_strlen "str_len"
+string N_memset "memset"
+string N_atoi "atoi"
+string N_fmt_int "fmt_int"
+string N_fmt_hex "fmt_hex"
+string N_fmt_float "fmt_float"
+string N_fmt_len "fmt_len"
+string N_arr_new "arr_new"
+string N_arr_set "arr_set"
+string N_arr_get "arr_get"
+string N_arr_len "arr_len"
+string N_arr_push "arr_push"
+string N_arr_pop "arr_pop"
+string N_arr_fill "arr_fill"
+string N_hash_str "hash_str"
+string N_hash_i32 "hash_i32"
+string N_map_new "map_new"
+string N_map_set "map_set"
+string N_map_get "map_get"
+string N_map_has "map_has"
+string N_map_del "map_del"
+string N_map_count "map_count"
+string N_map_clear "map_clear"
+string N_txt_new "txt_new"
+string N_txt_insert "txt_insert"
+string N_txt_delete "txt_delete"
+string N_txt_char "txt_char"
+string N_txt_len "txt_len"
+string N_txt_line "txt_line"
+string N_txt_line_count "txt_line_count"
+string N_txt_cursor "txt_cursor"
+string N_txt_set_cursor "txt_set_cursor"
+string N_txt_clear "txt_clear"
+string N_txt_count "txt_count"
+string N_cur_set "cur_set"
+string N_cur_pos "cur_pos"
+string N_cur_sel_start "cur_sel_start"
+string N_cur_sel_end "cur_sel_end"
+string N_cur_select "cur_select"
+string N_cur_clear_sel "cur_clear_sel"
+string N_cur_word_left "cur_word_left"
+string N_cur_word_right "cur_word_right"
+string N_cur_home "cur_home"
+string N_cur_end "cur_end"
+string N_cur_has_sel "cur_has_sel"
+string N_scr_new "scr_new"
+string N_scr_set "scr_set"
+string N_scr_scroll "scr_scroll"
+string N_scr_drag "scr_drag"
+string N_scr_release "scr_release"
+string N_scr_pos "scr_pos"
+string N_scr_tick "scr_tick"
+string N_scr_visible "scr_visible"
+string N_scr_count "scr_count"
+// the time of day (clock.nb): seconds into the local day and days since
+// 1970, each -1 while the time is not known; whole numbers small enough
+// for an Opcode value (seconds since 1970 are not: f32 keeps 24 bits)
+string N_clock_daysec "clock_daysec"
+string N_clock_day "clock_day"
+
+// ═══ The table of functions of the system a program may call ═══
+
+// Add one entry: name, number of arguments, 1 if it returns a value.
+func def
+  param name
+  param nargs
+  param ret
+  local e
+  push CALLTBL  global_get n_calls  push 16  mul  add  set e
+  get e  get name  store
+  get e  get nargs  store 4
+  get e  get ret  store 8
+  global_get n_calls  push 1  add  global_set n_calls
+end
+
+// Arguments and results are i32: a value is cut to a whole number on
+// the way in and made a number again on the way out.
+export func oc_init
+  push 0
+  global_set n_calls
+  push N_host_draw_clear push 3 push 0 call def
+  push N_host_draw_fill push 3 push 0 call def
+  push N_host_draw_hsl push 3 push 0 call def
+  push N_host_draw_rect push 4 push 0 call def
+  push N_host_draw_line push 4 push 0 call def
+  push N_host_draw_circle push 3 push 0 call def
+  push N_host_draw_pixel push 2 push 0 call def
+  push N_host_draw_width push 0 push 1 call def
+  push N_host_draw_height push 0 push 1 call def
+  push N_host_draw_alpha push 1 push 0 call def
+  push N_host_draw_stroke push 1 push 0 call def
+  push N_host_draw_stroke_color push 3 push 0 call def
+  push N_host_draw_rect_stroke push 4 push 0 call def
+  push N_host_draw_circle_stroke push 3 push 0 call def
+  push N_host_draw_rrect push 5 push 0 call def
+  push N_host_draw_tri push 6 push 0 call def
+  push N_host_draw_font push 1 push 0 call def
+  push N_host_draw_textnum push 3 push 0 call def
+  push N_host_print push 1 push 0 call def
+  push N_host_printnum push 1 push 0 call def
+  push N_host_time_ms push 0 push 1 call def
+  push N_host_audio_beep push 2 push 0 call def
+  push N_host_audio_tone push 3 push 0 call def
+  push N_host_audio_stop push 0 push 0 call def
+  push N_host_kmod_count push 0 push 1 call def
+  push N_host_kmod_name push 3 push 1 call def
+  push N_host_kfn_count push 1 push 1 call def
+  push N_host_kfn_name push 4 push 1 call def
+  push N_wm_open push 4 push 1 call def
+  push N_wm_close push 1 push 0 call def
+  push N_wm_focus push 1 push 0 call def
+  push N_wm_count push 0 push 1 call def
+  push N_wm_get_focused push 0 push 1 call def
+  push N_strlen push 1 push 1 call def
+  push N_memset push 3 push 0 call def
+  push N_atoi push 1 push 1 call def
+  push N_fmt_int push 2 push 0 call def
+  push N_fmt_hex push 2 push 0 call def
+  push N_fmt_float push 3 push 0 call def
+  push N_fmt_len push 0 push 1 call def
+  push N_arr_new push 1 push 1 call def
+  push N_arr_set push 3 push 0 call def
+  push N_arr_get push 2 push 1 call def
+  push N_arr_len push 1 push 1 call def
+  push N_arr_push push 2 push 0 call def
+  push N_arr_pop push 1 push 1 call def
+  push N_arr_fill push 2 push 0 call def
+  push N_hash_str push 1 push 1 call def
+  push N_hash_i32 push 1 push 1 call def
+  push N_map_new push 1 push 1 call def
+  push N_map_set push 3 push 0 call def
+  push N_map_get push 2 push 1 call def
+  push N_map_has push 2 push 1 call def
+  push N_map_del push 2 push 0 call def
+  push N_map_count push 1 push 1 call def
+  push N_map_clear push 1 push 0 call def
+  push N_txt_new push 0 push 1 call def
+  push N_txt_insert push 3 push 0 call def
+  push N_txt_delete push 2 push 0 call def
+  push N_txt_char push 2 push 1 call def
+  push N_txt_len push 1 push 1 call def
+  push N_txt_line push 2 push 1 call def
+  push N_txt_line_count push 1 push 1 call def
+  push N_txt_cursor push 1 push 1 call def
+  push N_txt_set_cursor push 2 push 0 call def
+  push N_txt_clear push 1 push 0 call def
+  push N_txt_count push 0 push 1 call def
+  push N_cur_set push 1 push 0 call def
+  push N_cur_pos push 0 push 1 call def
+  push N_cur_sel_start push 0 push 1 call def
+  push N_cur_sel_end push 0 push 1 call def
+  push N_cur_select push 2 push 0 call def
+  push N_cur_clear_sel push 0 push 0 call def
+  push N_cur_word_left push 2 push 0 call def
+  push N_cur_word_right push 2 push 0 call def
+  push N_cur_home push 0 push 0 call def
+  push N_cur_end push 1 push 0 call def
+  push N_cur_has_sel push 0 push 1 call def
+  push N_scr_new push 2 push 1 call def
+  push N_scr_set push 3 push 0 call def
+  push N_scr_scroll push 2 push 0 call def
+  push N_scr_drag push 2 push 0 call def
+  push N_scr_release push 1 push 0 call def
+  push N_scr_pos push 1 push 1 call def
+  push N_scr_tick push 1 push 0 call def
+  push N_scr_visible push 3 push 1 call def
+  push N_scr_count push 0 push 1 call def
+  push N_clock_daysec push 0 push 1 call def
+  push N_clock_day push 0 push 1 call def
+  // the NB text of the runtime functions, from this module's data block
+  push SELF  push B_RUNTIME  push RTBUF  push RT_MAX  call host_data_read
+  global_set rt_len
+end
+
+// Table entry of a callable function, or 0
+func callable_lookup -> i32
+  param name
+  local i
+  local e
+  block loop
+    get i  global_get n_calls  ge  branch 1
+    push CALLTBL  get i  push 16  mul  add  set e
+    get e  load  get name  call str_eq
+    if
+      get e  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// ═══ Strings ═══
+
+// 1 if the two NUL-terminated strings are the same
+func str_eq -> i32
+  param a
+  param b
+  local x
+  block
+  loop
+    get a
+    load8
+    set x
+    get x
+    get b
+    load8
+    ne
+    if
+      push 0
+      return
+    end
+    get x
+    eqz
+    if
+      push 1
+      return
+    end
+    get a
+    push 1
+    add
+    set a
+    get b
+    push 1
+    add
+    set b
+    jump 0
+  end
+  end
+  push 0
+end
+
+// Copy a NUL-terminated string, including the NUL
+func str_copy
+  param dst
+  param src
+  local x
+  block
+  loop
+    get src
+    load8
+    set x
+    get dst
+    get x
+    store8
+    get x
+    eqz
+    branch 1
+    get dst
+    push 1
+    add
+    set dst
+    get src
+    push 1
+    add
+    set src
+    jump 0
+  end
+  end
+end
+
+// Write val in decimal at dst, NUL-terminated; returns the address of
+// the NUL.
+func fmt_num -> i32
+  param val
+  param dst
+  local n
+  local t
+  local e
+  get val
+  push 0
+  lt
+  if
+    get dst
+    push 45
+    store8
+    get dst
+    push 1
+    add
+    set dst
+    push 0
+    get val
+    sub
+    set val
+  end
+  // count the digits
+  get val
+  set t
+  push 1
+  set n
+  block
+  loop
+    get t
+    push 10
+    div_u
+    set t
+    get t
+    eqz
+    branch 1
+    get n
+    push 1
+    add
+    set n
+    jump 0
+  end
+  end
+  get dst
+  get n
+  add
+  set e
+  get e
+  push 0
+  store8
+  // write them from the last to the first
+  get e
+  set t
+  block
+  loop
+    get t
+    push 1
+    sub
+    set t
+    get t
+    get val
+    push 10
+    mod_u
+    push 48
+    add
+    store8
+    get val
+    push 10
+    div_u
+    set val
+    get t
+    get dst
+    le
+    branch 1
+    jump 0
+  end
+  end
+  get e
+end
+
+// 1 if the name ends in "3d": the words of Opcode's 3D scenes
+func is_3d -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n  push 2  lt
+  if
+    push 0  return
+  end
+  get s  get n  add  push 2  sub  load8  push 51  eq
+  get s  get n  add  push 1  sub  load8  push 100  eq
+  and
+end
+
+// ═══ Reading the source: one token at a time ═══
+
+// The character k places ahead, 0 past the end
+func peek -> i32
+  param k
+  local p
+  global_get g_pos
+  get k
+  add
+  set p
+  get p
+  global_get g_len
+  ge
+  if
+    push 0
+    return
+  end
+  global_get g_src
+  get p
+  add
+  load8
+end
+
+func adv
+  global_get g_pos
+  push 1
+  add
+  global_set g_pos
+end
+
+func is_digit -> i32
+  param c
+  get c
+  push 48
+  ge
+  get c
+  push 57
+  le
+  and
+end
+
+func is_alpha -> i32
+  param c
+  get c
+  push 97
+  ge
+  get c
+  push 122
+  le
+  and
+  get c
+  push 65
+  ge
+  get c
+  push 90
+  le
+  and
+  or
+  get c
+  push 95
+  eq
+  or
+end
+
+func is_ident -> i32
+  param c
+  get c
+  call is_alpha
+  get c
+  call is_digit
+  or
+end
+
+// The current token becomes a one-character token of kind t
+func tok1
+  param t
+  get t
+  global_set t_type
+  call adv
+end
+
+// Read a word (at most 31 characters) into dst
+func read_word
+  param dst
+  local n
+  block loop
+    push 0  call peek  call is_ident  eqz  branch 1
+    get n  push 31  lt
+    if
+      get dst  get n  add  push 0  call peek  store8
+      get n  push 1  add  set n
+    end
+    call adv
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+end
+
+// 1 if c is one of the characters of the NUL-terminated string at s
+func one_of -> i32
+  param c
+  param s
+  local x
+  block loop
+    get s  load8  set x
+    get x  eqz  branch 1
+    get x  get c  eq
+    if
+      push 1  return
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push 0
+end
+
+string OPS1 "=+-*/%<>!&|^~"
+string OPS2 "=!<>+-*/"
+
+// Read the next token into t_type and TOKTEXT (STRTEXT for a string,
+// FLDTEXT for the field of an a.b token).
+// A new line and ';' both end a statement (T_NL); ',' opens a block and
+// '.' closes it, unless a digit follows (.5 is a number).
+func next_token
+  local c
+  local c2
+  local n
+  local d
+  block
+  loop
+    // skip spaces and comments
+    push 0
+    call peek
+    set c
+    get c
+    push 32
+    eq
+    get c
+    push 9
+    eq
+    or
+    get c
+    push 13
+    eq
+    or
+    if
+      call adv
+      jump 1
+    end
+    get c
+    push 47
+    eq
+    push 1
+    call peek
+    push 47
+    eq
+    and
+    if
+      block
+      loop
+        global_get g_pos
+        global_get g_len
+        ge
+        branch 1
+        push 0
+        call peek
+        push 10
+        eq
+        branch 1
+        call adv
+        jump 0
+      end
+      end
+      jump 1
+    end
+    global_get g_pos
+    global_get g_len
+    ge
+    if
+      push T_EOF
+      global_set t_type
+      return
+    end
+    global_get g_line
+    global_set t_line
+    get c
+    push 10
+    eq
+    if
+      push T_NL
+      call tok1
+      global_get g_line
+      push 1
+      add
+      global_set g_line
+      return
+    end
+    get c
+    push 59
+    eq
+    if
+      push T_NL
+      call tok1
+      return
+    end
+    get c
+    push 44
+    eq
+    if
+      push T_OPEN
+      call tok1
+      return
+    end
+    get c  push 46  eq  push 1  call peek  call is_digit  eqz  and
+    if
+      push T_CLOSE
+      call tok1
+      return
+    end
+    get c
+    push 40
+    eq
+    if
+      push T_LP
+      call tok1
+      return
+    end
+    get c
+    push 41
+    eq
+    if
+      push T_RP
+      call tok1
+      return
+    end
+    // a number: digits with at most one '.'
+    get c  call is_digit  get c  push 46  eq  or
+    if
+      push 0  set n
+      push 0  set d
+      block loop
+        push 0  call peek  set c
+        get c  call is_digit  get c  push 46  eq  get d  eqz  and  or
+        eqz  branch 1
+        get c  push 46  eq
+        if
+          push 1  set d
+        end
+        get n  push 31  lt
+        if
+          push TOKTEXT  get n  add  get c  store8
+          get n  push 1  add  set n
+        end
+        call adv
+        jump 0
+      end end
+      push TOKTEXT  get n  add  push 0  store8
+      push T_NUM  global_set t_type
+      return
+    end
+    // a word; a.b is a field of a struct
+    get c
+    call is_alpha
+    if
+      push TOKTEXT  call read_word
+      push 0  call peek  push 46  eq  push 1  call peek  call is_alpha  and
+      if
+        call adv
+        push FLDTEXT  call read_word
+        push T_DOT  global_set t_type
+        return
+      end
+      push T_ID  global_set t_type
+      return
+    end
+    // a string
+    get c  push 34  eq
+    if
+      call adv
+      push 0  set n
+      block loop
+        global_get g_pos  global_get g_len  ge  branch 1
+        push 0  call peek  set c
+        call adv
+        get c  push 34  eq  branch 1
+        get c  push 10  eq
+        if
+          push 32  set c
+          global_get g_line  push 1  add  global_set g_line
+        end
+        get n  push STR_MAX  lt
+        if
+          push STRTEXT  get n  add  get c  store8
+          get n  push 1  add  set n
+        end
+        jump 0
+      end end
+      push STRTEXT  get n  add  push 0  store8
+      push T_STR  global_set t_type
+      return
+    end
+    // == != <= >= += -= *= /= && ||
+    push 1  call peek  set c2
+    get c2  push 61  eq  get c  push OPS2  call one_of  and
+    get c  push 38  eq  get c2  push 38  eq  and  or
+    get c  push 124  eq  get c2  push 124  eq  and  or
+    if
+      push TOKTEXT  get c  store8
+      push TOKTEXT  get c2  store8 1
+      push TOKTEXT  push 0  store8 2
+      call adv
+      push T_OP
+      call tok1
+      return
+    end
+    get c  push OPS1  call one_of
+    if
+      push TOKTEXT  get c  store8
+      push TOKTEXT  push 0  store8 1
+      push T_OP
+      call tok1
+      return
+    end
+    // anything else is passed over
+    call adv
+    jump 0
+  end
+  end
+end
+
+// Start reading the source again from the top
+func lex_init
+  push 0
+  global_set g_pos
+  push 1
+  global_set g_line
+  call next_token
+end
+
+// Remember where we are, so one token can be read ahead and taken back
+func lex_save
+  global_get g_pos
+  global_set s_pos
+  global_get g_line
+  global_set s_line
+  global_get t_type
+  global_set s_type
+  global_get t_line
+  global_set s_tline
+  push SAVETEXT
+  push TOKTEXT
+  call str_copy
+  push SAVEFLD
+  push FLDTEXT
+  call str_copy
+end
+
+func lex_restore
+  global_get s_pos
+  global_set g_pos
+  global_get s_line
+  global_set g_line
+  global_get s_type
+  global_set t_type
+  global_get s_tline
+  global_set t_line
+  push TOKTEXT
+  push SAVETEXT
+  call str_copy
+  push FLDTEXT
+  push SAVEFLD
+  call str_copy
+end
+
+// 1 if the current token is the word at addr
+func tok_is -> i32
+  param word
+  global_get t_type
+  push T_ID
+  ne
+  if
+    push 0
+    return
+  end
+  push TOKTEXT
+  get word
+  call str_eq
+end
+
+// 1 if the current token is the operator made of characters a and b
+// (b is 0 for a one-character operator)
+func is_op -> i32
+  param a
+  param b
+  global_get t_type
+  push T_OP
+  ne
+  if
+    push 0
+    return
+  end
+  push TOKTEXT
+  load8
+  get a
+  eq
+  push TOKTEXT
+  push 1
+  add
+  load8
+  get b
+  eq
+  and
+end
+
+// An assignment operator: '=' gives 61, += -= *= /= give + - * /, else 0
+func is_asg -> i32
+  global_get t_type  push T_OP  ne
+  if
+    push 0  return
+  end
+  push 61  push 0  call is_op
+  if
+    push 61  return
+  end
+  push TOKTEXT  load8 1  push 61  eq
+  push TOKTEXT  load8  push 61  ne  and
+  push TOKTEXT  load8  push 33  ne  and
+  push TOKTEXT  load8  push 60  ne  and
+  push TOKTEXT  load8  push 62  ne  and
+  if
+    push TOKTEXT  load8  return
+  end
+  push 0
+end
+
+// 1 at the end of a statement: a new line, '.', or the end of the text
+func at_end -> i32
+  global_get t_type  push T_NL  eq
+  global_get t_type  push T_CLOSE  eq  or
+  global_get t_type  push T_EOF  eq  or
+end
+
+func skip_nls
+  block
+  loop
+    global_get t_type
+    push T_NL
+    ne
+    branch 1
+    call next_token
+    jump 0
+  end
+  end
+end
+
+// Keep the current token's text while more tokens are read: it goes on
+// a stack of names; returns its address there.
+func npush -> i32
+  local a
+  push NSTK  global_get nsp  push 5  shl  add  set a
+  global_get nsp  push 63  lt
+  if
+    global_get nsp  push 1  add  global_set nsp
+  end
+  get a  push TOKTEXT  call str_copy
+  get a
+end
+
+// The first error is the one reported
+func set_err
+  param msg
+  global_get e_msg
+  if
+    return
+  end
+  get msg
+  global_set e_msg
+  global_get t_line
+  global_set e_line
+end
+
+// The current token must be ',' (else the error msg); it is passed
+func want_open -> i32
+  param msg
+  global_get t_type  push T_OPEN  ne
+  if
+    get msg  call set_err
+    push 0  return
+  end
+  call next_token
+  push 1
+end
+
+// ═══ Tables of names ═══
+
+// The entry named name among the first n of the table at base, or 0
+func tab_find -> i32
+  param base
+  param n
+  param name
+  local e
+  block loop
+    get n  eqz  branch 1
+    get name  load8  get base  load8  eq
+    if
+      get base  get name  call str_eq
+      if
+        get base  return
+      end
+    end
+    get base  push 48  add  set base
+    get n  push 1  sub  set n
+    jump 0
+  end end
+  push 0
+end
+
+// A new entry after the first n of the table at base (max entries); its
+// address, or 0 when the table is full
+func tab_add -> i32
+  param base
+  param n
+  param max
+  param name
+  local e
+  get n  get max  ge
+  if
+    push E_TABLE  call set_err
+    push 0  return
+  end
+  get base  get n  push 48  mul  add  set e
+  get e  get name  call str_copy
+  get e  push 0  store 32
+  get e  push 0  store 36
+  get e  push 0  store 40
+  get e  push 0  store 44
+  get e
+end
+
+// ═══ Writing NB text ═══
+
+func emit_byte
+  param b
+  global_get o_full
+  if
+    return
+  end
+  global_get o_pos
+  push OUT_MAX
+  push 2
+  sub
+  ge
+  if
+    push 1
+    global_set o_full
+    return
+  end
+  push OUTBUF
+  global_get o_pos
+  add
+  get b
+  store8
+  global_get o_pos
+  push 1
+  add
+  global_set o_pos
+end
+
+func emit_str
+  param addr
+  local x
+  block
+  loop
+    get addr
+    load8
+    set x
+    get x
+    eqz
+    branch 1
+    get x
+    call emit_byte
+    get addr
+    push 1
+    add
+    set addr
+    jump 0
+  end
+  end
+end
+
+func emit_nl
+  push 10
+  call emit_byte
+  push 0
+  global_set o_ntok
+end
+
+func emit_num
+  param val
+  get val
+  push NUMBUF
+  call fmt_num
+  drop
+  push NUMBUF
+  call emit_str
+end
+
+// The start of a comment line
+func emit_cmt
+  push 47
+  call emit_byte
+  push 47
+  call emit_byte
+  push 32
+  call emit_byte
+end
+
+func emit_cmt_line
+  param addr
+  call emit_cmt
+  get addr
+  call emit_str
+  call emit_nl
+end
+
+// Room for one more token on the line (an NB line holds 64): a space,
+// or a new line when this one is full
+func tok_sp
+  global_get o_ntok  push 40  ge
+  if
+    call emit_nl
+  end
+  push 32  call emit_byte
+  global_get o_ntok  push 1  add  global_set o_ntok
+end
+
+// An instruction
+func ew
+  param w
+  call tok_sp
+  get w  call emit_str
+end
+
+// The space before an operand: never a new line
+func op_sp
+  push 32  call emit_byte
+  global_get o_ntok  push 1  add  global_set o_ntok
+end
+
+// An instruction and a number
+func ewn
+  param w
+  param n
+  get w  call ew
+  call op_sp
+  get n  call emit_num
+end
+
+// An instruction and a name made of a prefix and a name
+func ewp
+  param w
+  param pre
+  param name
+  get w  call ew
+  call op_sp
+  get pre  call emit_str
+  get name  call emit_str
+end
+
+// An instruction and a name made of a prefix and a number (_w3)
+func ewpn
+  param w
+  param pre
+  param n
+  get w  call ew
+  call op_sp
+  get pre  call emit_str
+  get n  call emit_num
+end
+
+// A variable's name as NB has it: the same, except that a name starting
+// with _ gets _u in front (the runtime's own names start with _)
+func emit_vname
+  param name
+  get name  load8  push 95  eq
+  if
+    push P_u  call emit_str
+  end
+  get name  call emit_str
+end
+
+// An instruction and a variable's name
+func ewv
+  param w
+  param name
+  get w  call ew
+  call op_sp
+  get name  call emit_vname
+end
+
+// A call of one of the program's own functions: a line of its own, so
+// the shell can put the program's name in front of it
+func ecall_user
+  param name
+  call emit_nl
+  push S_CALL  call emit_str
+  get name  call emit_str
+  call emit_nl
+end
+
+// `local NAME [f32]` for a variable (or PRE and the number n when name
+// is 0; PRE alone when n is -1): on a line of its own, anywhere in the
+// function
+func edecl
+  param pre
+  param name
+  param n
+  param isf
+  call emit_nl
+  push S_LOCAL  call emit_str
+  get name
+  if
+    get name  call emit_vname
+  else
+    get pre  call emit_str
+    get n  push 0  ge
+    if
+      get n  call emit_num
+    end
+  end
+  get isf
+  if
+    push S_F32  call emit_str
+  end
+  call emit_nl
+end
+
+// i2f, remembered: a whole number wanted next can be had by taking it
+// back (see to_i32 and to_bool)
+func ei2f
+  push W_i2f  call ew
+  global_get o_pos  global_set o_i2f
+end
+
+// The number token as `pushf TEXT` (neg: with a minus), remembered: if
+// an i32 is wanted next it becomes `push TEXT`
+func emit_lit
+  param neg
+  local p
+  global_get o_ntok  push 40  ge
+  if
+    call emit_nl
+  end
+  global_get o_pos  global_set o_litpos
+  push S_PUSHF  call emit_str
+  get neg
+  if
+    push 45  call emit_byte
+  end
+  // ".5" is written "0.5"
+  push TOKTEXT  load8  push 46  eq
+  if
+    push 48  call emit_byte
+  end
+  push TOKTEXT  call emit_str
+  global_get o_ntok  push 2  add  global_set o_ntok
+  global_get o_pos  global_set o_litend
+  push 1  global_set o_litint
+  push TOKTEXT  set p
+  block loop
+    get p  load8  eqz  branch 1
+    get p  load8  push 46  eq
+    if
+      push 0  global_set o_litint
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+end
+
+// The value on top becomes an i32 (cut toward zero)
+func to_i32
+  local p
+  local q
+  global_get o_i2f  global_get o_pos  eq  global_get o_i2f  push 0  ne  and
+  if
+    global_get o_pos  push 4  sub  global_set o_pos
+    push 0  global_set o_i2f
+    return
+  end
+  global_get o_litend  global_get o_pos  eq  global_get o_litint  and  global_get o_litend  push 0  ne  and
+  if
+    // `pushf TEXT` is written again as `push TEXT`
+    push OUTBUF  global_get o_litpos  add  push 7  add  set p
+    push LITBUF  set q
+    block loop
+      get p  push OUTBUF  global_get o_litend  add  ge  branch 1
+      get q  get p  load8  store8
+      get p  push 1  add  set p
+      get q  push 1  add  set q
+      jump 0
+    end end
+    get q  push 0  store8
+    global_get o_litpos  global_set o_pos
+    push S_PUSH  call emit_str
+    push LITBUF  call emit_str
+    push 0  global_set o_litend
+    return
+  end
+  push W_f2i  call ew
+end
+
+// The value on top becomes a condition (an i32, not 0 for true)
+func to_bool
+  global_get o_i2f  global_get o_pos  eq  global_get o_i2f  push 0  ne  and
+  if
+    global_get o_pos  push 4  sub  global_set o_pos
+    push 0  global_set o_i2f
+    return
+  end
+  push W_pushf  push 0  call ewn
+  push W_fne  call ew
+end
+
+// fadd fsub fmul fdiv for + - * /
+func emit_arith
+  param c
+  get c  push 43  eq
+  if
+    push W_fadd  call ew  return
+  end
+  get c  push 45  eq
+  if
+    push W_fsub  call ew  return
+  end
+  get c  push 42  eq
+  if
+    push W_fmul  call ew  return
+  end
+  push W_fdiv  call ew
+end
+
+// ═══ The runtime functions ═══
+
+// The program needs runtime function k (and those it calls)
+func use
+  param k
+  push USED  get k  add  load8
+  if
+    return
+  end
+  push USED  get k  add  push 1  store8
+  get k  push H_SN  eq  get k  push H_EX  eq  or  get k  push H_RI  eq  or
+  if
+    push H_FL  call use
+  end
+  get k  push H_CS  eq  get k  push H_TN  eq  or  get k  push H_AR  eq  or
+  if
+    push H_SN  call use
+  end
+  get k  push H_TN  eq  get k  push H_AR  eq  or
+  if
+    push H_CS  call use
+  end
+  get k  push H_PW  eq
+  if
+    push H_LN  call use
+    push H_EX  call use
+  end
+  get k  push H_RI  eq
+  if
+    push H_RN  call use
+  end
+  get k  push H_AN  eq  get k  push H_AU  eq  or  get k  push H_NW  eq  or  get k  push H_SP  eq  or
+  if
+    push H_AL  call use
+  end
+  get k  push H_HS  eq
+  if
+    push H_HC  call use
+    push H_FI  call use
+  end
+  get k  push H_HC  eq
+  if
+    push H_MD  call use
+  end
+  get k  push H_SC  eq  get k  push H_SS  eq  or  get k  push H_DT  eq  or
+  if
+    push H_AG  call use
+  end
+  get k  push H_SS  eq  get k  push H_AD  eq  or
+  if
+    push H_AS  call use
+  end
+  // drawing: what flushes the rects and sends the colours
+  get k  push H_RC  eq
+  if
+    push H_AL  call use
+  end
+  get k  push H_CH  eq  get k  push H_AR  eq  or  get k  push H_DT  eq  or  get k  push H_CI  eq  or
+  get k  push H_TR  eq  or  get k  push H_OV  eq  or  get k  push H_SY  eq  or
+  if
+    push H_FF  call use
+  end
+  get k  push H_LI  eq  get k  push H_SY  eq  or
+  if
+    push H_FK  call use
+  end
+  get k  push H_TB  eq
+  if
+    push H_IV  call use
+  end
+  get k  push H_DN  eq  get k  push H_FZ  eq  or
+  if
+    push H_TM  call use
+  end
+  // everything that calls the system flushes first
+  get k  push H_FI  eq  get k  push H_RC  eq  or  get k  push H_FF  eq  or  get k  push H_FK  eq  or
+  get k  push H_TB  eq  or  get k  push H_TE  eq  or  get k  push H_TM  eq  or  get k  push H_PC  eq  or
+  get k  push H_SQ  eq  or  get k  push H_AA  eq  or  get k  push H_GW  eq  or  get k  push H_GH  eq  or
+  get k  push H_DN  eq  or
+  if
+    push H_RF  call use
+  end
+end
+
+// `call _xx` of runtime function k
+func hcall
+  param k
+  get k  call use
+  push W_call  call ew
+  call op_sp
+  push 95  call emit_byte
+  push RT_NAMES  get k  push 3  mul  add  load8  call emit_byte
+  push RT_NAMES  get k  push 3  mul  add  load8 1  call emit_byte
+end
+
+// Where the text of runtime function k starts in the runtime block: the
+// line after its k-th line that starts with '@'; 0 if there is none
+func rt_find -> i32
+  param k
+  local p
+  local e
+  local at
+  push RTBUF  set p
+  push RTBUF  global_get rt_len  add  set e
+  push 1  set at
+  block loop
+    get p  get e  ge  branch 1
+    get at  get p  load8  push 64  eq  and
+    if
+      get k  eqz
+      if
+        // past the '@' line
+        block loop
+          get p  get e  ge  branch 1
+          get p  load8  push 10  eq  branch 1
+          get p  push 1  add  set p
+          jump 0
+        end end
+        get p  push 1  add  return
+      end
+      get k  push 1  sub  set k
+    end
+    get p  load8  push 10  eq  set at
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// Copy runtime function k into the NB text, up to the next '@' line
+func rt_emit
+  param k
+  local p
+  local e
+  local at
+  get k  call rt_find  set p
+  get p  eqz
+  if
+    return
+  end
+  push RTBUF  global_get rt_len  add  set e
+  call emit_nl
+  push 1  set at
+  block loop
+    get p  get e  ge  branch 1
+    get at  get p  load8  push 64  eq  and  branch 1
+    // without the indentation and the comments
+    get at  get p  load8  push 32  eq  and
+    if
+      get p  push 1  add  set p
+      jump 1
+    end
+    get at  get p  load8  push 47  eq  and
+    if
+      block loop
+        get p  get e  ge  branch 1
+        get p  load8  push 10  eq  branch 1
+        get p  push 1  add  set p
+        jump 0
+      end end
+      get p  push 1  add  set p
+      jump 1
+    end
+    get p  load8  call emit_byte
+    get p  load8  push 10  eq  set at
+    get p  push 1  add  set p
+    jump 0
+  end end  call emit_nl
+end
+
+// ═══ Variables ═══
+// A variable is named by the address of its table entry plus 1 for a
+// local (or parameter), plus 2 for a global; 0 is none.
+
+func var_ref -> i32
+  param name
+  local e
+  push LTBL  global_get n_l  get name  call tab_find  set e
+  get e
+  if
+    get e  push 1  add  return
+  end
+  push GTBL  global_get n_g  get name  call tab_find  set e
+  get e
+  if
+    get e  push 2  add  return
+  end
+  push 0
+end
+
+func emit_get
+  param v
+  get v  push 3  and  push 1  eq
+  if
+    push K_get  get v  push -4  and  call ewv
+  else
+    push W_gget  get v  push -4  and  call ewv
+  end
+end
+
+func emit_set
+  param v
+  get v  push 3  and  push 1  eq
+  if
+    push K_set  get v  push -4  and  call ewv
+  else
+    push W_gset  get v  push -4  and  call ewv
+  end
+end
+
+// The variable a `let` sets: one that exists, else a new local
+func let_ref -> i32
+  param name
+  local v
+  get name  call var_ref  set v
+  get v
+  if
+    get v  return
+  end
+  push LTBL  global_get n_l  push 128  get name  call tab_add  set v
+  get v  eqz
+  if
+    push 0  return
+  end
+  global_get n_l  push 1  add  global_set n_l
+  push P_none  get name  push 0  push 1  call edecl
+  get v  push 1  add
+end
+
+// The two i32 locals _a and _b of the function, made when first needed
+func need_tmp
+  global_get f_tmp
+  if
+    return
+  end
+  push 1  global_set f_tmp
+  push V_a  push 0  push -1  push 0  call edecl
+  push V_b  push 0  push -1  push 0  call edecl
+end
+
+// A new f32 local named PRE and a number; returns the number
+func new_tmp -> i32
+  param pre
+  global_get n_tmp  push 1  add  global_set n_tmp
+  get pre  push 0  global_get n_tmp  push 1  call edecl
+  global_get n_tmp
+end
+
+// The array named name: its number, or -1 (and an error)
+func arr_id -> i32
+  param name
+  local e
+  push ATBL  global_get n_a  get name  call tab_find  set e
+  get e  eqz
+  if
+    push E_ARRAY  call set_err
+    push -1  return
+  end
+  get e  push ATBL  sub  push 48  div
+end
+
+// The array named by the current token: `push ID` of its number, and the
+// token is passed; its table entry, or 0
+func arr_tok -> i32
+  local e
+  global_get t_type  push T_ID  ne
+  if
+    push E_NAME  call set_err
+    push 0  return
+  end
+  push ATBL  global_get n_a  push TOKTEXT  call tab_find  set e
+  get e  eqz
+  if
+    push E_ARRAY  call set_err
+    push 0  return
+  end
+  push K_push  get e  push ATBL  sub  push 48  div  call ewn
+  call next_token
+  get e
+end
+
+// The address of instance inst (an i32) for field field; returns the
+// byte offset of the field, or -1 after an error
+func fld_addr -> i32
+  param inst
+  param field
+  local v
+  local f
+  get inst  call var_ref  set v
+  get v  eqz
+  if
+    push E_UNKNOWN  call set_err
+    push -1  return
+  end
+  push FLDTBL  global_get n_fld  get field  call tab_find  set f
+  get f  eqz
+  if
+    push E_FIELD  call set_err
+    push -1  return
+  end
+  get v  call emit_get
+  call to_i32
+  get f  load 36  push 2  shl
+end
+
+// A string literal: `string _sN "TEXT"` on a line of its own; returns N
+func emit_string -> i32
+  global_get n_str  push 1  add  global_set n_str
+  call emit_nl
+  push S_STRING  call emit_str
+  global_get n_str  call emit_num
+  push 32  call emit_byte
+  push 34  call emit_byte
+  push STRTEXT  call emit_str
+  push 34  call emit_byte
+  call emit_nl
+  global_get n_str
+end
+
+// The length of the NUL-terminated string at s
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// ═══ Expressions ═══
+// Each of these writes NB that leaves one f32 on the stack.
+
+// Keep the text at src on the stack of names; returns its address
+func npush_from -> i32
+  param src
+  local a
+  push NSTK  global_get nsp  push 5  shl  add  set a
+  global_get nsp  push 63  lt
+  if
+    global_get nsp  push 1  add  global_set nsp
+  end
+  get a  get src  call str_copy
+  get a
+end
+
+// The array named by the current token (the token is passed): its
+// table entry, or 0 after an error
+func arr_find_tok -> i32
+  local e
+  global_get t_type  push T_ID  ne
+  if
+    push E_NAME  call set_err
+    push 0  return
+  end
+  push ATBL  global_get n_a  push TOKTEXT  call tab_find  set e
+  get e  eqz
+  if
+    push E_ARRAY  call set_err
+    push 0  return
+  end
+  call next_token
+  get e
+end
+
+// `push N` of the number of the array with table entry e
+func push_arr
+  param e
+  push K_push  get e  push ATBL  sub  push 48  div  call ewn
+end
+
+// The array named by the current token, as `push N`; 0 after an error
+func arr_arg -> i32
+  local e
+  call arr_find_tok  set e
+  get e
+  if
+    get e  call push_arr
+  end
+  get e
+end
+
+// n arguments, each read by parse_expr
+func args_expr
+  param n
+  block loop
+    get n  eqz  branch 1
+    global_get e_msg  branch 1
+    call parse_expr
+    get n  push 1  sub  set n
+    jump 0
+  end end
+end
+
+// n arguments that are taken tight (sin x * 2 is (sin x) * 2)
+func args_unary
+  param n
+  block loop
+    get n  eqz  branch 1
+    global_get e_msg  branch 1
+    call parse_unary
+    get n  push 1  sub  set n
+    jump 0
+  end end
+end
+
+// The argument of sqrt, sin, ...: tight, and there must be one
+func math_arg
+  call at_end
+  global_get t_type  push T_OPEN  eq  or
+  push 61  push 0  call is_op  or
+  if
+    push E_EXPR  call set_err
+    return
+  end
+  call parse_unary
+end
+
+// A memory index as `store` and `load` take it: numbers, names and
+// ( ) joined by * (and by + and - for parse_mem_index)
+func parse_mem_atom
+  local v
+  local sv
+  global_get nsp  set sv
+  global_get t_type  push T_NUM  eq
+  if
+    push 0  call emit_lit
+    call next_token
+    return
+  end
+  global_get t_type  push T_LP  eq
+  if
+    call next_token
+    call parse_expr
+    global_get t_type  push T_RP  eq
+    if
+      call next_token
+    else
+      push E_RPAREN  call set_err
+    end
+    return
+  end
+  global_get t_type  push T_DOT  eq
+  if
+    call parse_atom
+    return
+  end
+  global_get t_type  push T_ID  eq
+  if
+    push TOKTEXT  call var_ref  set v
+    get v  eqz
+    if
+      push E_UNKNOWN  call set_err
+      return
+    end
+    get v  call emit_get
+    call next_token
+    return
+  end
+  push E_EXPR  call set_err
+end
+
+func parse_mem_mul
+  call parse_mem_atom
+  block loop
+    push 42  push 0  call is_op  eqz  branch 1
+    global_get e_msg  branch 1
+    call next_token
+    call parse_mem_atom
+    push W_fmul  call ew
+    jump 0
+  end end
+end
+
+func parse_mem_index
+  local c
+  call parse_mem_mul
+  block loop
+    push 43  push 0  call is_op  set c
+    get c  push 45  push 0  call is_op  or  eqz  branch 1
+    global_get e_msg  branch 1
+    call next_token
+    call parse_mem_mul
+    get c
+    if
+      push W_fadd  call ew
+    else
+      push W_fsub  call ew
+    end
+    jump 0
+  end end
+end
+
+// An index into the store/load cells: the value becomes the byte
+// offset of the cell from P_RAW (load and store add P_RAW themselves)
+func raw_addr
+  call to_i32
+  push K_push  push 2  call ewn
+  push W_shl  call ew
+  push K_push  push 65532  call ewn
+  push K_and  call ew
+end
+
+// A call of one of the program's functions; entry fe, name nm. Its
+// arguments are read by parse_expr, one for each parameter; a missing
+// one is 0. A function without a result gives 0 when want is 1.
+func call_user
+  param fe
+  param nm
+  param want
+  local n
+  get fe  load 32  set n
+  block loop
+    get n  eqz  branch 1
+    global_get e_msg  branch 1
+    call at_end  global_get t_type  push T_OPEN  eq  or
+    if
+      push W_pushf  push 0  call ewn
+    else
+      call parse_expr
+    end
+    get n  push 1  sub  set n
+    jump 0
+  end end
+  get nm  call ecall_user
+  get want
+  if
+    get fe  load 36  eqz
+    if
+      push W_pushf  push 0  call ewn
+    end
+  end
+end
+
+// A function of the system from the table (entry cb, i32 arguments):
+// name alone when it takes none, else name(a b c)
+func call_table
+  param cb
+  local i
+  local d
+  global_get t_type  push T_LP  eq
+  if
+    call next_token
+    block loop
+      get i  get cb  load 4  ge  branch 1
+      call parse_expr
+      global_get e_msg
+      if
+        return
+      end
+      call to_i32
+      get i  push 1  add  set i
+      jump 0
+    end end
+    global_get t_type  push T_RP  eq
+    if
+      call next_token
+    else
+      push E_CALLRP  call set_err
+      return
+    end
+  else
+    get cb  load 4
+    if
+      push E_NEEDLP  call set_err
+      return
+    end
+  end
+  get cb  load  call sys_before  set d
+  push W_call  push P_none  get cb  load  call ewp
+  get d
+  if
+    push H_IV  call hcall
+  end
+  // a function without a result still has to leave a value
+  get cb  load 8
+  if
+    call ei2f
+  else
+    push W_pushf  push 0  call ewn
+  end
+end
+
+// A number, ( ), a.b, or a word
+func parse_atom
+  local sv
+  local nm
+  local fld
+  local off
+  global_get nsp  set sv
+  global_get t_type  push T_NUM  eq
+  if
+    push 0  call emit_lit
+    call next_token
+    return
+  end
+  global_get t_type  push T_LP  eq
+  if
+    call next_token
+    call parse_expr
+    global_get t_type  push T_RP  eq
+    if
+      call next_token
+    else
+      push E_RPAREN  call set_err
+    end
+    return
+  end
+  global_get t_type  push T_DOT  eq
+  if
+    push TOKTEXT  call npush_from  set nm
+    push FLDTEXT  call npush_from  set fld
+    get nm  get fld  call fld_addr  set off
+    get off  push 0  ge
+    if
+      push W_fload  get off  call ewn
+    end
+    call next_token
+    get sv  global_set nsp
+    return
+  end
+  global_get t_type  push T_ID  eq
+  if
+    push TOKTEXT  call npush_from  set nm
+    call next_token
+    get nm  call parse_word
+    get sv  global_set nsp
+    return
+  end
+  push E_EXPR  call set_err
+end
+
+// The word nm has been read: what it means in an expression
+func parse_word
+  param nm
+  local e
+  local v
+  local k
+  local fld
+  local off
+  get nm  push K_pick  call str_eq
+  if
+    // pick c a b: only the one chosen is worked out
+    call parse_expr  call to_bool
+    push K_if  call ew
+    call parse_expr
+    push K_else  call ew
+    call parse_expr
+    push W_end  call ew
+    return
+  end
+  get nm  push K_load  call str_eq
+  if
+    call parse_mem_mul
+    call raw_addr
+    push W_fload  push P_RAW  call ewn
+    return
+  end
+  get nm  push K_get  call str_eq
+  if
+    call arr_arg
+    if
+      call parse_mem_mul
+      push H_AG  call hcall
+    end
+    return
+  end
+  get nm  push K_len  call str_eq
+  if
+    call arr_find_tok  set e
+    get e
+    if
+      push K_push  get e  push ATBL  sub  push 48  div  push 12  mul  push P_ARR  add  call ewn
+      push K_load  push 4  call ewn
+      call ei2f
+    end
+    return
+  end
+  get nm  push K_pop  call str_eq
+  if
+    call arr_arg
+    if
+      push H_AO  call hcall
+    end
+    return
+  end
+  get nm  push K_new  call str_eq
+  if
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push STBL  global_get n_s  push TOKTEXT  call tab_find  set e
+    get e  eqz
+    if
+      push E_STRUCT  call set_err  return
+    end
+    call next_token
+    push K_push  get e  push STBL  sub  push 48  div  call ewn
+    push K_push  get e  load 32  call ewn
+    push H_NW  call hcall
+    return
+  end
+  get nm  push K_of  call str_eq
+  if
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push TOKTEXT  call npush_from  set v
+    call next_token
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push TOKTEXT  call npush_from  set fld
+    call next_token
+    get v  get fld  call fld_addr  set off
+    get off  push 0  ge
+    if
+      push W_fload  get off  call ewn
+    end
+    return
+  end
+  get nm  push K_key  call str_eq
+  if
+    push W_gget  push V_k  call ew_name
+    push K_push  push 0  call ewn
+    push W_gset  push V_k  call ew_name
+    call ei2f
+    return
+  end
+  get nm  push K_mousex  call str_eq
+  if
+    push K_push  push 0  call ewn
+    push H_RF  call hcall
+    push W_call  push N_pointer  call ew_name
+    call ei2f
+    return
+  end
+  get nm  push K_mousey  call str_eq
+  if
+    push K_push  push 1  call ewn
+    push H_RF  call hcall
+    push W_call  push N_pointer  call ew_name
+    call ei2f
+    return
+  end
+  get nm  push K_click  call str_eq
+  if
+    push W_gget  push V_ck  call ew_name
+    call ei2f
+    return
+  end
+  get nm  push K_width  call str_eq
+  if
+    push H_GW  call hcall
+    call ei2f
+    return
+  end
+  get nm  push K_height  call str_eq
+  if
+    push H_GH  call hcall
+    call ei2f
+    return
+  end
+  get nm  push K_dt  call str_eq
+  if
+    push W_gget  push V_dt  call ew_name
+    return
+  end
+  get nm  push K_time  call str_eq
+  if
+    push H_TM  call hcall
+    push W_gget  push V_t0  call ew_name
+    push W_sub  call ew
+    push W_i2f  call ew
+    push W_pushf  push 1000  call ewn
+    push W_fdiv  call ew
+    return
+  end
+  get nm  push K_mdx  call str_eq
+  if
+    push W_gget  push V_mx  call ew_name
+    return
+  end
+  get nm  push K_mdy  call str_eq
+  if
+    push W_gget  push V_my  call ew_name
+    return
+  end
+  get nm  push K_down  call str_eq
+  if
+    call parse_expr  call to_i32
+    push H_DN  call hcall
+    return
+  end
+  get nm  push K_press  call str_eq
+  if
+    push 4  call args_expr
+    push H_PR  call hcall
+    return
+  end
+  get nm  push K_input  call str_eq
+  if
+    // there are no input boxes here: always 0
+    call parse_expr
+    push W_drop  call ew
+    push W_pushf  push 0  call ewn
+    return
+  end
+  get nm  push K_atan2  call str_eq
+  if
+    push 2  call args_unary
+    push H_AT  call hcall
+    return
+  end
+  get nm  push K_min  call str_eq
+  if
+    push 2  call args_unary
+    push W_fmin  call ew
+    return
+  end
+  get nm  push K_max  call str_eq
+  if
+    push 2  call args_unary
+    push W_fmax  call ew
+    return
+  end
+  get nm  push K_pow  call str_eq
+  if
+    push 2  call args_unary
+    push H_PW  call hcall
+    return
+  end
+  get nm  push K_randi  call str_eq
+  if
+    push 2  call args_unary
+    push H_RI  call hcall
+    return
+  end
+  push 0  set k
+  get nm  push K_band  call str_eq
+  if
+    push K_and  set k
+  end
+  get nm  push K_bor  call str_eq
+  if
+    push K_or  set k
+  end
+  get nm  push K_bxor  call str_eq
+  if
+    push W_xor  set k
+  end
+  get nm  push K_bshl  call str_eq
+  if
+    push W_shl  set k
+  end
+  get nm  push K_bshr  call str_eq
+  if
+    push W_shr  set k
+  end
+  get k
+  if
+    call parse_unary  call to_i32
+    call parse_unary  call to_i32
+    get k  call ew
+    call ei2f
+    return
+  end
+  get nm  push K_strcmp  call str_eq
+  if
+    call arr_arg
+    if
+      call arr_arg
+      if
+        push H_SC  call hcall
+      end
+    end
+    return
+  end
+  get nm  push K_strlen  call str_eq
+  if
+    call arr_arg
+    if
+      push H_SL  call hcall
+    end
+    return
+  end
+  get nm  push K_hitcirc  call str_eq
+  if
+    push 6  call args_expr
+    push H_HI  call hcall
+    return
+  end
+  get nm  push K_hitrect  call str_eq
+  if
+    push 8  call args_expr
+    push H_HR  call hcall
+    return
+  end
+  get nm  push K_dist  call str_eq
+  if
+    push 4  call args_expr
+    push H_DI  call hcall
+    return
+  end
+  get nm  push K_rand  call str_eq
+  if
+    push H_RN  call hcall
+    return
+  end
+  get nm  push K_sqrt  call str_eq
+  if
+    call math_arg
+    push W_fsqrt  call ew
+    return
+  end
+  get nm  push K_sin  call str_eq
+  if
+    call math_arg
+    push H_SN  call hcall
+    return
+  end
+  get nm  push K_cos  call str_eq
+  if
+    call math_arg
+    push H_CS  call hcall
+    return
+  end
+  get nm  push K_tan  call str_eq
+  if
+    call math_arg
+    push H_TN  call hcall
+    return
+  end
+  get nm  push K_log  call str_eq
+  if
+    call math_arg
+    push H_LN  call hcall
+    return
+  end
+  get nm  push K_floor  call str_eq
+  if
+    call math_arg
+    push H_FL  call hcall
+    return
+  end
+  get nm  push K_ceil  call str_eq
+  if
+    call math_arg
+    push W_fneg  call ew
+    push H_FL  call hcall
+    push W_fneg  call ew
+    return
+  end
+  get nm  push K_abs  call str_eq
+  if
+    call math_arg
+    push W_fabs  call ew
+    return
+  end
+  get nm  push K_round  call str_eq
+  if
+    call math_arg
+    push W_pushf  call ew
+    push S_HALF  call emit_str
+    push W_fadd  call ew
+    push H_FL  call hcall
+    return
+  end
+  // one of the program's functions
+  push FTBL  global_get n_f  get nm  call tab_find  set e
+  get e
+  if
+    get e  get nm  push 1  call call_user
+    return
+  end
+  // a variable
+  get nm  call var_ref  set v
+  get v
+  if
+    get v  call emit_get
+    return
+  end
+  get nm  push K_PI  call str_eq
+  if
+    push W_pushf  call ew
+    push S_PI  call emit_str
+    return
+  end
+  // a function of the system
+  get nm  call callable_lookup  set e
+  get e
+  if
+    get e  call call_table
+    return
+  end
+  get nm  call is_3d
+  if
+    push E_3D  call set_err
+    return
+  end
+  push E_UNKNOWN  call set_err
+end
+
+string S_PI " 3.1415927"
+string S_HALF " 0.5"
+
+// An instruction and a name
+func ew_name
+  param w
+  param name
+  get w  push P_none  get name  call ewp
+end
+
+// - and ! (or not) in front of a value
+func parse_unary
+  push 45  push 0  call is_op
+  if
+    call next_token
+    global_get t_type  push T_NUM  eq
+    if
+      push 1  call emit_lit
+      call next_token
+      return
+    end
+    call parse_unary
+    push W_fneg  call ew
+    return
+  end
+  push 33  push 0  call is_op  push K_not  call tok_is  or
+  if
+    call next_token
+    call parse_unary
+    push W_pushf  push 0  call ewn
+    push W_feq  call ew
+    call ei2f
+    return
+  end
+  call parse_atom
+end
+
+// unary, then any number of  * unary  / unary  % unary
+func parse_term
+  local c
+  call parse_unary
+  block loop
+    push 42  push 0  call is_op  push 42  mul  set c
+    push 47  push 0  call is_op
+    if
+      push 47  set c
+    end
+    push 37  push 0  call is_op
+    if
+      push 37  set c
+    end
+    get c  eqz  branch 1
+    global_get e_msg  branch 1
+    call next_token
+    call parse_unary
+    get c  push 37  eq
+    if
+      push H_MD  call hcall
+    else
+      get c  call emit_arith
+    end
+    jump 0
+  end end
+end
+
+// term, then any number of  + term  or  - term
+func parse_sum
+  local c
+  call parse_term
+  block loop
+    push 43  push 0  call is_op  push 43  mul  set c
+    push 45  push 0  call is_op
+    if
+      push 45  set c
+    end
+    get c  eqz  branch 1
+    global_get e_msg  branch 1
+    call next_token
+    call parse_term
+    get c  call emit_arith
+    jump 0
+  end end
+end
+
+// sum, then any number of  < sum  > sum  <= sum  >= sum  (1 or 0)
+func parse_cmp
+  local op
+  call parse_sum
+  block loop
+    push 0  set op
+    push 60  push 0  call is_op
+    if
+      push W_flt  set op
+    end
+    push 62  push 0  call is_op
+    if
+      push W_fgt  set op
+    end
+    push 60  push 61  call is_op
+    if
+      push W_fle  set op
+    end
+    push 62  push 61  call is_op
+    if
+      push W_fge  set op
+    end
+    get op  eqz  branch 1
+    global_get e_msg  branch 1
+    call next_token
+    call parse_sum
+    get op  call ew
+    call ei2f
+    jump 0
+  end end
+end
+
+// then  == and !=
+func parse_eq
+  local op
+  call parse_cmp
+  block loop
+    push 0  set op
+    push 61  push 61  call is_op
+    if
+      push W_feq  set op
+    end
+    push 33  push 61  call is_op
+    if
+      push W_fne  set op
+    end
+    get op  eqz  branch 1
+    global_get e_msg  branch 1
+    call next_token
+    call parse_cmp
+    get op  call ew
+    call ei2f
+    jump 0
+  end end
+end
+
+// then  and (&&): both cut to whole numbers, then a bitwise and
+func parse_and
+  call parse_eq
+  block loop
+    push 38  push 38  call is_op  push K_and  call tok_is  or  eqz  branch 1
+    global_get e_msg  branch 1
+    call to_i32
+    call next_token
+    call parse_eq
+    call to_i32
+    push K_and  call ew
+    call ei2f
+    jump 0
+  end end
+end
+
+// then  or (||), the same way
+func parse_expr
+  call parse_and
+  block loop
+    push 124  push 124  call is_op  push K_or  call tok_is  or  eqz  branch 1
+    global_get e_msg  branch 1
+    call to_i32
+    call next_token
+    call parse_and
+    call to_i32
+    push K_or  call ew
+    call ei2f
+    jump 0
+  end end
+end
+
+// ═══ Statements ═══
+
+// Statements up to the '.' that closes the block (or the end of the text)
+func parse_block
+  call skip_nls
+  block
+  loop
+    global_get t_type
+    push T_CLOSE
+    eq
+    global_get t_type
+    push T_EOF
+    eq
+    or
+    branch 1
+    call parse_stmt
+    call skip_nls
+    global_get e_msg
+    if
+      return
+    end
+    jump 0
+  end
+  end
+end
+
+// A block and the '.' that closes it
+func parse_body
+  call parse_block
+  global_get e_msg
+  if
+    return
+  end
+  global_get t_type
+  push T_CLOSE
+  eq
+  if
+    call next_token
+  else
+    push E_CLOSE  call set_err
+  end
+end
+
+// An argument as an i32. cam 1: an x, 2: a y; the camera moves them
+// (for the words that draw text).
+func arg_i32
+  param cam
+  global_get u_cam  get cam  push 0  ne  and
+  if
+    call parse_expr
+    get cam  push H_QX  add  push 1  sub  call hcall
+    return
+  end
+  call parse_expr
+  call to_i32
+end
+
+// n plain i32 arguments
+func args_i32
+  param n
+  block loop
+    get n  eqz  branch 1
+    global_get e_msg  branch 1
+    push 0  call arg_i32
+    get n  push 1  sub  set n
+    jump 0
+  end end
+end
+
+// `call NAME` of a function of the system; the rects waiting are drawn
+// first (_rf)
+func call_sys
+  param name
+  push H_RF  call hcall
+  push W_call  get name  call ew_name
+end
+
+// The same for one that draws in the fill colour (_ff: rects, colour)
+func call_sysf
+  param name
+  push H_FF  call hcall
+  push W_call  get name  call ew_name
+end
+
+// Before a call of a function of the system from the table: one that
+// may draw (host_draw_..., wm_..., scr_...) gets the colours as they
+// would be without the caches (_sy), and _iv after it; any other only
+// has the rects drawn first. Returns 1 for the first kind.
+func sys_before -> i32
+  param name
+  get name  call sys_draws
+  if
+    push H_SY  call hcall
+    push 1  return
+  end
+  push H_RF  call hcall
+  push 0
+end
+
+// 1 if the name starts with host_draw, wm_ or scr_
+func sys_draws -> i32
+  param name
+  get name  push N_host_draw_clear  push 9  call str_pre
+  get name  push N_wm_open  push 3  call str_pre  or
+  get name  push N_scr_new  push 4  call str_pre  or
+end
+
+// 1 if the first n characters of a and b are the same
+func str_pre -> i32
+  param a
+  param b
+  param n
+  block loop
+    get n  eqz  branch 1
+    get a  load8  get b  load8  ne
+    if
+      push 0  return
+    end
+    get a  push 1  add  set a
+    get b  push 1  add  set b
+    get n  push 1  sub  set n
+    jump 0
+  end end
+  push 1
+end
+
+// A drawing word: n arguments (f32), then runtime function k, which
+// moves them by the camera and calls the system
+func draw_word
+  param n
+  param k
+  call next_token
+  get n  call args_expr
+  get k  call hcall
+end
+
+func parse_stmt
+  local sv
+  global_get nsp  set sv
+  call stmt
+  get sv  global_set nsp
+end
+
+// A field of a struct after inst.field or put inst field: = or += ...,
+// or just its value (thrown away)
+func put_field
+  param inst
+  param fld
+  local off
+  local c
+  get inst  get fld  call fld_addr  set off
+  get off  push 0  lt
+  if
+    return
+  end
+  call is_asg  set c
+  get c  eqz
+  if
+    push W_fload  get off  call ewn
+    push W_drop  call ew
+    return
+  end
+  call next_token
+  get c  push 61  ne
+  if
+    push W_dup  call ew
+    push W_fload  get off  call ewn
+  end
+  call parse_expr
+  get c  push 61  ne
+  if
+    get c  call emit_arith
+  end
+  push W_fstore  get off  call ewn
+end
+
+// let X = expr  (or const); also let X = new S a b c
+func parse_let
+  param isc
+  local nm
+  local v
+  local e
+  local i
+  call next_token
+  global_get t_type  push T_ID  ne
+  if
+    push E_LETNAME  call set_err  return
+  end
+  push TOKTEXT  call npush_from  set nm
+  call next_token
+  push 61  push 0  call is_op  eqz
+  if
+    push E_LETEQ  call set_err  return
+  end
+  call next_token
+  get nm  call let_ref  set v
+  get v  eqz
+  if
+    return
+  end
+  push K_new  call tok_is
+  if
+    call next_token
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push STBL  global_get n_s  push TOKTEXT  call tab_find  set e
+    get e  eqz
+    if
+      push E_STRUCT  call set_err  return
+    end
+    call next_token
+    push K_push  get e  push STBL  sub  push 48  div  call ewn
+    push K_push  get e  load 32  call ewn
+    push H_NW  call hcall
+    get v  call emit_set
+    // the values, field by field
+    block loop
+      call at_end  branch 1
+      global_get e_msg  branch 1
+      get v  call emit_get
+      call to_i32
+      call parse_expr
+      push W_fstore  get i  push 2  shl  call ewn
+      get i  push 1  add  set i
+      jump 0
+    end end
+  else
+    call parse_expr
+    get v  call emit_set
+  end
+  get isc
+  if
+    get v  push -4  and  push 1  store 32
+  end
+end
+
+// if c, body .  then elif c, body .  or else, body .  (else if c, too)
+func parse_if
+  call next_token
+  call parse_expr
+  call to_bool
+  push E_IFOPEN  call want_open  eqz
+  if
+    return
+  end
+  push K_if  call ew
+  global_get brk  push 1  add  global_set brk
+  call parse_body
+  global_get brk  push 1  sub  global_set brk
+  global_get e_msg
+  if
+    return
+  end
+  call skip_nls
+  push K_elif  call tok_is
+  if
+    push K_else  call ew
+    global_get brk  push 1  add  global_set brk
+    call parse_if
+    global_get brk  push 1  sub  global_set brk
+    push W_end  call ew
+    return
+  end
+  push K_else  call tok_is
+  if
+    call next_token
+    push K_if  call tok_is
+    if
+      push K_else  call ew
+      global_get brk  push 1  add  global_set brk
+      call parse_if
+      global_get brk  push 1  sub  global_set brk
+      push W_end  call ew
+      return
+    end
+    push E_ELSEOPEN  call want_open  eqz
+    if
+      return
+    end
+    push K_else  call ew
+    global_get brk  push 1  add  global_set brk
+    call parse_body
+    global_get brk  push 1  sub  global_set brk
+  end
+  push W_end  call ew
+end
+
+// loop c, body .  (while c, ...): block / loop / c / eqz / branch 1 /
+// body / jump 0 / end / end.  `loop,` alone runs until a break.
+func parse_loop
+  local b
+  call next_token
+  push W_block  call ew
+  push K_loop  call ew
+  global_get brk  set b
+  push 0  global_set brk
+  global_get loops  push 1  add  global_set loops
+  global_get t_type  push T_OPEN  ne
+  if
+    call parse_expr
+    call to_bool
+    push W_eqz  call ew
+    push W_branch  push 1  call ewn
+  end
+  push E_LOOPOPEN  call want_open
+  if
+    call parse_body
+  end
+  push W_jump  push 0  call ewn
+  push W_end  call ew
+  push W_end  call ew
+  get b  global_set brk
+  global_get loops  push 1  sub  global_set loops
+end
+
+// for I a to b, body .   or  for I a to b step s, body .
+// I is set like a let; the loop runs while I < b (b is worked out each
+// time round, as is s)
+func parse_for
+  local nm
+  local v
+  local b
+  local s
+  call next_token
+  global_get t_type  push T_ID  ne
+  if
+    push E_FORNAME  call set_err  return
+  end
+  push TOKTEXT  call npush_from  set nm
+  call next_token
+  get nm  call let_ref  set v
+  get v  eqz
+  if
+    return
+  end
+  call parse_expr
+  get v  call emit_set
+  push K_to  call tok_is  eqz
+  if
+    push E_FORTO  call set_err  return
+  end
+  call next_token
+  push W_block  call ew
+  push K_loop  call ew
+  global_get brk  set b
+  push 0  global_set brk
+  global_get loops  push 1  add  global_set loops
+  get v  call emit_get
+  call parse_expr
+  push W_flt  call ew
+  push W_eqz  call ew
+  push W_branch  push 1  call ewn
+  push K_step  call tok_is
+  if
+    call next_token
+    call parse_expr
+    push P_p  call new_tmp  set s
+    push K_set  push P_p  get s  call ewpn
+  end
+  push E_FOROPEN  call want_open
+  if
+    call parse_body
+  end
+  get v  call emit_get
+  get s
+  if
+    push K_get  push P_p  get s  call ewpn
+  else
+    push W_pushf  push 1  call ewn
+  end
+  push W_fadd  call ew
+  get v  call emit_set
+  push W_jump  push 0  call ewn
+  push W_end  call ew
+  push W_end  call ew
+  get b  global_set brk
+  global_get loops  push 1  sub  global_set loops
+end
+
+// switch e, case v, body . ... else, body . .
+// block / e is kept in _wN / for each case: _wN v feq if body jump 1 end
+// / the else body / end
+func parse_switch
+  local n
+  call next_token
+  call parse_expr
+  push P_w  call new_tmp  set n
+  push K_set  push P_w  get n  call ewpn
+  push E_OPEN  call want_open  eqz
+  if
+    return
+  end
+  push W_block  call ew
+  global_get brk  push 1  add  global_set brk
+  block loop
+    call skip_nls
+    global_get t_type  push T_CLOSE  eq  global_get t_type  push T_EOF  eq  or  branch 1
+    global_get e_msg  branch 1
+    push K_case  call tok_is
+    if
+      call next_token
+      push K_get  push P_w  get n  call ewpn
+      call parse_expr
+      push W_feq  call ew
+      push K_if  call ew
+      push E_OPEN  call want_open  drop
+      global_get brk  push 1  add  global_set brk
+      call parse_body
+      global_get brk  push 1  sub  global_set brk
+      push W_jump  push 1  call ewn
+      push W_end  call ew
+    else
+      push K_else  call tok_is
+      if
+        call next_token
+        push E_OPEN  call want_open  drop
+        call parse_body
+      else
+        push E_CASE  call set_err
+      end
+    end
+    jump 0
+  end end
+  global_get t_type  push T_CLOSE  eq
+  if
+    call next_token
+  else
+    push E_CLOSE  call set_err
+  end
+  push W_end  call ew
+  global_get brk  push 1  sub  global_set brk
+end
+
+// return  or  return expr
+func parse_return
+  call next_token
+  global_get f_ret
+  if
+    call at_end
+    if
+      push W_pushf  push 0  call ewn
+    else
+      call parse_expr
+    end
+  else
+    call at_end  eqz
+    if
+      call parse_expr
+      push W_drop  call ew
+    end
+  end
+  global_get f_tick
+  if
+    push H_TE  call hcall
+  end
+  push K_return  call ew
+end
+
+// data A 1 2 3  or  data A "text": the values go on from where the last
+// data line of A stopped
+func parse_data
+  local e
+  local off
+  local n
+  call next_token
+  call arr_find_tok  set e
+  get e  eqz
+  if
+    return
+  end
+  get e  load 32  set off
+  global_get t_type  push T_STR  eq
+  if
+    get e  call push_arr
+    push K_push  get off  call ewn
+    call emit_string  set n
+    push K_push  push P_s  get n  call ewpn
+    push H_AD  call hcall
+    get off  push STRTEXT  call slen  add  push 1  add  set off
+    call next_token
+  else
+    block loop
+      call at_end  branch 1
+      global_get e_msg  branch 1
+      get e  call push_arr
+      push W_pushf  get off  call ewn
+      call parse_expr
+      push H_AS  call hcall
+      get off  push 1  add  set off
+      jump 0
+    end end
+  end
+  get e  get off  store 32
+end
+
+// text x y c c c: one character after the other, 10 apart
+func parse_text
+  local i
+  call next_token
+  call need_tmp
+  push 1  call arg_i32
+  push K_set  push V_a  call ew_name
+  push 2  call arg_i32
+  push K_set  push V_b  call ew_name
+  block loop
+    call at_end  branch 1
+    global_get e_msg  branch 1
+    push K_get  push V_a  call ew_name
+    get i
+    if
+      push K_push  get i  push 10  mul  call ewn
+      push W_add  call ew
+    end
+    push K_get  push V_b  call ew_name
+    push 0  call arg_i32
+    push H_CH  call hcall
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// sprite id w h r g b a r g b a ...: its pixels are kept in the heap
+func parse_sprite
+  local i
+  call next_token
+  push 3  call args_i32
+  push H_SP  call hcall
+  block loop
+    call at_end  branch 1
+    global_get e_msg  branch 1
+    push W_dup  call ew
+    get i
+    if
+      push K_push  get i  call ewn
+      push W_add  call ew
+    end
+    push 0  call arg_i32
+    push W_store8  call ew
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push W_drop  call ew
+end
+
+// A statement starting with a name that is no word of the language: an
+// assignment, a call of one of the program's functions or of the
+// system, or a value that is thrown away
+func name_stmt
+  local nm
+  local v
+  local c
+  local e
+  local i
+  local d
+  push TOKTEXT  call npush_from  set nm
+  call lex_save
+  call next_token
+  call is_asg  set c
+  get nm  call var_ref  set v
+  get c
+  if
+    get v
+    if
+      call next_token
+      get v  push -4  and  load 32
+      if
+        push E_CONST  call set_err  return
+      end
+      get c  push 61  ne
+      if
+        get v  call emit_get
+      end
+      call parse_expr
+      get c  push 61  ne
+      if
+        get c  call emit_arith
+      end
+      get v  call emit_set
+      return
+    end
+    push E_ASSIGN  call set_err
+    return
+  end
+  push FTBL  global_get n_f  get nm  call tab_find  set e
+  get e
+  if
+    get e  get nm  push 0  call call_user
+    get e  load 36
+    if
+      push W_drop  call ew
+    end
+    return
+  end
+  get nm  call callable_lookup  set e
+  get e
+  if
+    block loop
+      get i  get e  load 4  ge  branch 1
+      call parse_expr
+      global_get e_msg
+      if
+        return
+      end
+      call to_i32
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get e  load  call sys_before  set d
+    push W_call  push P_none  get e  load  call ewp
+    get d
+    if
+      push H_IV  call hcall
+    end
+    // nobody wants the result of a call that stands alone
+    get e  load 8
+    if
+      push W_drop  call ew
+    end
+    return
+  end
+  call lex_restore
+  call parse_expr
+  push W_drop  call ew
+end
+
+// One statement
+func stmt
+  local nm
+  local v
+  local n
+  call skip_nls
+  global_get t_type  push T_EOF  eq  global_get t_type  push T_CLOSE  eq  or
+  if
+    return
+  end
+  global_get t_type  push T_DOT  eq
+  if
+    push TOKTEXT  call npush_from  set nm
+    push FLDTEXT  call npush_from  set v
+    call next_token
+    get nm  get v  call put_field
+    return
+  end
+  global_get t_type  push T_ID  ne
+  if
+    call parse_expr
+    push W_drop  call ew
+    return
+  end
+  push K_nop  call tok_is
+  if
+    call next_token  return
+  end
+  push K_let  call tok_is
+  if
+    push 0  call parse_let  return
+  end
+  push K_const  call tok_is
+  if
+    push 1  call parse_let  return
+  end
+  push K_if  call tok_is
+  if
+    call parse_if  return
+  end
+  push K_loop  call tok_is  push K_while  call tok_is  or
+  if
+    call parse_loop  return
+  end
+  push K_for  call tok_is
+  if
+    call parse_for  return
+  end
+  push K_break  call tok_is
+  if
+    global_get loops  eqz
+    if
+      push E_BREAK  call set_err  return
+    end
+    push W_jump  global_get brk  push 1  add  call ewn
+    call next_token
+    return
+  end
+  push K_return  call tok_is
+  if
+    call parse_return  return
+  end
+  push K_switch  call tok_is
+  if
+    call parse_switch  return
+  end
+  push K_store  call tok_is
+  if
+    call next_token
+    call parse_mem_index
+    call raw_addr
+    push 61  push 0  call is_op  eqz
+    if
+      push E_EQ  call set_err  return
+    end
+    call next_token
+    call parse_expr
+    push W_fstore  push P_RAW  call ewn
+    return
+  end
+  push K_pixel  call tok_is
+  if
+    // pixel i = v: the render pixels; pixel x y: one dot
+    call next_token
+    call parse_mem_index
+    push 61  push 0  call is_op
+    if
+      call next_token
+      call parse_expr
+      push H_PX  call hcall
+      return
+    end
+    call to_i32
+    push 0  call arg_i32
+    push N_pixel  call call_sysf
+    return
+  end
+  push K_print  call tok_is
+  if
+    call next_token
+    global_get t_type  push T_STR  eq
+    if
+      call emit_string  set n
+      push K_push  push P_s  get n  call ewpn
+      push N_print_str  call call_sys
+      call next_token
+      return
+    end
+    push 0  call arg_i32
+    push H_PC  call hcall
+    return
+  end
+  push K_printnum  call tok_is
+  if
+    call next_token
+    call parse_expr
+    push H_NF  call hcall
+    push N_print_str  call call_sys
+    return
+  end
+  push K_println  call tok_is
+  if
+    call next_token
+    push K_push  push 10  call ewn
+    push H_PC  call hcall
+    return
+  end
+  push K_array  call tok_is
+  if
+    call next_token
+    call arr_arg
+    if
+      call parse_expr
+      push H_AN  call hcall
+    end
+    return
+  end
+  push K_set  call tok_is
+  if
+    call next_token
+    call arr_arg
+    if
+      call parse_mem_index
+      push 61  push 0  call is_op  eqz
+      if
+        push E_EQ  call set_err  return
+      end
+      call next_token
+      call parse_expr
+      push H_AS  call hcall
+    end
+    return
+  end
+  push K_push  call tok_is
+  if
+    call next_token
+    call arr_arg
+    if
+      call parse_expr
+      push H_AU  call hcall
+    end
+    return
+  end
+  push K_data  call tok_is
+  if
+    call parse_data  return
+  end
+  push K_put  call tok_is
+  if
+    call next_token
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push TOKTEXT  call npush_from  set nm
+    call next_token
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push TOKTEXT  call npush_from  set v
+    call next_token
+    get nm  get v  call put_field
+    return
+  end
+  push K_free  call tok_is
+  if
+    call next_token
+    global_get t_type  push T_ID  ne
+    if
+      push E_NAME  call set_err  return
+    end
+    push TOKTEXT  call var_ref  set v
+    get v  eqz
+    if
+      push E_UNKNOWN  call set_err  return
+    end
+    get v  call emit_get
+    push H_FR  call hcall
+    call next_token
+    return
+  end
+  push K_clear  call tok_is
+  if
+    // clear alone is black; clear r g b
+    call next_token
+    call at_end
+    if
+      push K_push  push 0  call ewn
+      push K_push  push 0  call ewn
+      push K_push  push 0  call ewn
+    else
+      push 3  call args_i32
+    end
+    push N_clear  call call_sys
+    return
+  end
+  push K_showpad  call tok_is  push K_lockmouse  call tok_is  or
+  if
+    call next_token  return
+  end
+  push K_fill  call tok_is
+  if
+    push 3  push H_FI  call draw_word  return
+  end
+  push K_alpha  call tok_is
+  if
+    push 1  push H_AA  call draw_word  return
+  end
+  push K_stroke  call tok_is
+  if
+    call next_token
+    push 1  call args_i32
+    push N_stroke  call call_sys
+    return
+  end
+  push K_rect  call tok_is
+  if
+    push 4  push H_RC  call draw_word  return
+  end
+  push K_circle  call tok_is
+  if
+    push 3  push H_CI  call draw_word  return
+  end
+  push K_line  call tok_is
+  if
+    push 4  push H_LI  call draw_word  return
+  end
+  push K_tri  call tok_is
+  if
+    push 6  push H_TR  call draw_word  return
+  end
+  push K_oval  call tok_is
+  if
+    push 4  push H_OV  call draw_word  return
+  end
+  push K_arc  call tok_is
+  if
+    push 5  push H_AR  call draw_word  return
+  end
+  push K_text  call tok_is
+  if
+    call parse_text  return
+  end
+  push K_drawnum  call tok_is
+  if
+    call next_token
+    push 1  call arg_i32
+    push 2  call arg_i32
+    push K_push  push 8  call ewn
+    push W_sub  call ew
+    call parse_expr
+    push H_NF  call hcall
+    push N_str  call call_sysf
+    return
+  end
+  push K_drawtext  call tok_is
+  if
+    call next_token
+    call arr_arg
+    if
+      push 1  call arg_i32
+      push 2  call arg_i32
+      push H_DT  call hcall
+    end
+    return
+  end
+  push K_drawstr  call tok_is
+  if
+    call next_token
+    push 1  call arg_i32
+    push 2  call arg_i32
+    global_get t_type  push T_STR  eq
+    if
+      push K_push  push 8  call ewn
+      push W_sub  call ew
+      call emit_string  set n
+      push K_push  push P_s  get n  call ewpn
+      push N_str  call call_sysf
+      call next_token
+      return
+    end
+    // drawstr x y A: the string in array A
+    call need_tmp
+    push K_set  push V_b  call ew_name
+    push K_set  push V_a  call ew_name
+    call arr_arg
+    if
+      push K_get  push V_a  call ew_name
+      push K_get  push V_b  call ew_name
+      push H_DT  call hcall
+    end
+    return
+  end
+  push K_camera  call tok_is
+  if
+    call next_token
+    call parse_expr
+    push W_gset  push V_vx  call ew_name
+    call parse_expr
+    push W_gset  push V_vy  call ew_name
+    return
+  end
+  push K_beep  call tok_is
+  if
+    call next_token
+    push 2  call args_i32
+    push N_beep  call call_sys
+    return
+  end
+  push K_tone  call tok_is
+  if
+    call next_token
+    push 3  call args_i32
+    push N_tone  call call_sys
+    return
+  end
+  push K_clearinput  call tok_is
+  if
+    // there are no input boxes here
+    call next_token
+    call parse_expr
+    push W_drop  call ew
+    return
+  end
+  push K_frame  call tok_is
+  if
+    // sprites have one frame here
+    call next_token
+    push 2  call args_expr
+    push W_drop  call ew
+    push W_drop  call ew
+    return
+  end
+  push K_play  call tok_is
+  if
+    // no melodies here
+    call next_token
+    call arr_find_tok  drop
+    call parse_expr
+    push W_drop  call ew
+    return
+  end
+  push K_substr  call tok_is
+  if
+    call next_token
+    call arr_arg
+    if
+      call arr_arg
+      if
+        push 2  call args_expr
+        push H_SS  call hcall
+      end
+    end
+    return
+  end
+  push K_hsl  call tok_is
+  if
+    call next_token
+    push 3  call args_expr
+    push H_HS  call hcall
+    return
+  end
+  push K_rgba  call tok_is
+  if
+    push 3  push H_FI  call draw_word
+    call parse_expr
+    push H_AA  call hcall
+    return
+  end
+  push K_sprite  call tok_is
+  if
+    call parse_sprite  return
+  end
+  push K_spr  call tok_is
+  if
+    call next_token
+    push 3  call args_expr
+    call at_end
+    if
+      push W_pushf  push 1  call ewn
+    else
+      call parse_expr
+    end
+    push H_SQ  call hcall
+    return
+  end
+  push K_export  call tok_is
+  if
+    call next_token  return
+  end
+  call name_stmt
+end
+
+// ═══ The passes over the source ═══
+
+// Skip a function body: the ',' has been read; stop after its '.'
+func skip_body
+  local depth
+  push 0
+  set depth
+  block
+  loop
+    global_get t_type
+    push T_EOF
+    eq
+    branch 1
+    global_get t_type
+    push T_OPEN
+    eq
+    if
+      get depth
+      push 1
+      add
+      set depth
+    end
+    global_get t_type
+    push T_CLOSE
+    eq
+    if
+      get depth
+      eqz
+      if
+        call next_token
+        return
+      end
+      get depth
+      push 1
+      sub
+      set depth
+    end
+    call next_token
+    jump 0
+  end
+  end
+end
+
+// 1 if the current token starts a function
+func at_fn -> i32
+  push K_fn
+  call tok_is
+  push K_func
+  call tok_is
+  or
+end
+
+// Skip to the end of the statement
+func skip_stmt
+  block
+  loop
+    global_get t_type
+    push T_NL
+    eq
+    global_get t_type
+    push T_EOF
+    eq
+    or
+    branch 1
+    call next_token
+    jump 0
+  end
+  end
+end
+
+// Skip a function: from its name to after its '.'
+func skip_fn
+  block loop
+    global_get t_type  push T_OPEN  eq  branch 1
+    global_get t_type  push T_EOF  eq  branch 1
+    global_get t_type  push T_NL  eq  branch 1
+    call next_token
+    jump 0
+  end end
+  global_get t_type  push T_OPEN  eq
+  if
+    call next_token
+    call skip_body
+  end
+end
+
+// Notes what a word asks of the compiled program
+func note_word
+  push K_rand  call tok_is  push K_randi  call tok_is  or
+  if
+    push 1  global_set u_rand
+  end
+  push K_time  call tok_is
+  if
+    push 1  global_set u_time
+  end
+  push K_dt  call tok_is  push K_click  call tok_is  or  push K_press  call tok_is  or
+  push K_mdx  call tok_is  or  push K_mdy  call tok_is  or
+  if
+    push 1  global_set u_frame
+  end
+  push K_key  call tok_is  push K_down  call tok_is  or
+  if
+    push 1  global_set u_key
+  end
+  push K_camera  call tok_is
+  if
+    push 1  global_set u_cam
+  end
+  push K_store  call tok_is  push K_load  call tok_is  or
+  if
+    push 1  global_set u_raw
+  end
+end
+
+// Pass 1: the names. Every top-level let and const becomes a global,
+// every function, struct (and its fields) and array is listed, so they
+// can be used before the line that makes them. A function that has
+// `return expr` returns a value.
+func scan
+  local depth
+  local fe
+  local e
+  local n
+  local c
+  call lex_init
+  block loop
+    global_get t_type  push T_EOF  eq  branch 1
+    global_get e_msg  branch 1
+    global_get t_type  push T_ID  eq
+    if
+      call note_word
+    end
+    get depth  eqz
+    if
+      push K_let  call tok_is  push K_const  call tok_is  or
+      if
+        push K_const  call tok_is  set c
+        call next_token
+        global_get t_type  push T_ID  eq
+        if
+          push GTBL  global_get n_g  push TOKTEXT  call tab_find  set e
+          get e  eqz
+          if
+            push GTBL  global_get n_g  push 256  push TOKTEXT  call tab_add  set e
+            get e
+            if
+              global_get n_g  push 1  add  global_set n_g
+            end
+          end
+          get e  push 0  ne  get c  and
+          if
+            get e  push 1  store 32
+          end
+          call next_token
+        end
+        jump 2
+      end
+      call at_fn
+      if
+        call next_token
+        global_get t_type  push T_ID  eq
+        if
+          push FTBL  global_get n_f  push TOKTEXT  call tab_find  set fe
+          get fe  eqz
+          if
+            push FTBL  global_get n_f  push 64  push TOKTEXT  call tab_add  set fe
+            get fe
+            if
+              global_get n_f  push 1  add  global_set n_f
+            end
+          end
+          push K_tick  call tok_is
+          if
+            push 1  global_set has_tick
+          end
+          push K_render  call tok_is
+          if
+            push 1  global_set has_render
+          end
+          push K_main  call tok_is
+          if
+            push 1  global_set has_main
+          end
+          push K_hk  call tok_is
+          if
+            push 1  global_set has_hk
+          end
+          push K_set_size  call tok_is
+          if
+            push 1  global_set has_sz
+          end
+          call next_token
+          push 0  set n
+          block loop
+            global_get t_type  push T_ID  ne  branch 1
+            get n  push 1  add  set n
+            call next_token
+            jump 0
+          end end
+          get fe
+          if
+            get fe  get n  store 32
+          end
+        end
+        global_get t_type  push T_OPEN  eq
+        if
+          push 1  set depth
+          call next_token
+        end
+        jump 2
+      end
+      push K_struct  call tok_is
+      if
+        call next_token
+        global_get t_type  push T_ID  eq
+        if
+          push STBL  global_get n_s  push 32  push TOKTEXT  call tab_add  set e
+          get e
+          if
+            global_get n_s  push 1  add  global_set n_s
+            call next_token
+            push 0  set n
+            block loop
+              global_get t_type  push T_ID  ne  branch 1
+              push FLDTBL  global_get n_fld  push 256  push TOKTEXT  call tab_add  set c
+              get c  eqz  branch 1
+              global_get n_fld  push 1  add  global_set n_fld
+              get c  global_get n_s  push 1  sub  store 32
+              get c  get n  store 36
+              get n  push 1  add  set n
+              call next_token
+              jump 0
+            end end
+            get e  get n  store 32
+          end
+        end
+        jump 2
+      end
+    else
+      global_get t_type  push T_OPEN  eq
+      if
+        get depth  push 1  add  set depth
+      end
+      global_get t_type  push T_CLOSE  eq
+      if
+        get depth  push 1  sub  set depth
+        get depth  eqz
+        if
+          push 0  set fe
+        end
+      end
+      push K_return  call tok_is
+      if
+        call next_token
+        call at_end  eqz  get fe  push 0  ne  and
+        if
+          get fe  push 1  store 36
+        end
+        jump 2
+      end
+    end
+    push K_array  call tok_is
+    if
+      call next_token
+      global_get t_type  push T_ID  eq
+      if
+        push ATBL  global_get n_a  push TOKTEXT  call tab_find  eqz
+        if
+          push ATBL  global_get n_a  push 128  push TOKTEXT  call tab_add
+          if
+            global_get n_a  push 1  add  global_set n_a
+          end
+        end
+      end
+      jump 1
+    end
+    call next_token
+    jump 0
+  end end
+end
+
+// The NB header: the name and memory (its size is written in at the
+// end), then a global for each top-level variable
+func emit_header
+  local i
+  push H_NAME
+  call emit_cmt_line
+  global_get o_pos  push 11  add  global_set o_mem
+  push H_MEMORY
+  call emit_cmt_line
+  call emit_nl
+  block loop
+    get i  global_get n_g  ge  branch 1
+    push S_GHEAD  call emit_str
+    push GTBL  get i  push 48  mul  add  call emit_vname
+    push S_GF32  call emit_str
+    call emit_nl
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call emit_nl
+end
+
+// What every function starts with
+func fn_reset
+  push 0  global_set n_l
+  push 0  global_set f_tick
+  push 0  global_set f_ret
+  push 0  global_set f_tmp
+  push 0  global_set n_tmp
+  push 0  global_set brk
+  push 0  global_set loops
+  push 0  global_set o_ntok
+end
+
+// Pass 2: the top-level lets, then the top-level arrays, become the
+// function _globals_init, which runs once when the program is loaded
+// (and then the program's init)
+func emit_globals
+  push S_GLOBALS
+  call emit_str
+  call emit_nl
+  call fn_reset
+  global_get u_rand
+  if
+    push N_time  call call_sys
+    push K_push  push 1  call ewn
+    push K_or  call ew
+    push W_gset  push V_sd  call ew_name
+  end
+  global_get u_time
+  if
+    push N_time  call call_sys
+    push W_gset  push V_t0  call ew_name
+  end
+  call lex_init
+  call skip_nls
+  block loop
+    global_get t_type  push T_EOF  eq  branch 1
+    push K_let  call tok_is
+    if
+      push 0  call parse_let
+    else
+      push K_const  call tok_is
+      if
+        push 1  call parse_let
+      else
+        call at_fn
+        if
+          call next_token
+          call skip_fn
+        else
+          call next_token
+        end
+      end
+    end
+    call skip_nls
+    global_get e_msg  branch 1
+    jump 0
+  end end
+  call lex_init
+  call skip_nls
+  block loop
+    global_get t_type  push T_EOF  eq  branch 1
+    global_get e_msg  branch 1
+    push K_array  call tok_is
+    if
+      call next_token
+      call arr_arg
+      if
+        call parse_expr
+        push H_AN  call hcall
+      end
+    else
+      call at_fn
+      if
+        call next_token
+        call skip_fn
+      else
+        push K_let  call tok_is  push K_const  call tok_is  or
+        if
+          call skip_stmt
+        else
+          call next_token
+        end
+      end
+    end
+    call skip_nls
+    jump 0
+  end end
+  call emit_nl
+  push S_END
+  call emit_str
+  call emit_nl
+  call emit_nl
+end
+
+// func name a b, body .   (fn: the same)
+func parse_fn
+  local nm
+  local fe
+  local e
+  global_get t_type
+  push T_ID
+  ne
+  if
+    push E_FNNAME
+    call set_err
+    return
+  end
+  push TOKTEXT  call npush_from  set nm
+  push FTBL  global_get n_f  get nm  call tab_find  set fe
+  call fn_reset
+  get fe
+  if
+    get fe  load 36  global_set f_ret
+  end
+  push S_FUNC  call emit_str
+  get nm  call emit_str
+  global_get f_ret
+  if
+    push S_RET  call emit_str
+  end
+  call emit_nl
+  call next_token
+  block loop
+    global_get t_type  push T_ID  ne  branch 1
+    push LTBL  global_get n_l  push 128  push TOKTEXT  call tab_add  set e
+    get e  eqz  branch 1
+    global_get n_l  push 1  add  global_set n_l
+    push S_PARAM  call emit_str
+    push TOKTEXT  call emit_vname
+    push S_F32  call emit_str
+    call emit_nl
+    call next_token
+    jump 0
+  end end
+  push E_FNOPEN  call want_open  eqz
+  if
+    return
+  end
+  // tick starts with no colour known and no rect waiting (_tb), then
+  // notes the time and the mouse; it draws the rects at its end (_te)
+  get nm  push K_tick  call str_eq
+  if
+    push 1  global_set f_tick
+    push H_TB  call hcall
+  end
+  global_get u_frame  global_get f_tick  and
+  if
+    push H_FZ  call hcall
+  end
+  call parse_block
+  global_get e_msg
+  if
+    return
+  end
+  global_get t_type  push T_CLOSE  eq
+  if
+    call next_token
+  else
+    push E_CLOSE  call set_err
+  end
+  global_get f_tick
+  if
+    push H_TE  call hcall
+  end
+  global_get f_ret
+  if
+    push W_pushf  push 0  call ewn
+  end
+  call emit_nl
+  push S_END
+  call emit_str
+  call emit_nl
+  call emit_nl
+end
+
+// Pass 3: the functions.
+func emit_funcs
+  call lex_init
+  call skip_nls
+  block
+  loop
+    global_get t_type
+    push T_EOF
+    eq
+    branch 1
+    call at_fn
+    if
+      call next_token
+      call parse_fn
+    else
+      push K_let  call tok_is  push K_const  call tok_is  or
+      push K_struct  call tok_is  or  push K_array  call tok_is  or
+      if
+        call skip_stmt
+      else
+        call next_token
+      end
+    end
+    call skip_nls
+    global_get e_msg
+    branch 1
+    jump 0
+  end
+  end
+end
+
+// The size of the drawing of render: WIDTH (or HEIGHT) if the program
+// has that variable, else the window's (runtime function host, _gw or
+// _gh)
+func fb_size
+  param var
+  param host
+  local v
+  get var  call var_ref  set v
+  get v
+  if
+    get v  call emit_get
+    push W_f2i  call ew
+  else
+    get host  call hcall
+  end
+end
+
+// A program with render or main but no tick gets a tick that runs it
+// once; render's pixels are drawn every time
+func emit_tick
+  call fn_reset
+  push S_FUNC  call emit_str
+  push K_tick  call emit_str
+  call emit_nl
+  push H_TB  call hcall
+  push W_gget  push V_rd  call ew_name
+  push W_eqz  call ew
+  push K_if  call ew
+  push K_push  push 1  call ewn
+  push W_gset  push V_rd  call ew_name
+  global_get has_render
+  if
+    push V_WIDTH  push H_GW  call fb_size
+    push W_gset  push V_fw  call ew_name
+    push V_HEIGHT  push H_GH  call fb_size
+    push W_gset  push V_fh  call ew_name
+    push W_gget  push V_fw  call ew_name
+    push W_gget  push V_fh  call ew_name
+    push W_mul  call ew
+    push K_push  push 2  call ewn
+    push W_shl  call ew
+    push H_AL  call hcall
+    push W_gset  push V_fb  call ew_name
+    push K_render  call ecall_user
+  else
+    push K_main  call ecall_user
+  end
+  push W_end  call ew
+  global_get has_render
+  if
+    push W_gget  push V_fb  call ew_name
+    push W_gget  push V_fw  call ew_name
+    push W_gget  push V_fh  call ew_name
+    push K_push  push 0  call ewn
+    push K_push  push 0  call ewn
+    push K_push  push 1  call ewn
+    push N_pixels  call call_sys
+  end
+  push H_TE  call hcall
+  call emit_nl
+  push S_END  call emit_str
+  call emit_nl
+  call emit_nl
+end
+
+// What the program needs besides its own functions: handle_key, a tick
+// for render or main, the runtime functions, the runtime globals; then
+// the memory size goes into the header
+func emit_extras
+  local k
+  local base
+  local pages
+  global_get u_key  global_get has_hk  eqz  and
+  if
+    push H_HK  call use
+  end
+  // the desktop tells the program the size of its window
+  global_get has_sz  eqz
+  if
+    push H_SZ  call use
+  end
+  global_get has_tick  eqz  global_get has_render  global_get has_main  or  and
+  if
+    call emit_tick
+  end
+  block loop
+    get k  push H_GLOBALS  ge  branch 1
+    push USED  get k  add  load8
+    if
+      get k  call rt_emit
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push H_GLOBALS  call rt_emit
+  // the heap starts after the store/load cells, if there are any; the
+  // memory has room for 64 KB of it below the 24 KB the loader keeps at
+  // the top (the strings, and room for calls)
+  push P_RAW  set base
+  global_get u_raw
+  if
+    push P_RAW  push 65536  add  set base
+  end
+  get base  push 65536  add  push 24576  add  push 65535  add  push 16  shr_u  set pages
+  push S_HP  call emit_str
+  get base  call emit_num
+  call emit_nl
+  push S_HL  call emit_str
+  get pages  push 16  shl  push 24576  sub  call emit_num
+  call emit_nl
+  global_get o_full  eqz
+  if
+    push OUTBUF  global_get o_mem  add  push 3  add  get pages  push 10  rem_u  push 48  add  store8
+    push OUTBUF  global_get o_mem  add  push 2  add  get pages  push 10  div_u  push 10  rem_u  push 48  add  store8
+  end
+end
+
+// ═══ The interface ═══
+
+// Where the caller writes the source text, and how much fits
+export func oc_input -> i32
+  push SRCBUF
+end
+
+export func oc_inmax -> i32
+  push SRC_MAX
+end
+
+// Put "L<line>: <message>" (or just the message when line is -1) in ERRBUF
+func make_err
+  param line
+  param msg
+  param code
+  local p
+  push ERRBUF
+  set p
+  get line
+  push 0
+  ge
+  if
+    get p
+    push 76
+    store8
+    get line
+    get p
+    push 1
+    add
+    call fmt_num
+    set p
+    get p
+    push 58
+    store8
+    get p
+    push 1
+    add
+    push 32
+    store8
+    get p
+    push 2
+    add
+    set p
+  end
+  get p
+  get msg
+  call str_copy
+  get code
+  global_set e_code
+end
+
+// Compile src_len bytes of Opcode source at src_addr. Returns the
+// length of the NB text at oc_output(), or a negative number: -1 for an
+// error in the source, -2 when the NB text does not fit.
+export func oc_compile -> i32
+  param src_addr
+  param src_len
+  local i
+  global_get n_calls
+  eqz
+  if
+    call oc_init
+  end
+  global_get rt_len  push 0  le
+  if
+    push SELF  push B_RUNTIME  push RTBUF  push RT_MAX  call host_data_read
+    global_set rt_len
+  end
+  get src_addr
+  global_set g_src
+  get src_len
+  global_set g_len
+  push 0  global_set o_pos
+  push 0  global_set o_full
+  push 0  global_set o_ntok
+  push 0  global_set o_litend
+  push 0  global_set o_i2f
+  push 0  global_set e_msg
+  push 0  global_set e_line
+  push 0  global_set e_code
+  push 0  global_set t_line
+  push 0  global_set n_g
+  push 0  global_set n_l
+  push 0  global_set n_f
+  push 0  global_set n_a
+  push 0  global_set n_s
+  push 0  global_set n_fld
+  push 0  global_set n_str
+  push 0  global_set nsp
+  push 0  global_set u_raw
+  push 0  global_set u_cam
+  push 0  global_set u_frame
+  push 0  global_set u_key
+  push 0  global_set u_rand
+  push 0  global_set u_time
+  push 0  global_set has_tick
+  push 0  global_set has_render
+  push 0  global_set has_main
+  push 0  global_set has_hk
+  push 0  global_set has_sz
+  block loop
+    get i  push 64  ge  branch 1
+    push USED  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push ERRBUF
+  push 0
+  store8
+  push OUTBUF
+  push 0
+  store8
+  get src_len
+  push 0
+  lt
+  get src_len
+  push SRC_MAX
+  gt
+  or
+  if
+    push -1
+    push E_LONG
+    push 1
+    call make_err
+    push -1
+    return
+  end
+  global_get rt_len  push 0  le
+  if
+    push -1
+    push E_RT
+    push 1
+    call make_err
+    push -1
+    return
+  end
+  call scan
+  call emit_header
+  global_get e_msg
+  eqz
+  if
+    call emit_globals
+  end
+  global_get e_msg
+  eqz
+  if
+    call emit_funcs
+  end
+  global_get e_msg
+  eqz
+  if
+    call emit_extras
+  end
+  global_get e_msg
+  if
+    global_get e_line
+    global_get e_msg
+    push 1
+    call make_err
+    push 0
+    global_set o_pos
+    push -1
+    return
+  end
+  global_get o_full
+  if
+    push -1
+    push E_FULL
+    push 2
+    call make_err
+    push 0
+    global_set o_pos
+    push -2
+    return
+  end
+  push OUTBUF
+  global_get o_pos
+  add
+  push 0
+  store8
+  global_get o_pos
+end
+
+// Address of the NB text
+export func oc_output -> i32
+  push OUTBUF
+end
+
+// Length of the NB text (0 after an error)
+export func oc_outlen -> i32
+  global_get o_pos
+end
+
+// 0 = the last compile succeeded, 1 = error in the source, 2 = NB text too long
+export func oc_error -> i32
+  global_get e_code
+end
+
+// Address of the error message, NUL-terminated (empty when there is none)
+export func oc_errmsg -> i32
+  push ERRBUF
+end
+
+// ═══ The runtime functions ═══
+// A compiled program gets a copy of each of these it needs (see `use`),
+// after its own functions. Each starts at a line `@ name`, in the order
+// of the H_ constants; the last part, the runtime globals, is always
+// copied. Arrays: 12 bytes at 1536 + 12 * id (address, length, room).
+// A struct is a word with its kind, then its fields; the program holds
+// the address of its first field.
+
+// data runtime
+//| @ _md: a % b, with the sign of b
+//| func _md -> f32
+//|   param a f32
+//|   param b f32
+//|   get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+//|   get a  get a get b fdiv f2i i2f get b fmul  fsub
+//| end
+//| @ _fl: floor
+//| func _fl -> f32
+//|   param a f32
+//|   local b f32
+//|   get a f2i i2f set b
+//|   get b get a fgt
+//|   if
+//|     get b pushf 1 fsub set b
+//|   end
+//|   get b
+//| end
+//| @ _sn: sine (to -pi..pi, then to -pi/2..pi/2, then a polynomial)
+//| func _sn -> f32
+//|   param a f32
+//|   local b f32
+//|   get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+//|   get a pushf 1.5707963 fgt
+//|   if
+//|     pushf 3.1415927 get a fsub set a
+//|   end
+//|   get a pushf -1.5707963 flt
+//|   if
+//|     pushf -3.1415927 get a fsub set a
+//|   end
+//|   get a get a fmul set b
+//|   get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+//|   get b fmul pushf 8.3333333e-3 fadd
+//|   get b fmul pushf -0.16666667 fadd
+//|   get b fmul pushf 1 fadd  get a fmul
+//| end
+//| @ _cs: cosine
+//| func _cs -> f32
+//|   param a f32
+//|   get a pushf 1.5707963 fadd call _sn
+//| end
+//| @ _tn: tangent
+//| func _tn -> f32
+//|   param a f32
+//|   get a call _sn  get a call _cs  fdiv
+//| end
+//| @ _at: atan2 y x
+//| func _at -> f32
+//|   param a f32
+//|   param b f32
+//|   local x f32
+//|   local y f32
+//|   local t f32
+//|   local r f32
+//|   get b fabs set x
+//|   get a fabs set y
+//|   get x get y fmax pushf 0 feq
+//|   if
+//|     pushf 0 return
+//|   end
+//|   get x get y fmin  get x get y fmax  fdiv set t
+//|   get t get t fmul set r
+//|   get r pushf 0.0208351 fmul pushf -0.085133 fadd
+//|   get r fmul pushf 0.180141 fadd
+//|   get r fmul pushf -0.3302995 fadd
+//|   get r fmul pushf 0.999866 fadd  get t fmul set r
+//|   get y get x fgt
+//|   if
+//|     pushf 1.5707963 get r fsub set r
+//|   end
+//|   get b pushf 0 flt
+//|   if
+//|     pushf 3.1415927 get r fsub set r
+//|   end
+//|   get a pushf 0 flt
+//|   if
+//|     get r fneg set r
+//|   end
+//|   get r
+//| end
+//| @ _ln: natural logarithm, from the exponent and the mantissa
+//| func _ln -> f32
+//|   param a f32
+//|   local e f32
+//|   local s f32
+//|   local z f32
+//|   get a pushf 0 fle
+//|   if
+//|     pushf -3.4e38 return
+//|   end
+//|   get a push 23 shr_u push 255 and push 127 sub i2f set e
+//|   get a push 8388607 and push 1065353216 or set a
+//|   get a pushf 1.4142135 fgt
+//|   if
+//|     get a pushf 0.5 fmul set a
+//|     get e pushf 1 fadd set e
+//|   end
+//|   get a pushf 1 fsub  get a pushf 1 fadd  fdiv set s
+//|   get s get s fmul set z
+//|   get z pushf 0.14285714 fmul pushf 0.2 fadd
+//|   get z fmul pushf 0.33333333 fadd
+//|   get z fmul pushf 1 fadd  get s fmul pushf 2 fmul
+//|   get e pushf 0.69314718 fmul fadd
+//| end
+//| @ _ex: e to the power a
+//| func _ex -> f32
+//|   param a f32
+//|   local k f32
+//|   local r f32
+//|   get a pushf 88 fgt
+//|   if
+//|     pushf 3.4e38 return
+//|   end
+//|   get a pushf -87 flt
+//|   if
+//|     pushf 0 return
+//|   end
+//|   get a pushf 1.442695 fmul pushf 0.5 fadd call _fl set k
+//|   get a  get k pushf 0.69314718 fmul  fsub set r
+//|   get r pushf 0.0013888889 fmul pushf 0.0083333333 fadd
+//|   get r fmul pushf 0.041666667 fadd
+//|   get r fmul pushf 0.16666667 fadd
+//|   get r fmul pushf 0.5 fadd
+//|   get r fmul pushf 1 fadd
+//|   get r fmul pushf 1 fadd
+//|   get k f2i push 127 add push 23 shl  fmul
+//| end
+//| @ _pw: a to the power b (a whole b is multiplied out)
+//| func _pw -> f32
+//|   param a f32
+//|   param b f32
+//|   local r f32
+//|   local n
+//|   get b f2i set n
+//|   get n i2f get b feq  get n push 64 lt and  get n push -64 gt and
+//|   if
+//|     pushf 1 set r
+//|     get n push 0 lt
+//|     if
+//|       push 0 get n sub set n
+//|       pushf 1 get a fdiv set a
+//|     end
+//|     block loop
+//|       get n eqz branch 1
+//|       get r get a fmul set r
+//|       get n push 1 sub set n
+//|       jump 0
+//|     end end
+//|     get r return
+//|   end
+//|   get a pushf 0 fle
+//|   if
+//|     pushf 0 return
+//|   end
+//|   get b  get a call _ln  fmul call _ex
+//| end
+//| @ _rn: rand, 0 up to 1 (xorshift)
+//| func _rn -> f32
+//|   local x
+//|   global_get _sd set x
+//|   get x get x push 13 shl xor set x
+//|   get x get x push 17 shr_u xor set x
+//|   get x get x push 5 shl xor set x
+//|   get x global_set _sd
+//|   get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+//| end
+//| @ _ri: randi lo hi, a whole number from lo to hi
+//| func _ri -> f32
+//|   param a f32
+//|   param b f32
+//|   get a fneg call _fl fneg set a
+//|   get b call _fl set b
+//|   call _rn  get b get a fsub pushf 1 fadd  fmul call _fl  get a fadd
+//| end
+//| @ _al: n bytes of the heap; the memory grows when it is full
+//| func _al -> i32
+//|   param n
+//|   local p
+//|   global_get _hp get n add global_get _hl gt
+//|   if
+//|     // the first time: go on above the strings, at the end of memory
+//|     global_get _hl mem_size push 16 shl lt
+//|     if
+//|       mem_size push 16 shl global_set _hp
+//|     end
+//|     global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+//|     mem_size push 16 shl global_set _hl
+//|   end
+//|   global_get _hp set p
+//|   global_get _hp get n add push 3 add push -4 and global_set _hp
+//|   get p
+//| end
+//| @ _an: array a b: b zeros (room for 16 at least)
+//| func _an
+//|   param a
+//|   param b f32
+//|   local n
+//|   local c
+//|   local t
+//|   local p
+//|   get b f2i set n
+//|   get n push 0 lt
+//|   if
+//|     push 0 set n
+//|   end
+//|   push 1536 get a push 12 mul add set t
+//|   get t load set p
+//|   get t load 8 set c
+//|   get p eqz  get c get n lt  or
+//|   if
+//|     get n set c
+//|     get c push 16 lt
+//|     if
+//|       push 16 set c
+//|     end
+//|     get c push 2 shl call _al set p
+//|     get t get p store
+//|     get t get c store 8
+//|   else
+//|     block loop
+//|       get c eqz branch 1
+//|       get c push 1 sub set c
+//|       get p get c push 2 shl add push 0 store
+//|       jump 0
+//|     end end
+//|   end
+//|   get t get n store 4
+//| end
+//| @ _ag: get a i (0 outside it)
+//| func _ag -> f32
+//|   param a
+//|   param b f32
+//|   local i
+//|   local t
+//|   push 1536 get a push 12 mul add set t
+//|   get b f2i set i
+//|   get i get t load 8 lt_u
+//|   if
+//|     get t load get i push 2 shl add fload return
+//|   end
+//|   pushf 0
+//| end
+//| @ _as: set a i = v (nothing outside it)
+//| func _as
+//|   param a
+//|   param b f32
+//|   param v f32
+//|   local i
+//|   local t
+//|   push 1536 get a push 12 mul add set t
+//|   get b f2i set i
+//|   get i get t load 8 lt_u
+//|   if
+//|     get t load get i push 2 shl add get v fstore
+//|   end
+//| end
+//| @ _au: push a v (the room doubles when it is full)
+//| func _au
+//|   param a
+//|   param v f32
+//|   local t
+//|   local p
+//|   local c
+//|   local i
+//|   push 1536 get a push 12 mul add set t
+//|   get t load eqz
+//|   if
+//|     return
+//|   end
+//|   get t load 4 get t load 8 ge
+//|   if
+//|     get t load 8 push 1 shl set c
+//|     get c push 2 shl call _al set p
+//|     block loop
+//|       get i get t load 4 ge branch 1
+//|       get p get i push 2 shl add  get t load get i push 2 shl add load  store
+//|       get i push 1 add set i
+//|       jump 0
+//|     end end
+//|     get t get p store
+//|     get t get c store 8
+//|   end
+//|   get t load  get t load 4 push 2 shl add  get v fstore
+//|   get t  get t load 4 push 1 add  store 4
+//| end
+//| @ _ao: pop a (0 when it is empty)
+//| func _ao -> f32
+//|   param a
+//|   local t
+//|   push 1536 get a push 12 mul add set t
+//|   get t load 4 eqz
+//|   if
+//|     pushf 0 return
+//|   end
+//|   get t  get t load 4 push 1 sub  store 4
+//|   get t load  get t load 4 push 2 shl add  fload
+//| end
+//| @ _nw: new struct of kind s with n fields (a freed one if there is one)
+//| func _nw -> f32
+//|   param s
+//|   param n
+//|   local p
+//|   push 3072 get s push 2 shl add load set p
+//|   get p
+//|   if
+//|     push 3072 get s push 2 shl add  get p load  store
+//|     block loop
+//|       get n eqz branch 1
+//|       get n push 1 sub set n
+//|       get p get n push 2 shl add push 0 store
+//|       jump 0
+//|     end end
+//|   else
+//|     get n push 2 shl push 4 add call _al set p
+//|     get p get s store
+//|     get p push 4 add set p
+//|   end
+//|   get p i2f
+//| end
+//| @ _fr: free a struct
+//| func _fr
+//|   param a f32
+//|   local p
+//|   local f
+//|   get a f2i set p
+//|   get p push 1024 lt
+//|   if
+//|     return
+//|   end
+//|   get p push 4 sub load push 2 shl push 3072 add set f
+//|   get p  get f load  store
+//|   get f  get p  store
+//| end
+//| @ _nf: a number as text at 1024 (6 decimals at most, no trailing 0s)
+//| func _nf -> i32
+//|   param a f32
+//|   local p
+//|   local i
+//|   local f
+//|   local n
+//|   push 1024 set p
+//|   get a pushf 0 flt
+//|   if
+//|     get p push 45 store8
+//|     get p push 1 add set p
+//|     get a fneg set a
+//|   end
+//|   get a f2i set i
+//|   get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+//|   get f push 1000000 ge
+//|   if
+//|     get i push 1 add set i
+//|     push 0 set f
+//|   end
+//|   block loop
+//|     push 1060 get n add  get i push 10 rem_u push 48 add  store8
+//|     get n push 1 add set n
+//|     get i push 10 div_u set i
+//|     get i eqz branch 1
+//|     jump 0
+//|   end end
+//|   block loop
+//|     get n eqz branch 1
+//|     get n push 1 sub set n
+//|     get p  push 1060 get n add load8  store8
+//|     get p push 1 add set p
+//|     jump 0
+//|   end end
+//|   get f
+//|   if
+//|     get p push 46 store8
+//|     push 6 set n
+//|     block loop
+//|       get n eqz branch 1
+//|       get p get n add  get f push 10 rem_u push 48 add  store8
+//|       get f push 10 div_u set f
+//|       get n push 1 sub set n
+//|       jump 0
+//|     end end
+//|     get p push 6 add set p
+//|     block loop
+//|       get p load8 push 48 ne branch 1
+//|       get p push 1 sub set p
+//|       jump 0
+//|     end end
+//|     get p push 1 add set p
+//|   end
+//|   get p push 0 store8
+//|   push 1024
+//| end
+//| @ _ch: one character c at x y (y is the middle of the line)
+//| func _ch
+//|   param x
+//|   param y
+//|   param c
+//|   push 1100 get c store8
+//|   push 1101 push 0 store8
+//|   call _ff
+//|   get x  get y push 8 sub  push 1100  call host_draw_str
+//| end
+//| @ _pc: print one character
+//| func _pc
+//|   param c
+//|   push 1100 get c store8
+//|   push 1101 push 0 store8
+//|   call _rf
+//|   push 1100 call host_print_str
+//| end
+//| @ _fi: fill r g b, for shapes and lines alike
+//| // In a tick it only notes the colour (_qf, and _qs for lines); _ff
+//| // and _fk send it before a drawing that needs it. Outside a tick it
+//| // is sent at once.
+//| func _fi
+//|   param r f32
+//|   param g f32
+//|   param b f32
+//|   global_get _qi
+//|   if
+//|     get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+//|     global_set _qf
+//|     global_get _qf global_set _qs
+//|     return
+//|   end
+//|   call _rf
+//|   get r f2i get g f2i get b f2i call host_draw_fill
+//|   get r f2i get g f2i get b f2i call host_draw_stroke_color
+//| end
+//| @ _hc: one of r g b (n 0, 8, 4) for hue h, lightness l, a = s*min(l,1-l)
+//| func _hc -> f32
+//|   param n f32
+//|   param h f32
+//|   param l f32
+//|   param a f32
+//|   get n  get h pushf 30 fdiv  fadd pushf 12 call _md set n
+//|   get l  get a  get n pushf 3 fsub  pushf 9 get n fsub  fmin pushf 1 fmin pushf -1 fmax  fmul  fsub
+//|   pushf 255 fmul pushf 0.5 fadd
+//| end
+//| @ _hs: hsl h s l (h 0..360, s and l 0..100)
+//| func _hs
+//|   param a f32
+//|   param b f32
+//|   param c f32
+//|   get a f2i i2f pushf 360 call _md set a
+//|   get b f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set b
+//|   get c f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set c
+//|   get b  get c  pushf 1 get c fsub  fmin  fmul set b
+//|   pushf 0 get a get c get b call _hc
+//|   pushf 8 get a get c get b call _hc
+//|   pushf 4 get a get c get b call _hc
+//|   call _fi
+//| end
+//| @ _ar: arc x y r a0 a1: a slice of 16 triangles
+//| func _ar
+//|   param x f32
+//|   param y f32
+//|   param r f32
+//|   param s f32
+//|   param e f32
+//|   local i f32
+//|   local a f32
+//|   local b f32
+//|   call _ff
+//|   get e get s fsub pushf 0.0625 fmul set e
+//|   get s set a
+//|   get x global_get _vx fsub set x
+//|   get y global_get _vy fsub set y
+//|   block loop
+//|     get i pushf 16 fge branch 1
+//|     get a get e fadd set b
+//|     get x f2i  get y f2i
+//|     get x  get r get a call _cs fmul  fadd f2i
+//|     get y  get r get a call _sn fmul  fadd f2i
+//|     get x  get r get b call _cs fmul  fadd f2i
+//|     get y  get r get b call _sn fmul  fadd f2i
+//|     call host_draw_tri
+//|     get b set a
+//|     get i pushf 1 fadd set i
+//|     jump 0
+//|   end end
+//| end
+//| @ _pr: press x y w h: 1 if a click this frame was inside
+//| func _pr -> f32
+//|   param x f32
+//|   param y f32
+//|   param w f32
+//|   param h f32
+//|   local a f32
+//|   local b f32
+//|   global_get _ck eqz
+//|   if
+//|     pushf 0 return
+//|   end
+//|   global_get _cx i2f set a
+//|   global_get _cy i2f set b
+//|   get a get x fge  get a get x get w fadd fle and
+//|   get b get y fge and  get b get y get h fadd fle and
+//|   i2f
+//| end
+//| @ _dn: down k: 1 while key k is held (or, from a keyboard that cannot say, was the last key, 0.3 s ago at most)
+//| func _dn -> f32
+//|   param c
+//|   local h
+//|   call _rf
+//|   get c call host_key_held set h
+//|   get h push 0 ge
+//|   if
+//|     get h i2f return
+//|   end
+//|   global_get _kl get c eq  call _tm global_get _kt sub push 300 lt  and
+//|   i2f
+//| end
+//| @ handle_key: the desktop's keys, as the web's key codes
+//| export func handle_key -> i32
+//|   param c
+//|   get c push 97 ge  get c push 122 le  and
+//|   if
+//|     get c push 32 sub set c
+//|   end
+//|   get c push 1 eq
+//|   if
+//|     push 38 set c
+//|   end
+//|   get c push 2 eq
+//|   if
+//|     push 40 set c
+//|   end
+//|   get c push 3 eq
+//|   if
+//|     push 39 set c
+//|   end
+//|   get c push 4 eq
+//|   if
+//|     push 37 set c
+//|   end
+//|   get c push 10 eq
+//|   if
+//|     push 13 set c
+//|   end
+//|   get c push 127 eq
+//|   if
+//|     push 8 set c
+//|   end
+//|   get c global_set _k
+//|   get c global_set _kl
+//|   call host_time_ms global_set _kt
+//|   push 1
+//| end
+//| @ _fz: the start of each tick: dt, a click, how far the mouse moved
+//| func _fz
+//|   local t
+//|   local b
+//|   call _tm set t
+//|   global_get _lt
+//|   if
+//|     get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+//|   end
+//|   get t global_set _lt
+//|   push 2 call host_pointer push 1 and set b
+//|   get b global_get _pb eqz and global_set _ck
+//|   get b global_set _pb
+//|   push 0 call host_pointer set t
+//|   get t global_get _ml sub i2f global_set _mx
+//|   global_get _ck
+//|   if
+//|     get t global_set _cx
+//|   end
+//|   get t global_set _ml
+//|   push 1 call host_pointer set t
+//|   get t global_get _mm sub i2f global_set _my
+//|   global_get _ck
+//|   if
+//|     get t global_set _cy
+//|   end
+//|   get t global_set _mm
+//| end
+//| @ _hi: hitcirc x1 y1 r1 x2 y2 r2
+//| func _hi -> f32
+//|   param a f32
+//|   param b f32
+//|   param r f32
+//|   param c f32
+//|   param d f32
+//|   param s f32
+//|   get c get a fsub set c
+//|   get d get b fsub set d
+//|   get r get s fadd set r
+//|   get c get c fmul  get d get d fmul  fadd  get r get r fmul  fle i2f
+//| end
+//| @ _hr: hitrect x1 y1 w1 h1 x2 y2 w2 h2
+//| func _hr -> f32
+//|   param a f32
+//|   param b f32
+//|   param c f32
+//|   param d f32
+//|   param e f32
+//|   param f f32
+//|   param g f32
+//|   param h f32
+//|   get a  get e get g fadd  flt
+//|   get a get c fadd  get e  fgt  and
+//|   get b  get f get h fadd  flt  and
+//|   get b get d fadd  get f  fgt  and
+//|   i2f
+//| end
+//| @ _di: dist x1 y1 x2 y2
+//| func _di -> f32
+//|   param a f32
+//|   param b f32
+//|   param c f32
+//|   param d f32
+//|   get c get a fsub set c
+//|   get d get b fsub set d
+//|   get c get c fmul  get d get d fmul  fadd fsqrt
+//| end
+//| @ _sl: strlen a
+//| func _sl -> f32
+//|   param a
+//|   local t
+//|   local i
+//|   push 1536 get a push 12 mul add set t
+//|   block loop
+//|     get i get t load 4 ge branch 1
+//|     get t load get i push 2 shl add fload pushf 0 feq branch 1
+//|     get i push 1 add set i
+//|     jump 0
+//|   end end
+//|   get i i2f
+//| end
+//| @ _sc: strcmp a b: 1 if the strings are the same
+//| func _sc -> f32
+//|   param a
+//|   param b
+//|   local i
+//|   local x f32
+//|   local y f32
+//|   block loop
+//|     get a get i i2f call _ag set x
+//|     get b get i i2f call _ag set y
+//|     get x get y fne
+//|     if
+//|       pushf 0 return
+//|     end
+//|     get x pushf 0 feq
+//|     if
+//|       pushf 1 return
+//|     end
+//|     get i push 1 add set i
+//|     jump 0
+//|   end end
+//|   pushf 0
+//| end
+//| @ _ss: substr a b o n: n characters of a from o into b
+//| func _ss
+//|   param a
+//|   param b
+//|   param o f32
+//|   param n f32
+//|   local i f32
+//|   block loop
+//|     get i get n fge branch 1
+//|     get b  get i  get a get o get i fadd call _ag  call _as
+//|     get i pushf 1 fadd set i
+//|     jump 0
+//|   end end
+//| end
+//| @ _ad: data a "text": the characters and a 0 from offset o
+//| func _ad
+//|   param a
+//|   param o
+//|   param s
+//|   block loop
+//|     get a  get o i2f  get s load8 i2f  call _as
+//|     get s load8 eqz branch 1
+//|     get s push 1 add set s
+//|     get o push 1 add set o
+//|     jump 0
+//|   end end
+//| end
+//| @ _dt: drawtext a x y: the string in array a
+//| func _dt
+//|   param a
+//|   param x
+//|   param y
+//|   local i
+//|   local c
+//|   block loop
+//|     get i push 250 ge branch 1
+//|     get a get i i2f call _ag f2i set c
+//|     get c eqz branch 1
+//|     push 1104 get i add get c store8
+//|     get i push 1 add set i
+//|     jump 0
+//|   end end
+//|   push 1104 get i add push 0 store8
+//|   call _ff
+//|   get x  get y push 8 sub  push 1104  call host_draw_str
+//| end
+//| @ _sp: sprite i w h: room for its pixels; their address
+//| func _sp -> i32
+//|   param i
+//|   param w
+//|   param h
+//|   local p
+//|   get w get h mul push 2 shl call _al set p
+//|   push 3200 get i push 63 and push 12 mul add set i
+//|   get i get p store
+//|   get i get w store 4
+//|   get i get h store 8
+//|   get p
+//| end
+//| @ _sq: spr i x y scale
+//| func _sq
+//|   param i f32
+//|   param x f32
+//|   param y f32
+//|   param s f32
+//|   local t
+//|   push 3200 get i f2i push 63 and push 12 mul add set t
+//|   get t load
+//|   if
+//|     call _rf
+//|     get t load  get t load 4  get t load 8
+//|     get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get s pushf 1 fmax f2i
+//|     call host_draw_pixels
+//|   end
+//| end
+//| @ _px: pixel i = v: one byte of render's pixels
+//| func _px
+//|   param i f32
+//|   param v f32
+//|   local n
+//|   get i f2i set n
+//|   get n  global_get _fw global_get _fh mul push 2 shl  lt_u  global_get _fb push 0 ne  and
+//|   if
+//|     global_get _fb get n add  get v pushf 0 fmax pushf 255 fmin f2i  store8
+//|   end
+//| end
+//| @ _qx: an x moved by the camera, as an i32
+//| func _qx -> i32
+//|   param a f32
+//|   get a global_get _vx fsub f2i
+//| end
+//| @ _qy: a y moved by the camera, as an i32
+//| func _qy -> i32
+//|   param a f32
+//|   get a global_get _vy fsub f2i
+//| end
+//| @ _rc: rect x y w h
+//| // In a tick, with a fill colour noted: a record x y w h rgb in the
+//| // buffer at _qr (512 of 20 bytes), drawn by _rf. Else at once.
+//| func _rc
+//|   param x f32
+//|   param y f32
+//|   param w f32
+//|   param h f32
+//|   local p
+//|   global_get _qi  global_get _qf push 0 ge  and
+//|   if
+//|     global_get _qn push 512 ge
+//|     if
+//|       call _rf
+//|     end
+//|     global_get _qr eqz
+//|     if
+//|       push 10240 call _al global_set _qr
+//|     end
+//|     global_get _qr  global_get _qn push 20 mul  add set p
+//|     get p  get x global_get _vx fsub f2i  store
+//|     get p  get y global_get _vy fsub f2i  store 4
+//|     get p  get w f2i  store 8
+//|     get p  get h f2i  store 12
+//|     get p  global_get _qf  store 16
+//|     global_get _qn push 1 add global_set _qn
+//|     return
+//|   end
+//|   call _rf
+//|   get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+//|   call host_draw_rect
+//| end
+//| @ _ci: circle x y r
+//| func _ci
+//|   param x f32
+//|   param y f32
+//|   param r f32
+//|   call _ff
+//|   get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+//|   call host_draw_circle
+//| end
+//| @ _li: line x0 y0 x1 y1 (in the stroke colour, which fill sets too)
+//| func _li
+//|   param a f32
+//|   param b f32
+//|   param c f32
+//|   param d f32
+//|   call _fk
+//|   get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+//|   get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+//|   call host_draw_line
+//| end
+//| @ _tr: tri x0 y0 x1 y1 x2 y2
+//| func _tr
+//|   param a f32
+//|   param b f32
+//|   param c f32
+//|   param d f32
+//|   param e f32
+//|   param f f32
+//|   call _ff
+//|   get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+//|   get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+//|   get e global_get _vx fsub f2i  get f global_get _vy fsub f2i
+//|   call host_draw_tri
+//| end
+//| @ _ov: oval x y rx ry: a polygon of 24 sides
+//| func _ov
+//|   param x f32
+//|   param y f32
+//|   param a f32
+//|   param b f32
+//|   call _ff
+//|   get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get a fabs f2i  get b fabs f2i
+//|   push 24 call host_draw_poly
+//| end
+//| @ _aa: alpha a (0 to 1)
+//| func _aa
+//|   param a f32
+//|   call _rf
+//|   get a pushf 255 fmul f2i call host_draw_alpha
+//| end
+//| @ _gw: width: the window's, once the desktop has said (set_size)
+//| func _gw -> i32
+//|   global_get _ww
+//|   if
+//|     global_get _ww return
+//|   end
+//|   call _rf
+//|   call host_draw_width
+//| end
+//| @ _gh: height: the window's, once the desktop has said
+//| func _gh -> i32
+//|   global_get _wh
+//|   if
+//|     global_get _wh return
+//|   end
+//|   call _rf
+//|   call host_draw_height
+//| end
+//| @ set_size: the desktop gives the window's size before each paint
+//| export func set_size
+//|   param w
+//|   param h
+//|   get w global_set _ww
+//|   get h global_set _wh
+//| end
+//| @ _rf: draw the rects waiting in the buffer, with one call; the fill
+//| // colour is then the last one's (_qa)
+//| func _rf
+//|   global_get _qn
+//|   if
+//|     global_get _qr global_get _qn call host_draw_rects
+//|     global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+//|     push 0 global_set _qn
+//|   end
+//| end
+//| @ _ff: before a drawing in the fill colour: the rects first, then the
+//| // colour noted by fill, unless it is the one sent last (in a tick)
+//| func _ff
+//|   call _rf
+//|   global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+//|   if
+//|     global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+//|     call host_draw_fill
+//|     global_get _qf global_set _qa
+//|   end
+//| end
+//| @ _fk: before a drawing in the stroke colour (line): the same for it
+//| func _fk
+//|   call _rf
+//|   global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+//|   if
+//|     global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+//|     call host_draw_stroke_color
+//|     global_get _qs global_set _qb
+//|   end
+//| end
+//| @ _sy: before a call of a function of the system that may draw
+//| func _sy
+//|   call _ff
+//|   call _fk
+//| end
+//| @ _iv: after it: the system holds the colours now
+//| func _iv
+//|   push -1 global_set _qf
+//|   push -1 global_set _qs
+//|   push -1 global_set _qa
+//|   push -1 global_set _qb
+//| end
+//| @ _tb: the start of a tick: nothing is known of what others drew
+//| func _tb
+//|   call _rf
+//|   call _iv
+//|   push 0 global_set _qv
+//|   push 1 global_set _qi
+//| end
+//| @ _te: the end of a tick: the rects are drawn
+//| func _te
+//|   call _rf
+//|   push 0 global_set _qi
+//| end
+//| @ _tm: host_time_ms, read once a tick
+//| func _tm -> i32
+//|   global_get _qi
+//|   if
+//|     global_get _qv
+//|     if
+//|       global_get _qt return
+//|     end
+//|     call _rf
+//|     call host_time_ms global_set _qt
+//|     push 1 global_set _qv
+//|     global_get _qt return
+//|   end
+//|   call _rf
+//|   call host_time_ms
+//| end
+//| @ the runtime globals
+//| global _ww 0
+//| global _wh 0
+//| global _sd 305419896
+//| global _t0 0
+//| global _k 0
+//| global _kl 0
+//| global _kt 0
+//| global _lt 0
+//| global _ck 0
+//| global _pb 0
+//| global _cx 0
+//| global _cy 0
+//| global _ml 0
+//| global _mm 0
+//| global _rd 0
+//| global _fb 0
+//| global _fw 0
+//| global _fh 0
+//| global _dt f32 0.016
+//| global _mx f32 0
+//| global _my f32 0
+//| global _vx f32 0
+//| global _vy f32 0
+//| global _qi 0
+//| global _qf 0
+//| global _qs 0
+//| global _qa 0
+//| global _qb 0
+//| global _qn 0
+//| global _qr 0
+//| global _qt 0
+//| global _qv 0
+// end runtime
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: runtime                        
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

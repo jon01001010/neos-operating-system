@@ -1,0 +1,1640 @@
+// cas9: 1
+// name: http
+// version: 1
+// category: service
+// description: HTTP for every module: requests out (http and https, over wifi or the serial relay; redirects, chunked answers, read a piece at a time) and the head of a server's request and reply
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 2000000000
+// init:
+// public: http_ready http_begin http_header http_write http_status http_get_header http_header_at http_read http_url http_close http_why http_resolve http_head_end http_head_num http_method http_target http_reply
+// host:
+// extern i32 host_providers(i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 https_open(str, i32)
+// extern i32 https_write(i32, buf, i32)
+// extern i32 https_read(i32, out, i32)
+// extern i32 https_close(i32)
+// extern i32 ip_state()
+// extern i32 ip_pump(i32)
+// extern i32 host_tcp_open(i32, i32)
+// extern i32 host_tcp_state(i32)
+// extern i32 host_tcp_write(i32, i32, i32)
+// extern i32 host_tcp_read(i32, i32, i32)
+// extern i32 host_tcp_close(i32)
+// extern i32 host_tls_open(i32, i32)
+// extern i32 host_tls_state(i32)
+// extern i32 host_tls_write(i32, i32, i32)
+// extern i32 host_tls_read(i32, i32, i32)
+// extern i32 host_tls_close(i32)
+// extern i32 host_net_why(i32, i32)
+//
+// ONE PLACE FOR HTTP (the person, 2026-12-02: "it is all supposed to be
+// universal"). The browser, the agent (claudeapi) and the paste page each
+// had their own HTTP; now they call this module, and a change to how
+// NEos speaks HTTP is made here once.
+//
+// A REQUEST, the way out chosen as before: TLS for https:// and plain TCP
+// for http:// over wifi when the ip module has an address, else the
+// serial relay (https_*: relay.nb and tools/relay/neos_relay.py).
+//   h = http_begin("GET", "https://example.com/", -1)
+//         -1: no body; else the body's length (sent as content-length).
+//         < 0 an error (http_why says it in words)
+//   http_header(h, "accept: text/html")      more header lines, any
+//   http_write(h, buf, n)        the body, 4 KB a call (the head goes
+//                                out with the first piece)
+//   st = http_status(h)          the answer's status (200 ...), < 0 an
+//                                error. Redirects (301 302 303 307 308)
+//                                are followed for GET and HEAD, up to
+//                                the footer's `redirects`.
+//   http_get_header(h, "content-type", out, max)  a header's value
+//   http_read(h, out, max)       the body a piece at a time, chunked or
+//                                not: bytes, 0 at its end, < 0 an error.
+//                                It gives what has come and does not
+//                                wait for more (streaming: server-sent
+//                                events can be read as they come).
+//   http_url(h, out, max)        the address answered (after redirects)
+//   http_close(h)                always; the slot (and the request, a
+//                                key in its header too) wiped
+//   http_why(out, max)           the last failure in words: the
+//                                network's own (which name, which
+//                                connection, which certificate) when
+//                                it has them
+//   http_ready()                 1 wifi, 2 the relay, 0 no way out
+//   http_resolve(base, ref, out, max)  a link made absolute (0: not one
+//                                to follow: #..., mailto:, javascript:)
+// Errors: -1 no network, -2 not an address, -3 could not connect, -4
+// the request could not be sent, -5 the answer could not be read, -6 no
+// answer in time (footer `read_wait`, seconds), -9 not a request.
+// Two requests at a time (slots); one more takes the older slot.
+//
+// A SERVER'S SIDE (paste.nb): the request is the caller's bytes (the
+// bridge carries 4 KB: a request's head fits)
+//   http_head_end(buf, n)        the head's length with its blank line,
+//                                0 if it has not all come
+//   http_head_num(buf, n, name)  a header's number (Content-Length), -1
+//   http_method(buf, n, out, max), http_target(buf, n, out, max)
+//   http_reply(status, type, len, out, max)  a reply's head: status
+//                                line, Content-Type, Content-Length
+//                                (len >= 0), no-store, close, CR LF.
+//
+// Parked between uses (park: 1): a request lives within its caller's
+// call (they all wait for it), nothing is kept for later.
+
+const S_ERR 8
+const S_WHYN 12
+const S_NEXT 16
+const S_W 20
+const S_WEND 24
+const S_OVER 28
+const NUMB 64
+const WHYB 256
+const WHY_MAX 600
+const TMP 1024
+const TMP_MAX 3000
+// the slots (below 40960: the strings start there)
+const NSLOT 2
+const SLOTS 4096
+const SLOT_SZ 17920
+const F_USED 0
+const F_MODE 4
+const F_CONN 8
+const F_SENT 12
+const F_PORT 16
+const F_TLS 20
+const F_HOPS 24
+const F_STATUS 28
+const F_CLEN 32
+const F_CHUNK 36
+const F_CST 40
+const F_CLEFT 44
+const F_GOT 48
+const F_RPOS 52
+const F_RLEN 56
+const F_EOF 60
+const F_XN 64
+const F_BLEN 68
+const F_INN 72
+const F_POFF 76
+const F_URLN 80
+const F_METH 96
+const F_HOST 128
+const F_URL 384
+const URL_MAX 1100
+const F_XHDR 1536
+const XHDR_MAX 2000
+const F_OUT 3584
+const OUT_MAX 4096
+const F_IN 7680
+const IN_MAX 6144
+const F_RAW 13824
+const RAW_MAX 4096
+const PIECE 4000
+
+string SELF "http"
+string K_REDIR "redirects"
+string K_CWAIT "connect_wait"
+string K_RWAIT "read_wait"
+string F_IP "ip_state"
+string F_RELAY "https_open"
+string P_HTTP "http://"
+string P_HTTPS "https://"
+string R_VER " HTTP/1.1"
+string R_HOST "host: "
+string R_LEN "content-length: "
+string R_CLOSE "connection: close"
+string H_LEN "content-length"
+string H_TE "transfer-encoding"
+string H_LOC "location"
+string V_CHUNKED "chunked"
+string M_GET "get"
+string M_HEAD "head"
+string W_NONET "no network: no wifi address and no relay (join wifi, or start tools/relay/neos_relay.py)"
+string W_ADDR "not an address: give one like http://example.com/"
+string W_CONN "could not connect"
+string W_SEND "the request could not be sent"
+string W_READ "the answer could not be read"
+string W_WAIT "no answer in time (http's footer: read_wait)"
+string W_BAD "not a request (call http_begin first)"
+string P_REPLY "HTTP/1.0 "
+string P_CTYPE "Content-Type: "
+string P_CLEN "Content-Length: "
+string P_TAIL "Cache-Control: no-store~Connection: close~~"
+string T_200 "200 OK"
+string T_204 "204 No Content"
+string T_301 "301 Moved Permanently"
+string T_302 "302 Found"
+string T_400 "400 Bad Request"
+string T_404 "404 Not Found"
+string T_405 "405 Method Not Allowed"
+string T_413 "413 Payload Too Large"
+string T_500 "500 Internal Server Error"
+
+// ── small helpers ──
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+func lower -> i32
+  param c
+  get c  push 65  ge  get c  push 90  le  and
+  if
+    get c  push 32  add  return
+  end
+  get c
+end
+
+func hexv -> i32
+  param c
+  get c  call lower  set c
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 97  ge  get c  push 102  le  and
+  if
+    get c  push 87  sub  return
+  end
+  push -1
+end
+
+// 1 if [p, e) begins with the lower-case string s, any case
+func startsci -> i32
+  param p
+  param e
+  param s
+  local i
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    get p  get i  add  get e  ge_u
+    if
+      push 0  return
+    end
+    get p  get i  add  load8  call lower  get c  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// 1 if the lower-case string s is in [p, e), any case
+func hasci -> i32
+  param p
+  param e
+  param s
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  get e  get s  call startsci
+    if
+      push 1  return
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// ── the writer: bytes to S_W, up to S_WEND (S_OVER set if it is full) ──
+func wbeg
+  param base
+  param max
+  push S_W  get base  store
+  push S_WEND  get base  get max  add  store
+  push S_OVER  push 0  store
+end
+
+func wput
+  param c
+  push S_W  load  push S_WEND  load  ge_u
+  if
+    push S_OVER  push 1  store
+    return
+  end
+  push S_W  load  get c  store8
+  push S_W  push S_W  load  push 1  add  store
+end
+
+func wraw
+  param p
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  call wput
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// a string of this module, a ~ written as CR LF
+func wstr
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  push 126  eq
+    if
+      push 13  call wput  push 10  call wput
+    else
+      get c  call wput
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func wcrlf
+  push 13  call wput
+  push 10  call wput
+end
+
+func wdec
+  param v
+  local n
+  push NUMB  push 20  add  set n
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get n  push NUMB  push 20  add  get n  sub  call wraw
+end
+
+// ── failures, in words ──
+// code kept, its words in WHYB: the network's own (host_net_why) when
+// net is 1 and the request went over wifi, else ours
+func fail -> i32
+  param code
+  param s
+  param net
+  param msg
+  local n
+  push S_ERR  get code  store
+  get net  get s  push 0  ne  and
+  if
+    get s  push F_MODE  add  load  push 0  gt
+    if
+      push WHYB  push WHY_MAX  call host_net_why  set n
+    end
+  end
+  get n  push 0  le
+  if
+    get msg  call slen  set n
+    push WHYB  get msg  get n  call mcopy
+  end
+  push S_WHYN  get n  store
+  get code
+end
+
+// ── handles ──
+// the slot of handle h, 0 if it is not a request in use
+func slot -> i32
+  param h
+  local s
+  get h  push 1  lt  get h  push NSLOT  gt  or
+  if
+    push 0  return
+  end
+  push SLOTS  get h  push 1  sub  push SLOT_SZ  mul  add  set s
+  get s  push F_USED  add  load  eqz
+  if
+    push 0  return
+  end
+  get s
+end
+
+// the slot wiped (the request's head may hold a key)
+func wipe
+  param s
+  local i
+  block loop
+    get i  push SLOT_SZ  ge  branch 1
+    get s  get i  add  push 0  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+end
+
+// ── addresses ──
+// the address u (n bytes) into slot s: scheme, host, port; the address
+// kept (without a #fragment) and where its path starts. 1, or 0 if it
+// is not one
+func parse_url -> i32
+  param s
+  param u
+  param n
+  local p
+  local e
+  local h
+  local k
+  get n  push URL_MAX  ge
+  if
+    push 0  return
+  end
+  get u  get n  add  set e
+  get u  get e  push P_HTTPS  call startsci
+  if
+    get s  push F_TLS  add  push 1  store
+    get s  push F_PORT  add  push 443  store
+    get u  push 8  add  set p
+  else
+    get u  get e  push P_HTTP  call startsci  eqz
+    if
+      push 0  return
+    end
+    get s  push F_TLS  add  push 0  store
+    get s  push F_PORT  add  push 80  store
+    get u  push 7  add  set p
+  end
+  get p  set h
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 47  eq  branch 1
+    get p  load8  push 58  eq  branch 1
+    get p  load8  push 63  eq  branch 1
+    get p  load8  push 35  eq  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  get h  sub  set k
+  get k  eqz  get k  push 200  gt  or
+  if
+    push 0  return
+  end
+  get s  push F_HOST  add  get h  get k  call mcopy
+  get s  push F_HOST  add  get k  add  push 0  store8
+  get p  get e  lt_u
+  if
+    get p  load8  push 58  eq
+    if
+      push 0  set k
+      get p  push 1  add  set p
+      block loop
+        get p  get e  ge_u  branch 1
+        get p  load8  push 48  lt  branch 1
+        get p  load8  push 57  gt  branch 1
+        get k  push 10  mul  get p  load8  push 48  sub  add  set k
+        get p  push 1  add  set p
+        jump 0
+      end end
+      get k  eqz  get k  push 65535  gt  or
+      if
+        push 0  return
+      end
+      get s  push F_PORT  add  get k  store
+    end
+  end
+  get s  push F_POFF  add  get p  get u  sub  store
+  // the fragment (#...) is not sent
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 35  eq  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  get u  sub  set k
+  get s  push F_URLN  add  get k  store
+  get s  push F_URL  add  get u  get k  call mcopy
+  get s  push F_URL  add  get k  add  push 0  store8
+  push 1
+end
+
+// ref (rn bytes) made absolute against the address base (bn bytes),
+// into out (at most max - 1 bytes and a 0): its length, 0 if it is not
+// one to follow (nothing, #..., another scheme: mailto:, javascript:)
+func resolve -> i32
+  param b
+  param bn
+  param r
+  param rn
+  param out
+  param max
+  local e
+  local k
+  local he
+  local pe
+  local last
+  get rn  eqz
+  if
+    push 0  return
+  end
+  get r  load8  push 35  eq
+  if
+    push 0  return
+  end
+  get r  get rn  add  set e
+  get out  get max  push 1  sub  call wbeg
+  get r  get e  push P_HTTP  call startsci  get r  get e  push P_HTTPS  call startsci  or
+  if
+    get r  get rn  call wraw
+    get out  call wend  return
+  end
+  // another scheme: a colon before any / ? #
+  get r  set k
+  block loop
+    get k  get e  ge_u  branch 1
+    get k  load8  push 47  eq  branch 1
+    get k  load8  push 63  eq  branch 1
+    get k  load8  push 35  eq  branch 1
+    get k  load8  push 58  eq
+    if
+      push 0  return
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  // the base: its scheme ends at the : of :// (k), its host at he, its
+  // path at pe (a ? or # or the end)
+  push 0  set he
+  push 0  set k
+  block loop
+    get k  push 2  add  get bn  ge  branch 1
+    get b  get k  add  load8  push 58  eq
+    get b  get k  add  push 1  add  load8  push 47  eq  and
+    get b  get k  add  push 2  add  load8  push 47  eq  and
+    if
+      get k  push 3  add  set he
+      jump 2
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get he  eqz
+  if
+    push 0  return
+  end
+  block loop
+    get he  get bn  ge  branch 1
+    get b  get he  add  load8  push 47  eq  branch 1
+    get b  get he  add  load8  push 63  eq  branch 1
+    get b  get he  add  load8  push 35  eq  branch 1
+    get he  push 1  add  set he
+    jump 0
+  end end
+  get he  set pe
+  block loop
+    get pe  get bn  ge  branch 1
+    get b  get pe  add  load8  push 63  eq  branch 1
+    get b  get pe  add  load8  push 35  eq  branch 1
+    get pe  push 1  add  set pe
+    jump 0
+  end end
+  get rn  push 2  ge
+  if
+    get r  load8  push 47  eq  get r  push 1  add  load8  push 47  eq  and
+    if
+      // //host/path: the base's scheme
+      get b  get k  push 1  add  call wraw
+      get r  get rn  call wraw
+      get out  call wend  return
+    end
+  end
+  get r  load8  push 47  eq
+  if
+    // /path: the base's host
+    get b  get he  call wraw
+  else
+    get r  load8  push 63  eq
+    if
+      // ?query: the base's path
+      get b  get pe  call wraw
+    else
+      // relative: the base's path up to its last /
+      get b  get he  call wraw
+      get he  set last
+      get he  set k
+      block loop
+        get k  get pe  ge  branch 1
+        get b  get k  add  load8  push 47  eq
+        if
+          get k  push 1  add  set last
+        end
+        get k  push 1  add  set k
+        jump 0
+      end end
+      get last  get he  eq
+      if
+        push 47  call wput
+      else
+        get b  get he  add  get last  get he  sub  call wraw
+      end
+    end
+  end
+  get r  get rn  call wraw
+  get out  call wend
+end
+
+// the writer ended with a 0: how many bytes it wrote from out
+func wend -> i32
+  param out
+  push S_W  load  push 0  store8
+  push S_W  load  get out  sub
+end
+
+// ── the connection: the relay (mode 0), TCP (1) or TLS (2) ──
+func c_open -> i32
+  param s
+  local h
+  local t
+  local st
+  local mode
+  local most
+  push F_IP  call host_providers
+  if
+    call ip_state
+    if
+      push 1  get s  push F_TLS  add  load  add  set mode
+    end
+  end
+  get s  push F_MODE  add  get mode  store
+  get mode  eqz
+  if
+    push F_RELAY  call host_providers  eqz
+    if
+      push -1  get s  push 0  push W_NONET  call fail  return
+    end
+    get s  push F_HOST  add  get s  push F_PORT  add  load  call https_open  set h
+    get h  push 0  le
+    if
+      push -3  get s  push 0  push W_CONN  call fail  return
+    end
+    get s  push F_CONN  add  get h  store
+    get h  return
+  end
+  get mode  push 2  eq
+  if
+    get s  push F_HOST  add  get s  push F_PORT  add  load  call host_tls_open  set h
+  else
+    get s  push F_HOST  add  get s  push F_PORT  add  load  call host_tcp_open  set h
+  end
+  get h  push 0  le
+  if
+    push -3  get s  push 1  push W_CONN  call fail  return
+  end
+  get s  push F_CONN  add  get h  store
+  // the footer's connect_wait, in steps of 50 ms
+  push SELF  push K_CWAIT  push 20  call host_cas10_get  push 20  mul  set most
+  block loop
+    push 50  call ip_pump  drop
+    get mode  push 2  eq
+    if
+      get h  call host_tls_state  set st
+    else
+      get h  call host_tcp_state  set st
+    end
+    get st  push 3  eq
+    if
+      get h  return
+    end
+    get st  push 0  lt  branch 1
+    get t  push 1  add  set t
+    get t  get most  ge  branch 1
+    jump 0
+  end end
+  get s  call c_close
+  push -3  get s  push 1  push W_CONN  call fail
+end
+
+func c_close
+  param s
+  local h
+  local mode
+  get s  push F_CONN  add  load  set h
+  get s  push F_MODE  add  load  set mode
+  get s  push F_CONN  add  push 0  store
+  get h  push 0  le
+  if
+    return
+  end
+  get mode  eqz
+  if
+    get h  call https_close  drop
+    return
+  end
+  get mode  push 2  eq
+  if
+    get h  call host_tls_close  drop
+  else
+    get h  call host_tcp_close  drop
+  end
+end
+
+// n bytes at p sent: 0, or < 0
+func c_write -> i32
+  param s
+  param p
+  param n
+  local h
+  local mode
+  local k
+  local i
+  local t
+  get s  push F_CONN  add  load  set h
+  get s  push F_MODE  add  load  set mode
+  block loop
+    get k  get n  ge  branch 1
+    get n  get k  sub  push PIECE  call imin  set i
+    get mode  eqz
+    if
+      get h  get p  get k  add  get i  call https_write  set i
+    else
+      get mode  push 2  eq
+      if
+        get h  get p  get k  add  get i  call host_tls_write  set i
+      else
+        get h  get p  get k  add  get i  call host_tcp_write  set i
+      end
+    end
+    get i  push 0  lt
+    if
+      push -4  get s  push 1  push W_SEND  call fail  return
+    end
+    get k  get i  add  set k
+    get mode
+    if
+      get i  eqz
+      if
+        get t  push 1  add  set t
+        get t  push 3000  ge
+        if
+          push -4  get s  push 1  push W_SEND  call fail  return
+        end
+      end
+      push 10  call ip_pump  drop
+    else
+      get i  eqz
+      if
+        push -4  get s  push 0  push W_SEND  call fail  return
+      end
+    end
+    jump 0
+  end end
+  push 0
+end
+
+// the next bytes of the answer into the slot's RAW: how many, 0 at the
+// end, -1 if nothing came in the footer's read_wait
+func fill -> i32
+  param s
+  local h
+  local mode
+  local k
+  local t
+  local most
+  get s  push F_RPOS  add  push 0  store
+  get s  push F_RLEN  add  push 0  store
+  get s  push F_EOF  add  load
+  if
+    push 0  return
+  end
+  get s  push F_CONN  add  load  set h
+  get s  push F_MODE  add  load  set mode
+  get mode  eqz
+  if
+    get h  get s  push F_RAW  add  push RAW_MAX  call https_read  set k
+    get k  push 0  le
+    if
+      get s  push F_EOF  add  push 1  store
+      push 0  return
+    end
+    get s  push F_RLEN  add  get k  store
+    get k  return
+  end
+  // in steps of 20 ms
+  push SELF  push K_RWAIT  push 180  call host_cas10_get  push 50  mul  set most
+  block loop
+    get mode  push 2  eq
+    if
+      get h  get s  push F_RAW  add  push RAW_MAX  call host_tls_read  set k
+    else
+      get h  get s  push F_RAW  add  push RAW_MAX  call host_tcp_read  set k
+    end
+    get k  push 0  gt
+    if
+      get s  push F_RLEN  add  get k  store
+      get k  return
+    end
+    get k  push 0  lt
+    if
+      get s  push F_EOF  add  push 1  store
+      push 0  return
+    end
+    push 20  call ip_pump  drop
+    get t  push 1  add  set t
+    get t  get most  ge  branch 1
+    jump 0
+  end end
+  push -1
+end
+
+// ── the request ──
+// the head (request line, host, the caller's lines, content-length,
+// connection: close) out, the connection opened first: 0, or < 0
+func send_head -> i32
+  param s
+  local u
+  local p
+  local n
+  local r
+  get s  push F_URL  add  set u
+  get s  push F_OUT  add  push OUT_MAX  call wbeg
+  get s  push F_METH  add  get s  push F_METH  add  call slen  call wraw
+  push 32  call wput
+  get u  get s  push F_POFF  add  load  add  set p
+  get s  push F_URLN  add  load  get s  push F_POFF  add  load  sub  set n
+  get n  eqz
+  if
+    push 47  call wput
+  else
+    get p  load8  push 47  ne
+    if
+      push 47  call wput
+    end
+  end
+  get p  get n  call wraw
+  push R_VER  call wstr  call wcrlf
+  push R_HOST  call wstr
+  get s  push F_HOST  add  get s  push F_HOST  add  call slen  call wraw
+  get s  push F_PORT  add  load  push 443  push 80  get s  push F_TLS  add  load  select  ne
+  if
+    push 58  call wput  get s  push F_PORT  add  load  call wdec
+  end
+  call wcrlf
+  get s  push F_XHDR  add  get s  push F_XN  add  load  call wraw
+  get s  push F_BLEN  add  load  push 0  ge
+  if
+    push R_LEN  call wstr  get s  push F_BLEN  add  load  call wdec  call wcrlf
+  end
+  push R_CLOSE  call wstr  call wcrlf  call wcrlf
+  push S_OVER  load
+  if
+    push -4  get s  push 0  push W_SEND  call fail  return
+  end
+  push S_W  load  get s  push F_OUT  add  sub  set n
+  get s  call c_open  set r
+  get r  push 0  le
+  if
+    get r  return
+  end
+  get s  push F_SENT  add  push 1  store
+  get s  get s  push F_OUT  add  get n  call c_write
+end
+
+// the answer's head into the slot's IN, up to its blank line: 0, or < 0
+func read_head -> i32
+  param s
+  local n
+  local r
+  local p
+  local c
+  get s  push F_IN  add  set p
+  block loop
+    get s  push F_RPOS  add  load  get s  push F_RLEN  add  load  ge
+    if
+      get s  call fill  set r
+      get r  push 0  lt
+      if
+        push -6  get s  push 0  push W_WAIT  call fail  return
+      end
+      get r  eqz
+      if
+        push -5  get s  push 1  push W_READ  call fail  return
+      end
+    end
+    get s  push F_RAW  add  get s  push F_RPOS  add  load  add  load8  set c
+    get s  push F_RPOS  add  get s  push F_RPOS  add  load  push 1  add  store
+    get n  push IN_MAX  push 1  sub  ge
+    if
+      push -5  get s  push 0  push W_READ  call fail  return
+    end
+    get p  get n  add  get c  store8
+    get n  push 1  add  set n
+    get n  push 4  ge
+    if
+      get p  get n  add  push 4  sub  load  push 0x0A0D0A0D  eq  branch 2
+    end
+    jump 0
+  end end
+  get p  get n  add  push 0  store8
+  get s  push F_INN  add  get n  store
+  push 0
+end
+
+// a header's value in the head [p, e) (lines after the first): where it
+// starts, 0 if the head has no such header (name: lower case)
+func hfind -> i32
+  param p
+  param e
+  param name
+  local k
+  get name  call slen  set k
+  block loop
+    // the next line
+    block loop
+      get p  get e  ge_u  branch 1
+      get p  load8  push 10  eq  branch 1
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get p  push 1  add  set p
+    get p  get k  add  get e  ge_u  branch 1
+    get p  get e  get name  call startsci
+    if
+      get p  get k  add  load8  push 58  eq
+      if
+        get p  get k  add  push 1  add  set p
+        block loop
+          get p  get e  ge_u  branch 1
+          get p  load8  push 32  ne  get p  load8  push 9  ne  and  branch 1
+          get p  push 1  add  set p
+          jump 0
+        end end
+        get p  return
+      end
+    end
+    jump 0
+  end end
+  push 0
+end
+
+// a header's name asked, in lower case at TMP (60 characters at most)
+func lname -> i32
+  param name
+  local c
+  local i
+  block loop
+    get name  get i  add  load8  set c
+    get c  eqz  branch 1
+    get i  push 60  ge  branch 1
+    push TMP  get i  add  get c  call lower  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push TMP  get i  add  push 0  store8
+  push TMP
+end
+
+// how long the value at v is (to the end of its line, e at most)
+func vlen -> i32
+  param v
+  param e
+  local n
+  block loop
+    get v  get n  add  get e  ge_u  branch 1
+    get v  get n  add  load8  push 13  eq  branch 1
+    get v  get n  add  load8  push 10  eq  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func vnum -> i32
+  param v
+  param e
+  local n
+  local c
+  block loop
+    get v  get e  ge_u  branch 1
+    get v  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get n  push 10  mul  get c  push 48  sub  add  set n
+    get v  push 1  add  set v
+    jump 0
+  end end
+  get n
+end
+
+// 1 if the slot's method is GET or HEAD (a redirect is followed for them)
+func idem -> i32
+  param s
+  local m
+  get s  push F_METH  add  set m
+  get m  get m  push 4  add  push M_HEAD  call startsci  get m  push 4  add  load8  eqz  and
+  if
+    push 1  return
+  end
+  get m  get m  push 3  add  push M_GET  call startsci  get m  push 3  add  load8  eqz  and
+end
+
+// ── what other modules call ──
+// 1 wifi has an address, 2 the relay is there, 0 no way out
+export func http_ready -> i32
+  push F_IP  call host_providers
+  if
+    call ip_state
+    if
+      push 1  return
+    end
+  end
+  push F_RELAY  call host_providers
+  if
+    push 2  return
+  end
+  push 0
+end
+
+// a request: method (GET, POST ...), the address, the body's length (-1
+// none): its handle, or < 0
+export func http_begin -> i32
+  param m
+  param u
+  param blen
+  local h
+  local s
+  local n
+  // a free slot, else the older one
+  push 1  set h
+  block loop
+    get h  push NSLOT  gt  branch 1
+    push SLOTS  get h  push 1  sub  push SLOT_SZ  mul  add  push F_USED  add  load  eqz  branch 1
+    get h  push 1  add  set h
+    jump 0
+  end end
+  get h  push NSLOT  gt
+  if
+    push S_NEXT  load  push NSLOT  rem_u  push 1  add  set h
+    push S_NEXT  push S_NEXT  load  push 1  add  store
+    get h  call http_close  drop
+  end
+  push SLOTS  get h  push 1  sub  push SLOT_SZ  mul  add  set s
+  get s  call wipe
+  get s  push F_USED  add  push 1  store
+  get s  push F_BLEN  add  get blen  store
+  get m  call slen  push 15  call imin  set n
+  get s  push F_METH  add  get m  get n  call mcopy
+  get s  get u  get u  call slen  call parse_url  eqz
+  if
+    get s  push F_USED  add  push 0  store
+    push -2  push 0  push 0  push W_ADDR  call fail  return
+  end
+  get h
+end
+
+// one more header line ("name: value"); it stops at a CR or LF in it
+export func http_header -> i32
+  param h
+  param line
+  local s
+  local n
+  local x
+  get h  call slot  set s
+  get s  eqz
+  if
+    push -9  push 0  push 0  push W_BAD  call fail  return
+  end
+  block loop
+    get line  get n  add  load8  push 32  lt  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get s  push F_XN  add  load  set x
+  get x  get n  add  push 2  add  push XHDR_MAX  gt
+  if
+    push -1  return
+  end
+  get s  push F_XHDR  add  get x  add  get line  get n  call mcopy
+  get x  get n  add  set x
+  get s  push F_XHDR  add  get x  add  push 13  store8
+  get s  push F_XHDR  add  get x  add  push 1  add  push 10  store8
+  get s  push F_XN  add  get x  push 2  add  store
+  push 0
+end
+
+// n bytes of the body (the head goes out first): n, or < 0
+export func http_write -> i32
+  param h
+  param p
+  param n
+  local s
+  local r
+  get h  call slot  set s
+  get s  eqz
+  if
+    push -9  push 0  push 0  push W_BAD  call fail  return
+  end
+  get s  push F_SENT  add  load  eqz
+  if
+    get s  call send_head  set r
+    get r  push 0  lt
+    if
+      get r  return
+    end
+  end
+  get s  get p  get n  call c_write  set r
+  get r  push 0  lt
+  if
+    get r  return
+  end
+  get n
+end
+
+// the answer's status (the request finished first; redirects followed
+// for GET and HEAD): 200 ..., or < 0
+export func http_status -> i32
+  param h
+  local s
+  local r
+  local st
+  local v
+  local e
+  local n
+  get h  call slot  set s
+  get s  eqz
+  if
+    push -9  push 0  push 0  push W_BAD  call fail  return
+  end
+  get s  push F_STATUS  add  load  set st
+  get st
+  if
+    get st  return
+  end
+  block loop
+    get s  push F_SENT  add  load  eqz
+    if
+      get s  call send_head  set r
+      get r  push 0  lt
+      if
+        get r  return
+      end
+    end
+    get s  call read_head  set r
+    get r  push 0  lt
+    if
+      get r  return
+    end
+    get s  push F_IN  add  set v
+    get s  push F_IN  add  get s  push F_INN  add  load  add  set e
+    // HTTP/1.1 200 OK
+    push 0  set st
+    get v  load8  push 72  eq  get v  push 8  add  load8  push 32  eq  and
+    if
+      get v  push 9  add  get e  call vnum  set st
+    end
+    get st  push 100  lt  get st  push 599  gt  or
+    if
+      push -5  get s  push 0  push W_READ  call fail  return
+    end
+    get s  push F_STATUS  add  get st  store
+    // the body: a length, chunked, or to the end
+    get s  push F_CLEN  add  push -1  store
+    get s  push F_CHUNK  add  push 0  store
+    get s  push F_CST  add  push 0  store
+    get s  push F_CLEFT  add  push 0  store
+    get s  push F_GOT  add  push 0  store
+    get v  get e  push H_LEN  call hfind  set n
+    get n
+    if
+      get s  push F_CLEN  add  get n  get e  call vnum  store
+    end
+    get v  get e  push H_TE  call hfind  set n
+    get n
+    if
+      get n  get n  get n  get e  call vlen  add  push V_CHUNKED  call hasci
+      if
+        get s  push F_CHUNK  add  push 1  store
+        get s  push F_CLEN  add  push -1  store
+      end
+    end
+    get st  push 204  eq  get st  push 304  eq  or  get st  push 200  lt  or
+    get s  push F_METH  add  load8  push 72  eq  or
+    if
+      get s  push F_CLEN  add  push 0  store
+      get s  push F_CHUNK  add  push 0  store
+    end
+    // a redirect
+    get st  push 301  eq  get st  push 302  eq  or  get st  push 303  eq  or
+    get st  push 307  eq  or  get st  push 308  eq  or
+    get s  call idem  and
+    get s  push F_HOPS  add  load  push SELF  push K_REDIR  push 5  call host_cas10_get  lt  and
+    if
+      get v  get e  push H_LOC  call hfind  set n
+      get n
+      if
+        get s  push F_URL  add  get s  push F_URLN  add  load
+        get n  get n  get e  call vlen  push TMP  push TMP_MAX  call resolve  set r
+        get r  push 0  gt
+        if
+          get s  call c_close
+          get s  push TMP  get r  call parse_url
+          if
+            get s  push F_HOPS  add  get s  push F_HOPS  add  load  push 1  add  store
+            get s  push F_SENT  add  push 0  store
+            get s  push F_STATUS  add  push 0  store
+            get s  push F_EOF  add  push 0  store
+            get s  push F_RPOS  add  push 0  store
+            get s  push F_RLEN  add  push 0  store
+            jump 4
+          end
+          // not an address to follow: the redirect is the answer
+          get s  push F_CLEN  add  push 0  store
+        end
+      end
+    end
+    get st  return
+  end end
+  push 0
+end
+
+// a header of the answer: its value into out (at most max - 1 bytes and
+// a 0), its length; -1 if there is none
+export func http_get_header -> i32
+  param h
+  param name
+  param out
+  param max
+  get h  get name  push 0  get out  get max  call http_header_at
+end
+
+// the i-th (from 0) answer header of that name, as http_get_header: a
+// header sent more than once (set-cookie) is read one at a time
+export func http_header_at -> i32
+  param h
+  param name
+  param i
+  param out
+  param max
+  local s
+  local v
+  local e
+  local n
+  get h  call slot  set s
+  get s  eqz
+  if
+    push -1  return
+  end
+  get s  push F_STATUS  add  load  eqz
+  if
+    push -1  return
+  end
+  get s  push F_IN  add  get s  push F_INN  add  load  add  set e
+  get s  push F_IN  add  set v
+  block loop
+    get v  get e  get name  call lname  call hfind  set v
+    get v  eqz
+    if
+      push -1  return
+    end
+    get i  eqz  branch 1
+    get i  push 1  sub  set i
+    jump 0
+  end end
+  get v  get e  call vlen  get max  push 1  sub  call imin  set n
+  get out  get v  get n  call mcopy
+  get out  get n  add  push 0  store8
+  get n
+end
+
+// the body, a piece: bytes into out (at most max), 0 at the end, < 0
+// an error. What has come is given without waiting for more.
+export func http_read -> i32
+  param h
+  param out
+  param max
+  local s
+  local n
+  local r
+  local k
+  local c
+  local st
+  local raw
+  get h  call slot  set s
+  get s  eqz
+  if
+    push -9  push 0  push 0  push W_BAD  call fail  return
+  end
+  get s  push F_STATUS  add  load  eqz
+  if
+    get h  call http_status  set r
+    get r  push 0  lt
+    if
+      get r  return
+    end
+  end
+  get s  push F_RAW  add  set raw
+  block loop
+    get n  get max  ge  branch 1
+    get s  push F_RPOS  add  load  get s  push F_RLEN  add  load  ge
+    if
+      get n  branch 2
+      // nothing left of the body to wait for
+      get s  push F_CLEN  add  load  get s  push F_GOT  add  load  sub  push 0  le
+      get s  push F_CLEN  add  load  push 0  ge  and
+      get s  push F_CHUNK  add  load  get s  push F_CST  add  load  push 3  eq  and  or
+      branch 2
+      get s  call fill  set r
+      get r  push 0  lt
+      if
+        push -6  get s  push 0  push W_WAIT  call fail  return
+      end
+      get r  eqz  branch 2
+    end
+    get s  push F_CHUNK  add  load  eqz
+    if
+      get s  push F_RLEN  add  load  get s  push F_RPOS  add  load  sub  get max  get n  sub  call imin  set k
+      get s  push F_CLEN  add  load  push 0  ge
+      if
+        get k  get s  push F_CLEN  add  load  get s  push F_GOT  add  load  sub  call imin  set k
+      end
+      get k  push 0  le  branch 2
+      get out  get n  add  get raw  get s  push F_RPOS  add  load  add  get k  call mcopy
+      get s  push F_RPOS  add  get s  push F_RPOS  add  load  get k  add  store
+      get s  push F_GOT  add  get s  push F_GOT  add  load  get k  add  store
+      get n  get k  add  set n
+      jump 1
+    end
+    // chunked: 0 the size, 4 to the line's end, 1 data, 2 the CR LF after
+    // it, 3 done
+    get s  push F_CST  add  load  set st
+    get st  push 3  eq  branch 1
+    get st  push 1  eq
+    if
+      get s  push F_RLEN  add  load  get s  push F_RPOS  add  load  sub  get max  get n  sub  call imin
+      get s  push F_CLEFT  add  load  call imin  set k
+      get out  get n  add  get raw  get s  push F_RPOS  add  load  add  get k  call mcopy
+      get s  push F_RPOS  add  get s  push F_RPOS  add  load  get k  add  store
+      get s  push F_GOT  add  get s  push F_GOT  add  load  get k  add  store
+      get s  push F_CLEFT  add  get s  push F_CLEFT  add  load  get k  sub  store
+      get n  get k  add  set n
+      get s  push F_CLEFT  add  load  eqz
+      if
+        get s  push F_CST  add  push 2  store
+      end
+      jump 1
+    end
+    get raw  get s  push F_RPOS  add  load  add  load8  set c
+    get s  push F_RPOS  add  get s  push F_RPOS  add  load  push 1  add  store
+    get st  eqz
+    if
+      get c  call hexv  set k
+      get k  push 0  ge
+      if
+        get s  push F_CLEFT  add  get s  push F_CLEFT  add  load  push 4  shl  get k  or  store
+        jump 2
+      end
+      push 4  set st
+    end
+    get c  push 10  eq
+    if
+      get st  push 2  eq
+      if
+        push 0  set st
+      else
+        push 1  set st
+        get s  push F_CLEFT  add  load  eqz
+        if
+          push 3  set st
+        end
+      end
+    end
+    get s  push F_CST  add  get st  store
+    jump 0
+  end end
+  get n
+end
+
+// the address answered (after redirects) into out: its length
+export func http_url -> i32
+  param h
+  param out
+  param max
+  local s
+  local n
+  get h  call slot  set s
+  get s  eqz
+  if
+    push 0  return
+  end
+  get s  push F_URLN  add  load  get max  push 1  sub  call imin  set n
+  get out  get s  push F_URL  add  get n  call mcopy
+  get out  get n  add  push 0  store8
+  get n
+end
+
+export func http_close -> i32
+  param h
+  local s
+  get h  call slot  set s
+  get s  eqz
+  if
+    push 0  return
+  end
+  get s  call c_close
+  get s  call wipe
+  push 0
+end
+
+// the last failure in words into out: its length
+export func http_why -> i32
+  param out
+  param max
+  local n
+  push S_WHYN  load  get max  push 1  sub  call imin  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  get out  push WHYB  get n  call mcopy
+  get out  get n  add  push 0  store8
+  get n
+end
+
+export func http_resolve -> i32
+  param b
+  param r
+  param out
+  param max
+  get b  get b  call slen  get r  get r  call slen  get out  get max  call resolve
+end
+
+// ── a server's side: the request is the caller's bytes ──
+// the head's length with its blank line, 0 if it has not all come
+export func http_head_end -> i32
+  param p
+  param n
+  local i
+  block loop
+    get i  push 3  add  get n  ge  branch 1
+    get p  get i  add  load  push 0x0A0D0A0D  eq
+    if
+      get i  push 4  add  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// a header's number (Content-Length), -1 if the head has none
+export func http_head_num -> i32
+  param p
+  param n
+  param name
+  local v
+  get p  get p  get n  add  get name  call lname  call hfind  set v
+  get v  eqz
+  if
+    push -1  return
+  end
+  get v  get p  get n  add  call vnum
+end
+
+// the request line's word w (0 the method, 1 the target) into out
+func rword -> i32
+  param p
+  param n
+  param w
+  param out
+  param max
+  local i
+  local k
+  block loop
+    get w  eqz  branch 1
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  push 32  eq
+    if
+      get w  push 1  sub  set w
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  push 33  lt  branch 1
+    get k  get max  push 1  sub  ge  branch 1
+    get out  get k  add  get p  get i  add  load8  store8
+    get k  push 1  add  set k
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get out  get k  add  push 0  store8
+  get k
+end
+
+export func http_method -> i32
+  param p
+  param n
+  param out
+  param max
+  get p  get n  push 0  get out  get max  call rword
+end
+
+export func http_target -> i32
+  param p
+  param n
+  param out
+  param max
+  get p  get n  push 1  get out  get max  call rword
+end
+
+func status_text -> i32
+  param st
+  get st  push 200  eq
+  if
+    push T_200  return
+  end
+  get st  push 204  eq
+  if
+    push T_204  return
+  end
+  get st  push 301  eq
+  if
+    push T_301  return
+  end
+  get st  push 302  eq
+  if
+    push T_302  return
+  end
+  get st  push 400  eq
+  if
+    push T_400  return
+  end
+  get st  push 404  eq
+  if
+    push T_404  return
+  end
+  get st  push 405  eq
+  if
+    push T_405  return
+  end
+  get st  push 413  eq
+  if
+    push T_413  return
+  end
+  push T_500
+end
+
+// a reply's head into out: its length (0 if it did not fit)
+export func http_reply -> i32
+  param st
+  param ctype
+  param len
+  param out
+  param max
+  get out  get max  call wbeg
+  push P_REPLY  call wstr
+  get st  call status_text  call wstr  call wcrlf
+  get ctype  load8
+  if
+    push P_CTYPE  call wstr  get ctype  get ctype  call slen  call wraw  call wcrlf
+  end
+  get len  push 0  ge
+  if
+    push P_CLEN  call wstr  get len  call wdec  call wcrlf
+  end
+  push P_TAIL  call wstr
+  push S_OVER  load
+  if
+    push 0  return
+  end
+  push S_W  load  get out  sub
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// redirects: 5                         
+// connect_wait: 20                     
+// read_wait: 180                       
+// park: 1                              

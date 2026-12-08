@@ -1,0 +1,434 @@
+// cas9: 1
+// name: field
+// version: 1
+// category: service
+// description: a line you type into (a password, an address, a command): its editing and how it is shown, one place for every module's text boxes
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: field_key field_show field_put
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+//
+// ONE PLACE PER BEHAVIOUR (the person, 2026-12-02: "it is all supposed
+// to be universal"). Every module that takes a typed line keeps the
+// line in its own memory as a FIELD and hands it here for each key and
+// each paint, so typing works the same in all of them (the cursor,
+// Left/Right, Home/End, Backspace, Delete, paste, what the touch
+// keyboard sends) and a change is a footer key of this module. The
+// module keeps only what the text is for (a password, an address).
+//
+// A FIELD is 16 bytes and the text, in the caller's memory:
+//   +0  the length          +4  the cursor (0 .. length)
+//   +8  the most characters it takes (0: this footer's `max_len`)
+//   +12 flags: 1 hidden (shown as `hide_char`: passwords and keys),
+//              2 no blanks (a key, a code: spaces are not taken)
+//   +16 the text, a 0 after it (the bytes after the length are 0)
+// n, the field's whole size in bytes (16 + the most + 1), is at most
+// 4096 (one bridged buffer). Nothing is kept here between calls: the
+// caller's field is the state (this module holds no one's text).
+//
+//   field_put(out f, n, str text, max, flags)
+//       a field set to text, the cursor at its end ("" clears it: the
+//       whole n bytes are written, so a key typed there is wiped)
+//   field_key(buf f, n, out f, n, key) -> what the key did
+//       (the caller passes its field twice: read, and written back)
+//       0  not a typing key (Up/Down, Tab ...): the caller's
+//       1  taken: the text or the cursor changed (or could not)
+//       2  Enter: done          3  Esc: cancel
+//   field_show(buf f, n, out line, max, width) -> its length
+//       the line as it is shown: the text (or hide_char for each
+//       character when hidden) with the cursor mark at the cursor
+//       (`cursor_char`; 1, the default, is the drawer's cursor: winedit
+//       draws its bar there). width > 0 keeps at most width characters
+//       around the cursor, "..." where it is cut. Ends with a 0.
+//
+// Keys: 32-126 inserted at the cursor (a paste arrives as such keys, a
+// character at a time), 8 and 127 Backspace, 262 Delete, 4 Left, 3
+// Right, 260/261 (Shift-Left/Right) as Left/Right, 256 Home, 257 End,
+// 21 (Ctrl-U) clears, 13 or 10 Enter, 27 Esc.
+//
+// Parked between uses (park: 1: the watch holds no RAM for it until a
+// key or a paint asks; it keeps nothing between calls).
+//
+// Footer keys:
+//   max_len      the most characters when the caller gives none (255)
+//   hide_char    shown for each character of a hidden field (42: *)
+//   cursor_char  the cursor's mark (1: the drawer's bar; 95 would be _,
+//                0 no mark)
+
+string SELF "field"
+string K_MAX "max_len"
+string K_HIDE "hide_char"
+string K_CUR "cursor_char"
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+// the most characters field f (n bytes) takes
+func most -> i32
+  param f
+  param n
+  local m
+  get f  push 8  add  load  set m
+  get m  push 1  lt
+  if
+    push SELF  push K_MAX  push 0  push 255  call host_cas10_num  set m
+  end
+  get m  get n  push 17  sub  call imin  push 0  call imax
+end
+
+export func field_put
+  param f
+  param n
+  param text
+  param max
+  param flags
+  local i
+  local m
+  get n  push 16  lt  get n  push 4096  gt  or
+  if
+    return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get f  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get f  push 8  add  get max  store
+  get f  push 12  add  get flags  store
+  get f  get n  call most  set m
+  push 0  set i
+  block loop
+    get i  get m  ge  branch 1
+    get text  get i  add  load8  eqz  branch 1
+    get f  push 16  add  get i  add  get text  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get f  get i  store
+  get f  push 4  add  get i  store
+end
+
+export func field_key -> i32
+  param f
+  param n
+  param o
+  param on
+  param k
+  local len
+  local cur
+  local i
+  local m
+  local r
+  get n  push 16  lt  get n  push 4096  gt  or  get on  get n  ne  or
+  if
+    push 0  return
+  end
+  // the field as it came, then edited in place in the room written back
+  block loop
+    get i  get n  ge  branch 1
+    get o  get i  add  get f  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get o  get n  call most  set m
+  get o  load  push 0  call imax  get m  call imin  set len
+  get o  push 4  add  load  push 0  call imax  get len  call imin  set cur
+  push 1  set r
+  get k  push 13  eq  get k  push 10  eq  or
+  if
+    push 2  set r
+  else
+  get k  push 27  eq
+  if
+    push 3  set r
+  else
+  get k  push 8  eq  get k  push 127  eq  or
+  if
+    // Backspace: the character before the cursor
+    get cur  push 0  gt
+    if
+      get cur  push 1  sub  set i
+      block loop
+        get i  get len  push 1  sub  ge  branch 1
+        get o  push 16  add  get i  add  get o  push 17  add  get i  add  load8  store8
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get len  push 1  sub  set len
+      get cur  push 1  sub  set cur
+    end
+  else
+  get k  push 262  eq
+  if
+    // Delete: the character at the cursor
+    get cur  get len  lt
+    if
+      get cur  set i
+      block loop
+        get i  get len  push 1  sub  ge  branch 1
+        get o  push 16  add  get i  add  get o  push 17  add  get i  add  load8  store8
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get len  push 1  sub  set len
+    end
+  else
+  get k  push 4  eq  get k  push 260  eq  or
+  if
+    get cur  push 1  sub  push 0  call imax  set cur
+  else
+  get k  push 3  eq  get k  push 261  eq  or
+  if
+    get cur  push 1  add  get len  call imin  set cur
+  else
+  get k  push 256  eq
+  if
+    push 0  set cur
+  else
+  get k  push 257  eq
+  if
+    get len  set cur
+  else
+  get k  push 21  eq
+  if
+    push 0  set len
+    push 0  set cur
+  else
+  get k  push 32  ge  get k  push 126  le  and
+  if
+    get k  push 32  eq  get o  push 12  add  load  push 2  and  push 0  ne  and
+    if
+      push 1  return
+    end
+    get len  get m  lt
+    if
+      get len  set i
+      block loop
+        get i  get cur  le  branch 1
+        get o  push 16  add  get i  add  get o  push 15  add  get i  add  load8  store8
+        get i  push 1  sub  set i
+        jump 0
+      end end
+      get o  push 16  add  get cur  add  get k  store8
+      get len  push 1  add  set len
+      get cur  push 1  add  set cur
+    end
+  else
+    push 0  return
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  // the bytes after the text are 0 (a caller may read it as a string)
+  get len  set i
+  block loop
+    get i  get n  push 16  sub  ge  branch 1
+    get o  push 16  add  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get o  get len  store
+  get o  push 4  add  get cur  store
+  get r
+end
+
+export func field_show -> i32
+  param f
+  param n
+  param out
+  param max
+  param width
+  local len
+  local cur
+  local hide
+  local mark
+  local tot
+  local st
+  local en
+  local i
+  local q
+  local c
+  get n  push 16  lt  get max  push 1  lt  or
+  if
+    push 0  return
+  end
+  get f  get n  call most  set q
+  get f  load  push 0  call imax  get q  call imin  set len
+  get f  push 4  add  load  push 0  call imax  get len  call imin  set cur
+  push 0  set hide
+  get f  push 12  add  load  push 1  and
+  if
+    push SELF  push K_HIDE  push 0  push 42  call host_cas10_num  set hide
+  end
+  push SELF  push K_CUR  push 0  push 1  call host_cas10_num  push 255  and  set mark
+  // the characters shown: the text, and the mark at the cursor
+  get len  set tot
+  get mark
+  if
+    get tot  push 1  add  set tot
+  end
+  push 0  set st
+  get tot  set en
+  get width  push 0  gt  get tot  get width  gt  and
+  if
+    // a window around the cursor, "..." where it is cut
+    get cur  push 1  add  get width  push 3  sub  sub  push 0  call imax  set st
+    get st
+    if
+      get st  get width  push 3  sub  add  get tot  call imin  set en
+    else
+      get width  push 3  sub  set en
+    end
+  end
+  push 0  set q
+  get st
+  if
+    push 0  set i
+    block loop
+      get i  push 3  ge  branch 1
+      get q  get max  push 1  sub  ge  branch 1
+      get out  get q  add  push 46  store8
+      get q  push 1  add  set q
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get st  set i
+  block loop
+    get i  get en  ge  branch 1
+    get q  get max  push 1  sub  ge  branch 1
+    // position i of the shown sequence: before the cursor the text,
+    // at it the mark, after it the text one later
+    get mark  get i  get cur  eq  and
+    if
+      get mark  set c
+    else
+      get i  set c
+      get mark  get i  get cur  gt  and
+      if
+        get i  push 1  sub  set c
+      end
+      get hide
+      if
+        get hide  set c
+      else
+        get f  push 16  add  get c  add  load8  set c
+      end
+    end
+    get out  get q  add  get c  store8
+    get q  push 1  add  set q
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get en  get tot  lt
+  if
+    push 0  set i
+    block loop
+      get i  push 3  ge  branch 1
+      get q  get max  push 1  sub  ge  branch 1
+      get out  get q  add  push 46  store8
+      get q  push 1  add  set q
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get out  get q  add  push 0  store8
+  get q
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// max_len: 255                         
+// hide_char: 42                        
+// cursor_char: 1                       
+// park: 1                              

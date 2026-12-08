@@ -1,0 +1,285 @@
+// cas9: 1
+// name: clock
+// version: 4
+// category: system
+// description: clock (asks the kernel for the time)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: clock_tick
+// public: clock_tick clock_minutes clock_local clock_daysec clock_day clock_date
+// host:
+// extern i32 host_time_ms()
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 host_time_unix()
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+//
+// This module only formats the time. It writes "HH:MM:SS" into its
+// working block ~screen; its footer asks for that block to be shown,
+// centred, and repainted every second. It draws nothing itself: the
+// font, colours, frame and place all come from the footer.
+//
+// THE TIME OF DAY (clocksync's plan): where something provides
+// host_time_unix (the watch, from a time server once its wifi has an
+// address) and it knows the time, the clock shows the local time and,
+// under it, the day: "13:05:09" / "Sun 30 Nov". Local is UTC plus the
+// footer's `tz` in minutes (-420: Vancouver, UTC-7 all year since BC's
+// 2026 change; no summer rule, see clocksync). Until then: the time
+// since boot, as before. clock_minutes() gives the bar the same time:
+// minutes into the local day, or -1 when it is not known.
+//
+// FOR OTHER MODULES (the watch faces): clock_local() is the local time
+// in seconds since 1970, 0 while it is not known; clock_daysec() the
+// seconds into the local day and clock_day() the days since 1970, each
+// -1 while it is not known (an Opcode program's numbers are f32, too
+// coarse for seconds since 1970: it calls these two). clock_date(out,
+// max): the local date as YYYYMMDD (8, a 0 after), -1 while not known
+// (doc.nb names a saved file with it when its name is taken).
+
+const OUT 1024
+
+string SELF "clock"
+string BLOCK "~screen"
+string F_UNIX "host_time_unix"
+string K_TZ "tz"
+string DAYS "SunMonTueWedThuFriSat"
+string MONTHS "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+// write n as two digits at addr; returns the address after them
+func put2 -> i32
+  param addr
+  param n
+  get addr  get n  push 10  div  push 10  mod  push 48  add  store8
+  get addr  push 1  add  get n  push 10  mod  push 48  add  store8
+  get addr  push 2  add
+end
+
+// the local time in seconds since 1970, or 0 when it is not known
+func local_now -> i32
+  local t
+  push F_UNIX  call host_providers  eqz
+  if
+    push 0  return
+  end
+  call host_time_unix  set t
+  get t  push 0  le
+  if
+    push 0  return
+  end
+  get t  push SELF  push K_TZ  push 0  push -420  call host_cas10_num  push 60  mul  add
+end
+
+export func clock_local -> i32
+  call local_now
+end
+
+export func clock_daysec -> i32
+  local t
+  call local_now  set t
+  get t  eqz
+  if
+    push -1  return
+  end
+  get t  push 86400  mod
+end
+
+export func clock_day -> i32
+  local t
+  call local_now  set t
+  get t  eqz
+  if
+    push -1  return
+  end
+  get t  push 86400  div
+end
+
+export func clock_minutes -> i32
+  local t
+  call local_now  set t
+  get t  eqz
+  if
+    push -1  return
+  end
+  get t  push 86400  mod  push 60  div
+end
+
+export func clock_date -> i32
+  param out
+  param max
+  local t
+  local z
+  local era
+  local doe
+  local yoe
+  local doy
+  local mp
+  local d
+  local m
+  local y
+  local p
+  call local_now  set t
+  get t  eqz  get max  push 9  lt  or
+  if
+    push -1  return
+  end
+  // days to the calendar (civil from days, from 1 Mar 2000, as the tick)
+  get t  push 86400  div  push 10957  sub  push 60  sub  set z
+  get z  push 146097  div  set era
+  get z  push 146097  mod  set doe
+  get doe  get doe  push 1460  div  sub  get doe  push 36524  div  add  get doe  push 146096  div  sub  push 365  div  set yoe
+  get doe  push 365  get yoe  mul  get yoe  push 4  div  add  get yoe  push 100  div  sub  sub  set doy
+  push 5  get doy  mul  push 2  add  push 153  div  set mp
+  get doy  push 153  get mp  mul  push 2  add  push 5  div  sub  push 1  add  set d
+  get mp  push 10  lt
+  if
+    get mp  push 3  add  set m
+  else
+    get mp  push 9  sub  set m
+  end
+  get era  push 400  mul  get yoe  add  push 2000  add  set y
+  get m  push 2  le
+  if
+    get y  push 1  add  set y
+  end
+  get out  get y  push 100  div  call put2  set p
+  get p  get y  call put2  set p
+  get p  get m  call put2  set p
+  get p  get d  call put2  set p
+  get p  push 0  store8
+  push 8
+end
+
+// three letters of a name table at a: entry i
+func put3 -> i32
+  param addr
+  param a
+  param i
+  get addr  get a  get i  push 3  mul  add  load8  store8
+  get addr  push 1  add  get a  get i  push 3  mul  add  push 1  add  load8  store8
+  get addr  push 2  add  get a  get i  push 3  mul  add  push 2  add  load8  store8
+  get addr  push 3  add
+end
+
+// Called before each paint.
+export func clock_tick
+  local sec
+  local p
+  local t
+  local z
+  local doe
+  local yoe
+  local doy
+  local mp
+  local d
+  local m
+  call local_now  set t
+  get t
+  if
+    // the time of day, then the weekday, day and month (days to the
+    // calendar: the usual civil-from-days arithmetic, from 1 Mar 2000)
+    get t  push 86400  mod  set sec
+    push OUT  get sec  push 3600  div  call put2  set p
+    get p  push 58  store8
+    get p  push 1  add  get sec  push 60  div  push 60  mod  call put2  set p
+    get p  push 58  store8
+    get p  push 1  add  get sec  push 60  mod  call put2  set p
+    get p  push 10  store8
+    get p  push 1  add  set p
+    get t  push 86400  div  set z
+    get p  push DAYS  get z  push 4  add  push 7  mod  call put3  set p
+    get p  push 32  store8
+    get z  push 10957  sub  push 60  sub  set z
+    get z  push 146097  mod  set doe
+    get doe  get doe  push 1460  div  sub  get doe  push 36524  div  add  get doe  push 146096  div  sub  push 365  div  set yoe
+    get doe  push 365  get yoe  mul  get yoe  push 4  div  add  get yoe  push 100  div  sub  sub  set doy
+    push 5  get doy  mul  push 2  add  push 153  div  set mp
+    get doy  push 153  get mp  mul  push 2  add  push 5  div  sub  push 1  add  set d
+    get mp  push 10  lt
+    if
+      get mp  push 3  add  set m
+    else
+      get mp  push 9  sub  set m
+    end
+    get p  push 1  add  get d  call put2  set p
+    get p  push 32  store8
+    get p  push 1  add  push MONTHS  get m  push 1  sub  call put3  set p
+    push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+    return
+  end
+  call host_time_ms  push 1000  div  set sec
+  push OUT  get sec  push 3600  div  push 24  mod  call put2  set p
+  get p  push 58  store8
+  get p  push 1  add  get sec  push 60  div  push 60  mod  call put2  set p
+  get p  push 58  store8
+  get p  push 1  add  get sec  push 60  mod  call put2  drop
+  push SELF  push BLOCK  push OUT  push 8  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 1                              
+// x: 592                               
+// y: 24                                
+// w: 196                               
+// h: 100                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 86 140 255              
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 6                              
+// shadow_size: 0                       
+// shadow_color: 0 0 0                  
+// bg: 30 30 50                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 1000                       
+// align: center                        
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// tz: -420                             

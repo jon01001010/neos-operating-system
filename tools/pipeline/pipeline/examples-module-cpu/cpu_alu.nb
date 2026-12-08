@@ -1,0 +1,94 @@
+// name: cpu_alu
+// version: 2
+// category: cpu
+// description: ALU for the module-CPU
+// public: cpu_alu_add cpu_alu_sub cpu_alu_mul cpu_alu_div cpu_alu_mod cpu_alu_and cpu_alu_or cpu_alu_xor cpu_alu_shl cpu_alu_shr
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose ALU for the module-CPU
+
+export func cpu_alu_add -> i32
+  param a
+  param b
+  get a
+  get b
+  add
+end
+
+export func cpu_alu_sub -> i32
+  param a
+  param b
+  get a
+  get b
+  sub
+end
+
+export func cpu_alu_mul -> i32
+  param a
+  param b
+  get a
+  get b
+  mul
+end
+
+export func cpu_alu_div -> i32
+  param a
+  param b
+  get a
+  get b
+  div
+end
+
+export func cpu_alu_mod -> i32
+  param a
+  param b
+  get a
+  get b
+  mod
+end
+
+export func cpu_alu_and -> i32
+  param a
+  param b
+  get a
+  get b
+  and
+end
+
+export func cpu_alu_or -> i32
+  param a
+  param b
+  get a
+  get b
+  or
+end
+
+export func cpu_alu_xor -> i32
+  param a
+  param b
+  get a
+  get b
+  xor
+end
+
+export func cpu_alu_shl -> i32
+  param a
+  param b
+  get a
+  get b
+  shl
+end
+
+export func cpu_alu_shr -> i32
+  param a
+  param b
+  get a
+  get b
+  shr
+end

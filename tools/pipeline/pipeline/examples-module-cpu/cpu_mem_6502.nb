@@ -1,0 +1,67 @@
+// name: cpu_mem
+// version: 3
+// category: cpu
+// description: program memory holding a 6502 sum-1-to-10 program
+// public: cpu_mem_init cpu_mem_load8
+// memory: 1
+// requires:
+// init: cpu_mem_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose Round 6: 6502 program memory — sum 1..10 = 55
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_mem — 6502 program: sum 1..10
+// ══════════════════════════════════════════════════════════════════════
+//
+// 6502 assembly:
+//   LDA #0       ; A = 0   (sum)
+//   LDX #1       ; X = 1   (counter)
+//   CLC          ; clear carry
+//   loop:
+//     STX $00    ; mem[0] = X
+//     ADC $00    ; A = A + mem[0] (+ carry)
+//     INX        ; X++
+//     CPX #11    ; compare X with 11
+//     BNE loop   ; if X != 11, branch back
+//   BRK          ; halt
+//
+// Bytes:
+//   0:   A9 00       LDA #0
+//   2:   A2 01       LDX #1
+//   4:   18          CLC          ; loop @ addr 4
+//   5:   86 00       STX $00
+//   7:   65 00       ADC $00
+//   9:   E8          INX
+//   10:  E0 0B       CPX #11
+//   12:  D0 F6       BNE -10 (back to addr 4: PC after fetch=14; 14-10=4) ✓
+//   14:  00          BRK
+//
+// Final state: A = 1+2+3+...+10 = 55, X = 11
+
+export func cpu_mem_init
+  push 0   push 0xA9  store8     // LDA #0
+  push 1   push 0x00  store8
+  push 2   push 0xA2  store8     // LDX #1
+  push 3   push 0x01  store8
+  push 4   push 0x18  store8     // CLC
+  push 5   push 0x86  store8     // STX $00
+  push 6   push 0x00  store8
+  push 7   push 0x65  store8     // ADC $00
+  push 8   push 0x00  store8
+  push 9   push 0xE8  store8     // INX
+  push 10  push 0xE0  store8     // CPX #11
+  push 11  push 0x0B  store8
+  push 12  push 0xD0  store8     // BNE
+  push 13  push 0xF6  store8     // rel -10
+  push 14  push 0x00  store8     // BRK
+end
+
+export func cpu_mem_load8 -> i32
+  param addr
+  get addr
+  load8
+end

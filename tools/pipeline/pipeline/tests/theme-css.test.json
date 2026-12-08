@@ -1,0 +1,13 @@
+{
+  "name": "theme-css-end-to-end",
+  "description": "Full CSS frontend: theme.css → css2pars → parstype → pars2nb → nbasm → nbrun. Calls card_bg, card_width, button_bg and asserts the values match the CSS source. Catches regressions anywhere in the CSS pipeline.",
+  "pipeline": [
+    "cp examples-css/theme.css $WORK/",
+    "node css2pars.js $WORK/theme.css > $WORK/theme.pars.json",
+    "node parstype.js $WORK/theme.pars.json > $WORK/theme.typed.json",
+    "node pars2nb.js $WORK/theme.typed.json --module=theme --description='CSS-derived theme' > $WORK/theme.nb",
+    "node nbasm.js $WORK/theme.nb > $WORK/theme.json"
+  ],
+  "run": "node -e \"const { loadModule, runFunction } = require('./nbrun.js'); const registry = {}; const mod = loadModule('$WORK/theme.json', registry); const vm = { registry, modules: [mod], caller_memory: null }; const cardBg = runFunction(vm, registry['card_bg'], []); const cardW = runFunction(vm, registry['card_width'], []); const buttonBg = runFunction(vm, registry['button_bg'], []); if (cardBg !== 0xffffff) { console.error('FAIL card_bg=' + cardBg.toString(16) + ' expected ffffff'); process.exit(1); } if (cardW !== 320) { console.error('FAIL card_width=' + cardW); process.exit(1); } if (buttonBg !== 0x4488ff) { console.error('FAIL button_bg=' + buttonBg.toString(16)); process.exit(1); } console.log('css-ok ' + cardBg.toString(16) + ' ' + cardW + ' ' + buttonBg.toString(16));\"",
+  "expect_stdout": "css-ok ffffff 320 4488ff"
+}

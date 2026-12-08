@@ -1,0 +1,249 @@
+// cas9: 1
+// name: devices
+// version: 1
+// category: system
+// description: display, SD card, keyboard, mouse and USB devices
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: devices_tick
+// public: devices_tick
+// host:
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern i32 host_card_stat(i32)
+// extern i32 host_input_stat(i32)
+// extern i32 host_usb_device(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// Everything shown is asked for through host calls each time the
+// window is painted: the display size, the SD card, what the keyboard
+// and mouse paths are doing, and one line per device the USB stack has
+// found (its kind and its vendor:product ids). When the board has no
+// working USB controller, as under QEMU, the list says so.
+//
+// The text is written as "label<tab>value" lines into the working
+// block ~screen, which the footer asks to be shown and repainted every
+// second. This module draws nothing itself.
+
+const LINE 64
+const OUT 1024
+
+string SELF "devices"
+string BLOCK "~screen"
+string L_DISP "display"
+string L_CARD "sd card"
+string L_KEYS "usb keys"
+string L_MOUSE "usb mouse"
+string L_USB "USB devices"
+string X " x "
+string C_NONE "none"
+string C_FAT "FAT"
+string C_MB " MB"
+string U_OK "found"
+string U_LOOK "looking"
+string U_NONE "no USB controller"
+string U_WAIT "not started yet"
+string U_EMPTY "nothing attached"
+string INDENT "  "
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// write n in decimal at addr; returns the address after the last digit
+func putnum -> i32
+  param addr
+  param n
+  local div
+  local started
+  local d
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get addr  get d  push 48  add  store8
+      get addr  push 1  add  set addr
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+  get addr
+end
+
+// append text at addr; returns the address after it
+func put -> i32
+  param addr
+  param text
+  get addr  get text  call scpy  get addr  add
+end
+
+// write "label<tab>" at addr; returns the address after the tab
+func label -> i32
+  param addr
+  param text
+  get addr  get text  call put  set addr
+  get addr  push 9  store8
+  get addr  push 1  add
+end
+
+// end the line at addr; returns the address after the newline
+func nl -> i32
+  param addr
+  get addr  push 10  store8
+  get addr  push 1  add
+end
+
+// the words for a USB path state (0 found, -1 no controller, -2 looking)
+func state_text -> i32
+  param s
+  get s  eqz
+  if
+    push U_OK  return
+  end
+  get s  push -1  eq
+  if
+    push U_NONE  return
+  end
+  get s  push -2  eq
+  if
+    push U_LOOK  return
+  end
+  push U_WAIT
+end
+
+// Called before each paint.
+export func devices_tick
+  local p
+  local s
+  local i
+  local l
+  push OUT  push L_DISP  call label  call host_draw_width  call putnum  set p
+  get p  push X  call put  call host_draw_height  call putnum  call nl  set p
+
+  get p  push L_CARD  call label  set p
+  push 0  call host_card_stat  set s
+  get s  eqz
+  if
+    get p  push C_NONE  call put  set p
+  else
+    get p  push 1  call host_card_stat  call putnum  set p
+    get p  push C_MB  call put  set p
+    get p  push 44  store8
+    get p  push 1  add  push 32  store8
+    get p  push 2  add  push C_FAT  call put  get s  call putnum  set p
+  end
+  get p  call nl  set p
+
+  // the keyboard and the mouse; with no controller the mouse path is
+  // never started, so it is reported as the keyboard's is
+  push 0  call host_input_stat  set s
+  get p  push L_KEYS  call label  get s  call state_text  call put  call nl  set p
+  get s  push -1  ne
+  if
+    push 6  call host_input_stat  set s
+  end
+  get p  push L_MOUSE  call label  get s  call state_text  call put  call nl  set p
+
+  get p  call nl  push L_USB  call put  set p
+  push 0  call host_input_stat  set s
+  get s  push -1  eq  get s  push -99  eq  or
+  if
+    get p  call nl  push INDENT  call put  get s  call state_text  call put  set p
+  else
+    block loop
+      get i  push 32  ge  branch 1
+      get i  push LINE  push 40  call host_usb_device  set l
+      get l  push 0  lt  branch 1
+      get p  call nl  push INDENT  call put  push LINE  call put  set p
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get i  eqz
+    if
+      get p  call nl  push INDENT  call put  push U_EMPTY  call put  set p
+    end
+  end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 420                               
+// h: 190                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 1000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

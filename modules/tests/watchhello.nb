@@ -1,0 +1,95 @@
+// cas9: 1
+// name: watchhello
+// version: 1
+// category: test
+// description: the first NEos module on the watch: calls math by name through the kernel
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: watchhello_run
+// host:
+// extern i32 abs_i(i32)
+// extern i32 clamp_i(i32, i32, i32)
+// extern i32 host_time_ms()
+//
+// watchhello_run returns clamp_i(abs_i(-42), 0, 10) = 10 when the calls
+// to math (another module) go through the kernel, and 20 if the clock
+// also answers (host_time_ms >= 0).
+
+export func watchhello_run -> i32
+  local r
+  push 0  push 42  sub  call abs_i
+  push 0  push 10  call clamp_i  set r
+  call host_time_ms  push 0  ge
+  if
+    get r  push 10  add  set r
+  end
+  get r
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

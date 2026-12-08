@@ -1,0 +1,27 @@
+# p44: setjmp/longjmp
+i through 0
+i through 1
+i through 5
+i through 20
+i zero
+i nested 0 0
+i nested 3 0
+i nested 3 1
+i nested 0 1
+i via_pointer 0 41
+i via_pointer 1 5
+i via_pointer 0 -3
+i looping 0
+i looping 1
+i looping 10
+i levels_test 0 0
+i levels_test 5 5
+i levels_test 5 0
+i levels_test 8 3
+i levels_test 20 19
+i nojump 21
+i stack_back 0
+i stack_back 3
+i stack_back 12
+i through 3
+i nested 7 1

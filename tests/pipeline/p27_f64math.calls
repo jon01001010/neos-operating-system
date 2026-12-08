@@ -1,0 +1,63 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (d double, f float, l 64-bit, i 32-bit)
+l add ddd 0.1 0.2
+l add ddd 1e308 1e308
+l add ddd inf -inf
+l add ddd -0 0
+l add ddd -0 -0
+l add ddd 5e-324 5e-324
+l add ddd 9007199254740992 1
+l add ddd 9007199254740992 3
+l add ddd nan 1
+l sub ddd 1 0.9
+l sub ddd 0.3 0.1
+l sub ddd 1e-310 2e-310
+l sub ddd inf inf
+l sub ddd 0 0
+l mul ddd 0.1 3
+l mul ddd 1e200 1e200
+l mul ddd 1e-200 1e-200
+l mul ddd -0 5
+l mul ddd inf 0
+l mul ddd 1.0000000000000002 1.0000000000000002
+l mul ddd 2.2250738585072014e-308 0.5
+l dvd ddd 1 3
+l dvd ddd 2 3
+l dvd ddd 1 0
+l dvd ddd -1 0
+l dvd ddd 0 0
+l dvd ddd 1 -0
+l dvd ddd 1e308 1e-10
+l dvd ddd 22 7
+l neg dd 0
+l neg dd -0
+l neg dd 3.25
+l neg dd -inf
+l absd dd -2.5
+l absd dd 7
+l absd dd -0
+l horner dd 0
+l horner dd 1
+l horner dd -1.5
+l horner dd 2.718281828459045
+l horner dd 1e10
+l harmonic di 1
+l harmonic di 10
+l harmonic di 1000
+l prod di 50
+l kahan di 10
+l kahan di 1000
+l mixed diif 7 10 0.1
+l mixed diif -3 4294967295 -2.5
+l powi ddi 1.0000001 1000
+l powi ddi 2 1023
+l powi ddi 2 1024
+l powi ddi 0.5 1074
+l powi ddi -3 15
+l accumulate dd 1
+l accumulate dd 2
+l accumulate dd -0.75
+l accumulate dd 1e300
+l sign_of id -0
+l sign_of id 1e-320
+l sign_of id -inf
+l sign_of id nan

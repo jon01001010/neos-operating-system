@@ -1,0 +1,168 @@
+// cas9: 1
+// name: livewall
+// version: 0
+// category: stub
+// description: the wallpaper changing, and moving: a GIF-style loop, or a program drawing it live
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| A changing and moving wallpaper (the person, 2026-12-04: "wallpaper
+//| changing and even animations for it. Simple gif type loop or more.
+//| Dynamic even constantly changing.").
+//|
+//| Today: wallpaper.nb draws a gradient (bg_top, bg_bot) and one still
+//| picture module (footer `picture`, angel), drawn by its decoder.
+//|
+//| 1 CHANGING: footer `pictures: a b c` and `change` (minutes, 0 never):
+//|   the next one when the home screen shows again after that time (no
+//|   timer of its own: the quietest machine), or `change: boot`.
+//| 2 MOVING, ANY DRAWING MODULE: `picture` may name a module that draws
+//|   itself with a tick (an Opcode program, as the faces and examples:
+//|   starfield, bouncing work today as windows); wallpaper draws it as
+//|   the background at its interval. One mechanism with the faces.
+//|   Runs only while the background shows (not under a full window,
+//|   not with the screen off): nothing runs that is not seen.
+//| 3 GIF LOOPS: gif.nb, a decoder from existing C (lecram's gifdec,
+//|   public domain) through tools/pipeline/c2nb.sh; filetypes gains
+//|   gif; a .gif dropped in DROP becomes a picture module (wrap.nb) whose
+//|   frames loop at their own delays; png.nb stays for stills.
+//| 4 LIVE: a program that changes all the time (plasma, a clock sky,
+//|   weather from the weather app, the time of day's colours).
+//| 5 A LIVING SCENE (the person: "a tree that grows from start lives
+//|   through seasons drops seeds dies seed grows wind and rain. All of
+//|   it."): scene.nb (a drawing module, the wallpaper's picture):
+//|   - the tree from a seed: its shape grown by rules (an L-system:
+//|     trunk, branches, twigs, leaves), each seed carrying its own
+//|     numbers (branch angle, length, leaf colour, lifespan) a little
+//|     changed from its parent's: generations differ, slowly drift.
+//|   - its life: seed, sprout, sapling, tree, old, dead (falls, rots);
+//|     seeds dropped in autumn, some take, the next tree grows there.
+//|   - seasons from the real date (clock.nb; the person's place):
+//|     spring buds, summer green, autumn colours and falling leaves,
+//|     bare winter, snow; day and night from the time.
+//|   - weather: wind sways branches, rain, snow; from the weather app
+//|     when it has the real weather, else made up for the season.
+//|   - time: footer `speed` (1 = a real year a year; e.g. 365 = a year
+//|     a day); a life of years shown in weeks if wanted.
+//|   - QUIET: see WHEN IT RUNS below (paused until something is
+//|     dirty); its state (the seeds' numbers, ages) kept in a
+//|     block, so a restart keeps the same tree.
+//|   - drawn with host_draw (lines, polygons, rectangles), redrawn only
+//|     where it moved (leaves, rain); a still frame between gusts.
+//| THE MODEL (the person, 2026-12-05: "look at games repo for
+//|   everpixel, thats the sort of thing, just smaller scale and less
+//|   mem"; "a quick weather check and the desktop reflects it"):
+//|   jon01001010/games, everpixel/ (JS, ~400 KB): a falling-pixel
+//|   world, every cell simulated (material, temperature, life), all
+//|   rules in a data table, editable while it runs: water cycle
+//|   (evaporate, clouds, rain, snow), wind as a coarse field of air
+//|   cells, plants that drink, grow to the light, root, shed seeds the
+//|   wind carries, sprout on wet ground, wither, rot.
+//|   The scene is that, small:
+//|   - big cells: 4x4 screen pixels a cell (the Pi 1024x600 -> 256x150,
+//|     38k cells; the watch 410x502 -> 102x125, 13k), 2 bytes a cell
+//|     (material, temperature/life): ~25-80 KB; wind one cell per 8x8.
+//|   - a few materials: air, soil, rock, water, rain, snow, cloud, seed,
+//|     root, wood, leaf, dead; their rules in the module's footer (one
+//|     cas10 key each, as everpixel's table: change a number, the world
+//|     follows: ONE PLACE PER BEHAVIOUR).
+//|   - only what moves is worked: a list of active cells (falling,
+//|     growing, wet); a settled scene costs nothing; a few steps a
+//|     second, not 60.
+//|   - the weather: the weather app (Open-Meteo through http.nb, made
+//|     on the watch) asked once when the home screen shows, at most
+//|     hourly: rain, snow, wind speed and direction, temperature, day
+//|     or night -> clouds, rain, snow and wind in the scene.
+//| WHEN IT RUNS (the person, 2026-12-05: "like it but not exactly.
+//|   That sort of continuing physics. Only when user is there doing
+//|   anything tho. Paused until some dirty"): not a copy of everpixel,
+//|   its kind of ongoing physics. The world steps only while the
+//|   person is there and acting (a key, a click, the pointer, a touch:
+//|   the same "user acts" signal host_on_change uses) and for a few
+//|   seconds after (footer `awake_s`); then it stops on its frame:
+//|   no steps, no drawing, no CPU. It wakes when something makes it
+//|   dirty: the person acts again, the weather it asked for changed,
+//|   a window moved off it, the screen came back on. Paused, it holds
+//|   its cells as they are (the physics does not run ahead); only the
+//|   slow things (season, the tree's age) follow the clock when it
+//|   wakes.
+//| Measure first: a full repaint a frame under the icons (Pi QEMU and
+//| watch QEMU, -DNEOS_FRAME_TRACE); redraw only what changed where the
+//| program can say so; the watch's battery (power.nb dims as now).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

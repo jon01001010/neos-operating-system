@@ -1,0 +1,228 @@
+// cas9: 1
+// name: instances
+// version: 0
+// category: stub
+// description: every NEos different below its text: names, rights, the seal
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Making every NEos different (the person, 2026-12-06; the design note
+//| NEOS-DIFFERENT-INSTANCES-pros-cons.md, from the fresh-eyes review of
+//| 8a3f9a1, its findings F1-F8). The idea: what people share is NB
+//| text; every device turns it into what runs, so everything below the
+//| text can differ per device and per boot without changing a file.
+//|
+//| FIRST: the review's small fixes, whatever is chosen here: F1
+//| (hardware rights read from the footer), F4 (4 bytes past the operand
+//| stack), F6 (budget restarts per call), F7 (unchecked footer write),
+//| then F5 (native stack floor). Diversity raises an attack's cost; it
+//| never stands in for a fix.
+//|
+//| NAMES (DECIDED, the person: "no modules need to have the same name";
+//| replaces the note's option 1, the kernel keying functions by
+//| (domain, name)). Two rules in the loader, no kernel change:
+//| 1 A module's name is unique. A second module with a name already
+//|   loaded is refused; "not loaded, and why" says "name taken by X".
+//|   A module is replaced only through its own update path (the update
+//|   merge, the forge replacing what it made), never by a new file
+//|   with the same name.
+//| 2 A module from outside (not the system's) exports only
+//|   <its name>_... functions. With rule 1, two modules can never offer
+//|   the same function: a foreign file cannot offer api_set_key and
+//|   receive the system's call (F2). The system already finds a foreign
+//|   function only by that prefix (2026-11-29); this makes it a rule at
+//|   load. System modules keep their old names (api_say, term_print,
+//|   host_*); duplicates among them are refused.
+//| Squatting: a foreign `weather` that came first makes the real one
+//| refused; the person sees "name taken by a FOREIGN module" and
+//| chooses. Better than either one silently winning.
+//|
+//| RIGHTS (the note's option 2): the header's `// extern` lines are what
+//| a module may call; the header cannot be written by the module (the
+//| footer can: F1). A short default list (draw, the clock, its own
+//| memory; no card writes, no hardware) for what the agent or the forge
+//| writes, so ask_first 0 stays safe. host_call/host_post (a name as
+//| text at run time) need their own right. Hardware rights move to the
+//| header or a boot table, never the footer.
+//|
+//| THE SEAL (the note's option 3; DECIDED where the secret lives, the
+//| person: "can the password just be the key?"): NEos gets a password,
+//| the person's, never stored. Chosen way (B): the password makes a
+//| signing key; only its public half is on the card; installing a
+//| module signs its header (the password asked then); at boot the
+//| signatures are checked with the public half: no password, a quiet
+//| boot. A header without a valid signature is foreign, whatever it
+//| claims. The agent or a web page cannot install trusted code without
+//| the person typing the password.
+//| - The public half is written by the guard only, never through the
+//|   general card writes (else a system module could swap in its own).
+//| - Forgotten password: what is installed keeps working; only new
+//|   installs stop. A new password = a deliberate "trust this card
+//|   again" act that signs everything again.
+//| - The watch: signed on the Pi or the phone (send's pairing, paste).
+//| - Signing code: an Ed25519 module in NB (modules first), or Mbed
+//|   TLS's ECDSA while it is in the kernel. Password stretched with
+//|   PBKDF2 (or Argon2).
+//| - Its strength is the password's: a copied card can be guessed
+//|   against offline (outside the threat model: physical access).
+//| Not chosen (A): the password makes an HMAC key (crypto.nb, PBKDF2
+//| exist), but checking needs the key: the password at every boot.
+//|
+//| LATER (the note's 4-7): random placement of module memory and code,
+//| after the mapping is fixed (no privileged-executable data, guard
+//| pages) and F1 closed; the native compiler varying its layout
+//| (function order, padding; never instruction choice) only with the
+//| interpreter-vs-native tests run on several seeds; bytecode shuffle
+//| and a per-device kernel only if something calls for them. Each needs
+//| a plain repeatable mode and its seed in the boot log.
+//| The FPGA (roadmap 9): the domains, names and rights as gates.
+//|
+//| EVERY KERNEL DIFFERENT (the person: "like having a completely
+//| different os"): 1 kernelout (what leaves the C kernel becomes NB,
+//| compiled on the device, so it can differ); 2 the NB compiler varies
+//| order, padding, stack layout, registers, equivalent instructions
+//| (the interpreter-vs-native tests over many seeds); 3 memory, code,
+//| tables and stacks placed at random each boot (after W^X and guard
+//| pages); 4 the ~5k-line C core relocated (UEFI loads a relocatable
+//| image; the Pi a tiny first stage); 5 the kernel's function table:
+//| slots and the name hash keyed; 6 different code, not only layout:
+//| alternative modules for the same functions (two TLS, two TCP, two
+//| FAT, two JSON; the pipeline brings them), a call names only the
+//| function so each device may run a different provider; 7 the FPGA
+//| CPU with an instruction encoding of its own per device. Left the
+//| same everywhere: the design's logic and the shared modules' text
+//| (fixed only by the fixes, names, rights, the seal).
+//| PERSONAL NAMES (the person, 2026-12-06: "naming is part of security.
+//| Personal names make it"): an attack written for NEos names the
+//| things it goes after (MODULES/DESKTOP.NB, host_card_delete,
+//| term_run, CLAUDE.KEY). On a device where those names are the
+//| person's own, it names nothing. What can be named per device: card
+//| folders and files, module names, the functions modules call each
+//| other by. Still readable (fully inspectable): the person sees and
+//| chooses the names; only the names differ, not what they do.
+//| - The room for names: FAT's 8.3 (8 + 3 letters) is what fs/fat.c
+//|   writes today: a limit of the card code, not a rule. Long names
+//|   (FAT's long-name entries, written by fat.c, later the storage
+//|   module) give personal names their room.
+//| - What it holds against: an attack that does not read the device
+//|   first (a page, a FOREIGN module: they cannot list the card or the
+//|   system's functions). Not against something that can list them
+//|   (a system module, the agent): there the seal and rights hold.
+//| - THE TAG (the person: "something another couldn't know ... wrapped
+//|   up in the password. Suffix or prefix"): a few letters made from
+//|   the password (HMAC of the scramble key and "names"), put on every
+//|   name: desktop_k7qm2x, desktop_k7qm2x_pump. Proposed, to confirm:
+//|   - a suffix on the module's name: names still read and sort by
+//|     what they are; the <module>_ rule for functions keeps working
+//|     (the module's name includes the tag);
+//|   - put on at install, when the person types the password for the
+//|     seal anyway; the card holds the tagged names, so the boot needs
+//|     no password (as the seal);
+//|   - 8 letters (40 bits): guessing by calls is slow and seen: a
+//|     FOREIGN module has 1000 calls a second and every miss is a
+//|     refusal the guard counts; a few misses and it is stopped;
+//|   - never shown to a FOREIGN module or in a refusal's words; the
+//|     shared functions it may call are handed to it by the system;
+//|   - a new password = everything renamed (with the new seal).
+//|   Needs long names on the card for files (8.3 has no room).
+//| THE PASSWORD SCRAMBLES (the person: "the password is the scrambler
+//| of the kernel params"): from the password and a salt on the card,
+//| two keys, one way each: the signing key (the seal) and the scramble
+//| key (which variants, the table key, the compiler's layout). Same on
+//| every boot of one device (reproducible, compiled code could be kept),
+//| different on every device. Where the boot gets it, to decide: typed
+//| at boot (a login: the Pi, the PineTab2), held in the chip (the
+//| watch's eFuse HMAC key, unreadable by software; maybe the RK3566's
+//| OTP), or the derived seed on the card read by the kernel before any
+//| module and never by modules (weakest; inside the threat model).
+//| Placement stays per boot from the hardware random generator, so a
+//| leaked address lasts one boot, not until the password changes. The
+//| seed goes to the serial port only (replaying a failure).
+//| REPRODUCIBLE (the person: "I could reproduce another system if I had
+//| the password"): yes, the password + the card's salt rebuild that
+//| device's scramble and its signing key. Wanted: a dead board rebuilt
+//| on new hardware, the person's own device reproduced in QEMU, a card
+//| moved with no "trust again" step. The cost: the password is the
+//| master key (it must be a strong one). Limits: placement stays per
+//| boot (the password gives what the device is, not where things sit).
+//| DECIDED (the person: "if someone has the device and the password it
+//| was all already over anyway"): password + card on every device, no
+//| chip-held part (it guarded only a case already lost).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Every NEos different: unique names, header rights, the password seal (after F1-F7)

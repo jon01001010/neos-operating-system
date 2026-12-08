@@ -1,0 +1,16 @@
+i primes_below 2
+i primes_below 100
+i primes_below 1000
+i find_pair 12
+i find_pair 391
+i find_pair 7
+i search 1
+i search 14
+i search 20
+i search 21
+i collatz 1
+i collatz 27
+i collatz 97
+i triangle 1
+i triangle 10
+i triangle 37

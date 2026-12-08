@@ -1,0 +1,161 @@
+// cas9: 1
+// name: recovery
+// version: 0
+// category: stub
+// description: the whole system saved, encrypted, anywhere; restored as it was
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| RECOVERY IMAGE (the person, 2026-12-06: "an on card partition with
+//| full save ... encoded with a password that doesn't have to match the
+//| other, a recovery image"; "doesn't have to be on card, depending on
+//| size can be anywhere"). Beside the journal: a full copy (kernel,
+//| every module with its footer and blocks, the papers), encrypted and
+//| authenticated (AES-GCM, or AES + HMAC) with a key stretched from a
+//| RECOVERY password, separate from the main one (the instances stub).
+//| - Anywhere: it protects itself, so it may sit on untrusted storage:
+//|   a partition on the card (written only by the guard or the restore
+//|   step, never a module; normal writes reach volume 0 only), another
+//|   card, a USB stick, the watch's TF card, a computer, a server, the
+//|   cloud (the person: "cloud or any trusted area"; sent with http.nb,
+//|   HTTPS PUT/GET). The place need not be trusted to keep it secret or
+//|   unchanged (the image does that); only to keep it there (available).
+//|   Where is a matter of size. Off the card also covers a dead card
+//|   (the 2026-12-03 black screen was the card itself).
+//| - It holds secrets (the agent's key block): never unencrypted.
+//| - Main password forgotten: the recovery password restores; the
+//|   restore is the "trust this card again" act (a new main password,
+//|   everything signed again). Main password learned by someone: the
+//|   image stays closed to them. Both lost: gone.
+//| - Restore runs when NEos itself is broken: a small early step (the
+//|   desktop failed to load, or a key held at boot) that asks only the
+//|   recovery password, decrypts, writes back. UEFI devices: its own
+//|   boot entry. From the card or a USB stick first; from the network
+//|   only later (the restore step would need the network).
+//| - Saves: when the person asks, and before an update; the last few
+//|   kept (a few hundred MB holds several: the system is tens of MB).
+//| - With room (the person: "anywhere, 1-2 TB and it can have
+//|   everything"): keep EVERYTHING, never thin out: every save, every
+//|   version of every module, the whole journal, pictures and documents,
+//|   every device (Pi, watch, PineTab2) in one place. Stored as
+//|   encrypted pieces named by their content (restic's and borg's way:
+//|   a piece already there is not sent again), so after the first full
+//|   copy each save sends only what changed (a few KB to a few MB).
+//|   Restore to any point in time, on any device. 1-2 TB is decades of
+//|   this system's changes.
+//| - MODULAR (the person: "the entire save can be modular"): the unit is
+//|   the module, as everywhere in NEos. Each module (its text, footer,
+//|   blocks) is its own encrypted piece, listed by name, version (cas9)
+//|   and date. So restore one module (a face from two years ago), one
+//|   device's set, or everything; mix times (today's system, last
+//|   month's notes). The places are modules too: each provides the same
+//|   few functions (put a piece, get a piece, list), one for the card,
+//|   a USB stick, a computer, the cloud; a new place is a new module,
+//|   nothing else changes (one place per behaviour).
+//| - THE RESTORE IS THE WHOLE SYSTEM AS SAVED (the person: "the restore
+//|   is the exact os as it was when saved. All of it"): kernel, firmware,
+//|   config, every module, footers, trust marks; never a mix of times.
+//|   So no old-module-in-a-new-system checks. Pieces stay per module
+//|   only so a save sends what changed. Left to get right:
+//|   * keys: the recovery password unlocks a master key that encrypts
+//|     the pieces (a new password rewraps one key, not 2 TB); lost
+//|     recovery password = all of it gone: written down somewhere safe.
+//|   * in two or more places; the device's login there may add and
+//|     list, never delete (a compromised device cannot wipe history).
+//|   * a small restore kit beside the image, unencrypted, no secrets
+//|     (kernel, network, the place module): the network a restore
+//|     needs is inside the image it restores.
+//|   * pieces named by a keyed hash (the storage cannot tell which
+//|     public modules are there); the restore lists the points by date,
+//|     the newest checked (the storage could hide it).
+//|   * a compromise saved is restored too: keep older points, restore
+//|     to before it.
+//|   * up to date (the person: "a second when dirty, user chooses when
+//|     the backup backs up: hour, min, week"; "the max changes are
+//|     always going to be small"): footer `backup_every`: second,
+//|     minute, hour, day, week (plus before an update and when asked).
+//|     It runs only when dirty: the first change starts the wait, the
+//|     save sends what changed since the last one, then nothing runs
+//|     until the next change (no sweeps, no timer while clean). Each
+//|     save is small (a few keys and lines). Lost at most: one step.
+//|   * Mbed TLS's AES-GCM (proven code, never our own crypto); the
+//|     format and the restore module kept beside it as readable text;
+//|     a restore tried in QEMU now and then.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Recovery: the whole system saved encrypted anywhere (cloud, USB, card), own password

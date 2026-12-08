@@ -1,0 +1,141 @@
+// cas9: 1
+// name: trash
+// version: 0
+// category: stub
+// description: a trash can: a deleted module is moved there, not erased, until the trash is emptied
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Trash can
+//|
+//| Today deleting is for good: host_mod_delete unloads a module and
+//| erases its file (allowed only for the categories a module's
+//| `may_delete:` lists; the folder module deletes folders). Nothing
+//| can be brought back.
+//|
+//| Wanted:
+//| - Delete moves the file to a TRASH folder on the card (the kernel
+//|   unloads the module and renames the file; nothing is erased).
+//|   The file keeps its footer, so a restore puts it back as it was:
+//|   its window place, its group (folders), its data blocks.
+//|   A note of when and from where (MODULES, or a folder) is kept
+//|   with it.
+//| - The trash window lists what is in it, newest first: name, kind
+//|   (category), when deleted, size. Click one: Restore, or Delete
+//|   for good. EMPTY clears it all (asked twice, as power does).
+//| - A trash icon on the desktop: empty or full (its icon changes
+//|   with the count, event-driven, no polling). Drag an icon onto it
+//|   to delete that module; drag one out of its window to restore.
+//| - Keys: Delete on a selected desktop icon sends it to the trash.
+//| - Emptied by itself only if asked: footer `keep_days: 30`, or a
+//|   size limit, checked when the trash changes or at boot.
+//| - Not trashable: modules the system keeps (unload: no), the trash
+//|   itself, the kernel's own services.
+//| - Files the update replaces are not trash (the update merge
+//|   handles those); a module removed by an update could go there.
+//|
+//| The order of a delete (wanted 2026-11-25):
+//|   1 CHECK it is not needed. The kernel knows every module's
+//|     exported functions and every module's externs (calls by
+//|     name). A module is needed if another loaded module calls a
+//|     function that only it provides (wifi calls wl_* in cyw43,
+//|     cyw43 calls sdio_*), if it is the session (desktop_pump), or
+//|     if the system keeps it (unload: no). Then the trash says who
+//|     needs it and does nothing; a second, explicit "delete anyway"
+//|     could trash the users too, listed first.
+//|     A module only some module's text names (a group, a slice
+//|     named by frame_slice, a decoder) is listed as a warning.
+//|   2 UNREGISTER it: the kernel unloads it (its functions leave the
+//|     registry, its windows close), as tasks' unload does; if it is
+//|     busy on another core, wait and try again, never force.
+//|   3 MOVE the file to TRASH, only after the unload worked. If the
+//|     move fails, load it again so nothing is lost.
+//| PROVEN in QEMU 2026-11-25 while the system ran: call cn_count
+//| = 0; call host_mod_unload "canary" = 0; call cn_count: "no one
+//| module provides that function"; load canary (registers the card's
+//| file again): ok; call cn_count = 0. Not yet tried on the Pi.
+//| Restore is the reverse: move back, register, then its users work
+//| again (calls go by name, so nothing else changes).
+//|
+//| Kernel: one host function, host_mod_trash(name) (move instead of
+//| erase) and host_mod_restore(name); may_delete rules as today.
+//| Goes with filesort (folders, search: the trash is one more place
+//| a module can be) and forgeexport (a trashed module exported).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: A trash can: deleted modules kept until emptied, restore with one click

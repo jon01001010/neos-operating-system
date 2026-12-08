@@ -1,0 +1,143 @@
+// cas9: 1
+// name: bitstream_test
+// version: 2
+// category: test
+// description: checks the bitstream module; bits_run_test returns 42118 when it works
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: bits_run_test
+// host:
+// extern void bits_init(i32)
+// extern void bits_set_byte(i32, i32)
+// extern i32 bits_read(i32)
+// extern i32 bits_peek(i32)
+// extern void bits_skip(i32)
+// extern void bits_align()
+// extern i32 bits_left()
+// extern i32 bits_eos()
+//
+// The bytes AC 12 34. AC is 10101100: lowest bit first that is
+// 0,0,1,1,0,1,0,1, so three bits read as 4 and the next five as 21.
+// Then 12 is read whole (18). The result is 4*10000 + 21*100 + 18, and
+// 0 if peeking, skipping, aligning or the end test went wrong.
+
+export func bits_run_test -> i32
+  local r1
+  local r2
+  local r3
+  local ok
+  push 0  push 172  call bits_set_byte
+  push 1  push 18  call bits_set_byte
+  push 2  push 52  call bits_set_byte
+  push 3  call bits_init
+  push 1  set ok
+  push 3  call bits_peek  push 4  ne
+  if
+    push 0  set ok
+  end
+  push 3  call bits_read  set r1
+  push 5  call bits_read  set r2
+  push 8  call bits_read  set r3
+  // 34 is 00110100: two bits are 0, then skip one, align to the end
+  call bits_left  push 1  ne
+  if
+    push 0  set ok
+  end
+  push 2  call bits_read  push 0  ne
+  if
+    push 0  set ok
+  end
+  push 1  call bits_skip
+  push 3  call bits_read  push 6  ne
+  if
+    push 0  set ok
+  end
+  call bits_eos
+  if
+    push 0  set ok
+  end
+  call bits_align
+  call bits_eos  eqz
+  if
+    push 0  set ok
+  end
+  // past the end everything reads as 0
+  push 8  call bits_peek
+  if
+    push 0  set ok
+  end
+  get ok  eqz
+  if
+    push 0
+    return
+  end
+  get r1  push 10000  mul  get r2  push 100  mul  add  get r3  add
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

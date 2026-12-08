@@ -1,0 +1,162 @@
+// cas9: 1
+// name: testpic
+// version: 1
+// category: picture
+// description: a 64x48 test picture: gradient, shapes, every PNG line filter
+// format: png
+// decoder: png
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A picture. This file has no code: the data block `image` is a PNG
+// file (64x48, RGB, 8 bits, 2440 bytes) written as hexadecimal text, and
+// the header names the module that decodes and draws it. Made by
+// tools/png2nb.py.
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000000400000003008020000002e29eb
+//| 480000094f4944415478dadd9a715053471ec7376d9c63bcfcc1cdc01deb718a
+//| 155b6e8eb6e9939b3237714a3dc6c379cc0d5ea9874a35dad5462e2a684ea366
+//| 69c0a829a63d447ca004050141401f082a282022ea43232222a00992d58828b4
+//| c69a5ada72e5827880962404b82af79befbcd9d9fcf29bddf7dbcffe76330100
+//| f4f0c1bf5dc00f02f09d2bf8d60d7ce3011e7982875ee08137f8d20774f8827b
+//| 4270d70fdcf107b745800480d640d01204f4c1e07a08680a05d7c2c0d5707045
+//| 0c2e237049022e4a414d24382f0367e5e08c029c5682532a50ae062735a0341e
+//| 1c4f04479341911614a60136131cca0179f9e06001c82e06592520a30ca45782
+//| 7dd5209503293ab0bb0e2435805dcd60a701ec30827f99c0e7ed607b27f8cc0c
+//| b659c0962eb0b91bc4f0c0841ff9601ceb1530a1675ceb553031fa95577bc6af
+//| f8bdf3004ff5a0e397602c2ccabdba3fe6ff5ef07b3eec72818f05d0d2d3d3e3
+//| 06cd1ef02b4fd8e905ef7bc3761fd8e60b4d4278cb0f1afde14d113404c01b81
+//| b039083606c38610581f0aebc2606d38d489e1050439093c670d1209ab64b052
+//| 0e2b14b04c094fa860891a1ed3c0e2787824111624c3c35a989f067333614e0e
+//| 3c900f330be0fe6298f6bd0194416d25dc530d9339c8e860621d4c6880f1cdf0
+//| 0b03d418619c09aadbe1d64ea832c3580b5476c1e86ea8e081c9dff503f18808
+//| dca79847495512f953d494aa613acfab986f2b8df5b3763a0fb1d5460fd6b083
+//| d819bdd5deaa58393c887fb3a91f888dd25f6c4ffa769454054b279726191dba
+//| 851f0f73c892fb47255f1e9ced04c44f5fde68a9721c6411fbf761ee07af17af
+//| bd3937ce6e34ea1b3ef5c8857a28a01ef4424c757850f73ca9bb5ed41d6feab6
+//| 0f457ca95621d5e247e9fda9eb22aa2980ba16485d0da2ae04539743a84ba1d4
+//| c530aa269c3a2fa6ce22ea8c843add0b31552ea34ecaa95205755c491d555145
+//| 6aaa5043b1f1d4a1442acf0aabb33250db8cd41613b5b99d8ae9a43e3553d842
+//| 6deaa2367453eb79e05dcb00c4dcafdcfd3b460b31f75e947fb91d87e559f39c
+//| dd976f2ddcfa32413c02b307f1b40d03102f9eb83dd3325a88174f2dcd6cb1e3
+//| 30e3aff9ce8effe1d1592f0bc4cb99b0112460728aa22d22c6464cdacca7bf72
+//| a13b05f4fd5e88e9360fdae449dff2a28ddef44d1fdae04bdf10d2cd7e74a33f
+//| dd20a2eb03e8ba40ba3688d605d31742682e943e17465787d35562ba12d11512
+//| baac1762ba44461f93d3c50afa88922e50d187d574be86ce8da77312e9032381
+//| 988e35d24a131ddd4e2b3ae98d665a6ea1d775d1b26e7a0d0f843c188098fdb5
+//| fbdcb6d142cc0646cd2db107b166a1d310cb62fe8f2116ae1b80f803c1f682af
+//| 470bf107d34a0bf4f6207e9f751ae2aaf7860b714796e7189ca7edee047b37a7
+//| 2dc5e2e107bbb959c99ff0a3ed80a8838feeb9a0bb0274c715dd7643c403b57a
+//| a2162fa4f746d77d50932fba264457fdd0157f7459842e05a08b81a826089d0f
+//| 466743d09950743a0c9d0a47e5627412a152093a2e45472351910c15ca11ab40
+//| 8794284f850eaa51b60665c5a38c44949e8cf66951ea30f16d4031cde85303c2
+//| 46b4c98436b4a3f59de89f66b4d682a2bad0ea6eb4920756dc7f51d7d9056b97
+//| db7ff78d9fc7bed477e2dc84243ba3af4fd83cbce3b448f6026fb4d77573f4ba
+//| a016dd5f5a75b3a7fdb1b42a29ee8eeecf7775b3eee9de1fd19d58ede52e6ff9
+//| 19afb3cfa842bbdd2eacb684dbf8d8e4826f09b0d115dfb47678e01b9eb8d90b
+//| 377ae3061f5cef8beb84b8d60febfcf10511e602f0b9405c1d84ab82716508ae
+//| 08c56561f844382e11e36308174bf011292e88c48765385f8e73153847890fa8
+//| 70a61aefd7e0b478bc37116b93f11e2d4e4ec34c264eccc109f938be007f518c
+//| 352538ae0cab2bf1d66aace270ac0e2beb7074035634e38d062c37e275262c6b
+//| c76b3a71a419afb26069178ee8c6121e88bdf31c161dd1d37f17db348e7fd882
+//| db9a6f47ff7efcfcb03527eaa764ec981d41d6fbae2a63a4228f08115c31f3b7
+//| 6de529a672edadf2d4d6b2d445a229e122af05a2a9f3674e6b2ccf6828cfac2f
+//| cf12ce99ef10b8f8a280b3faa967f4af9dd64f3ba5f72ed74f3fa97fbd54ffc6
+//| 71bdcfa92d9f95086fe46fddc4ea7d0fe9dfccd3bf7550ff76b65e98a57f2743
+//| 4fa5eb672cf9c3c5e154e241eae9013c5eef732caaefc0497becab3b43f84cab
+//| 0bd32260f4aecc7537a6c983b9e6c95cede933abcbb373e8196483fbc54c2162
+//| 58097348cae4453207654cb69cc95230194a265dc5ec5333a91a2665b2c8604b
+//| 3e6d22abec3818992813b3ba9d59d9c9fcc3ccacb0309f7431cbba998f7920c5
+//| 38241cb7d19b4f87c6b326e29909f4b7077f224e2970085c42fa2c5bef77626e
+//| efe9e8f1bc345b0e558b139dabc4bc7eeb4bd57f8d37c89ec9c6304fdaa35942
+//| 4343fce1ea21e1f8fa7072ff77957d3c2895d6764c4ccc40ff939e3e2b6c6c72
+//| 08718dee359bc3fbb0c0fafc212fc496c392776b9c84f83973c8f40b839835f0
+//| d91b2e6cb3806d74651bdcd87a0fb6ce93ad1d1adce727356062361fb1b91236
+//| 47ca1e88643365ec7e399ba660f72a59ad8adda36693352cd347eac86464a526
+//| 36a29d9574b2cbcd2cb2b04bbb587137bb88078af543434c5343c2dad3978d9f
+//| 425c9ce710622d953de20494d4beede471da96f5ad2567aeadfdb26e32b6d417
+//| c39e834d88974a878463cdd449fd637b1e5cab9e303db85fb834d431c4a7a68f
+//| 1ce2c073a383d8611e5e18c45c139fbbe6c25d1570575cb9cb6edc250feea227
+//| 57339cea3bb83e88b96cc46549b80c29971ec9ed9371a9722e45c1ed5672492a
+//| 6e979adba9e1768caa12739f98b865eddcc79ddc1233b7d8c27dd4c52dece6e6
+//| f3c0a5c621e130cdf077587d7b06edad4b6ab31d57e2d5c123afc43be2c60862
+//| 5b6be98555e255114357e25da94356dc212af113a60b57fdcd31c4456f8c1ce2
+//| 906ae720f6329ce94fd33b2d65fded0043517f7b6e4bfed3b6212bc37be13243
+//| ba7d88d7a4b13617d8e399bdcfb4ddb61c6c8725f57c52e7426a0544e74a2eb8
+//| 11ce839cf324d55ea4ca9b54fa900a5f52262427fc48893f392622c501e44820
+//| 2908228783497e08c90d253961e44038c91493fdd66012b2574ab491648f8c24
+//| cb09a320894a92a022f16af2858668e2495c22512793ad5aa24a23b199449943
+//| a2f389a2806c2c26f212b2ae8cc82ac99a6a12c991553a22ad23110d44d24c96
+//| 1b083292a526226e278b3a49b8992cb090b02e32af9b84f240db9531bca1a64c
+//| 5ab2b22d651cffd963458776e7a4653fe79df83f15b39f7c8fd49e7900000000
+//| 49454e44ae426082
+// end image
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 216                               
+// h: 192                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 0                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: image                          
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

@@ -1,0 +1,248 @@
+// cas9: 1
+// name: notes
+// version: 3
+// category: app
+// description: a note pad; the text is the data block below; Save as makes a note of its own
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// button: notes_button
+// click: notes_click
+// public: notes_button notes_click
+// host:
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 doc_new(str)
+// extern i32 doc_open(str, str)
+// extern i32 doc_save_as(str, str)
+// extern i32 doc_module(str, out, i32)
+// extern i32 desktop_open(str)
+// extern i32 doc_files(str, out, i32)
+// extern i32 doc_list(str, i32, out, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+//
+// The text is the data block `notes`, and the footer says how to show
+// it: `view: text notes` tells winedit to present the block as text
+// that can be typed into (winedit writes it at each key).
+//
+// SAVING (doc.nb, the one way every editor keeps its work; the person,
+// 2026-12-06: "same thing save as outside note"). This pad is the
+// draft. The toolbar (footer `toolbar`):
+//   NEW       empties the pad (doc_new)
+//   SAVE-AS   the pad becomes a note of its own, named by its first
+//             line (as the IDE's name line), in the group `notebook`
+//             (a folder on the desktop); the pad is emptied and the new
+//             note opens. A saved note is typed into in its own window,
+//             as this one (doc_view: text text, doc_decoder: kernel).
+//   OPEN      the saved notes, a button each (doc_files: the one list
+//             of what an editor can open), and [ Back ]; a tap opens
+//             that note in its own window and the pad comes back.
+
+const BUF 1024
+const NAMEB 1200
+const NEWN 1300
+string SELF "notes"
+string B_NOTES "notes"
+string D_NAME "note"
+string K_VIEW "view"
+string V_TEXT "text notes"
+string V_LIST "show ~files"
+string B_FILES "~files"
+string HEAD "Open a note:"
+string NONE "(no saved notes yet)"
+string BACK "[ Back ]"
+const LIST 2000
+const PICK 6400
+const VB 6500
+
+// copy s to at, the end of it
+func put -> i32
+  param at
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get at  get c  store8
+    get c  eqz  branch 1
+    get at  push 1  add  set at
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get at
+end
+
+// OPEN: the saved notes as buttons, in this window
+func show_files
+  local p
+  local k
+  push LIST  push HEAD  call put  set p
+  get p  push 10  store8
+  get p  push 1  add  set p
+  push SELF  get p  push 4000  call doc_files  set k
+  get k  push 0  gt
+  if
+    get p  get k  add  set p
+  else
+    get p  push NONE  call put  set p
+    get p  push 10  store8
+    get p  push 1  add  set p
+  end
+  get p  push BACK  call put  set p
+  push SELF  push B_FILES  push LIST  get p  push LIST  sub  call host_data_write  drop
+  push SELF  push K_VIEW  push V_LIST  call host_cas10_put
+end
+
+// a tap on the list: a note opens in its own window; anything else
+// (Back) brings the pad again. Not in the list: nothing.
+export func notes_click
+  param col
+  param row
+  push SELF  push K_VIEW  push VB  push 32  call host_cas10_str  drop
+  push VB  load8  push 115  ne
+  if
+    return
+  end
+  push SELF  push K_VIEW  push V_TEXT  call host_cas10_put
+  get row  push 1  lt
+  if
+    return
+  end
+  push SELF  get row  push 1  sub  push PICK  push 40  call doc_list  push 0  ge
+  if
+    push PICK  call desktop_open  drop
+  end
+end
+
+// the pad's first line, at most 30 characters, into NAMEB
+func first_line
+  local n
+  local i
+  local c
+  push SELF  push B_NOTES  push BUF  push 64  call host_data_read  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push 30  ge  branch 1
+    push BUF  get i  add  load8  set c
+    get c  push 10  eq  branch 1
+    push NAMEB  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NAMEB  get i  add  push 0  store8
+  get i  eqz
+  if
+    push NAMEB  push 0  add  push 0  store8
+    push 0  set i
+    block loop
+      push D_NAME  get i  add  load8  set c
+      push NAMEB  get i  add  get c  store8
+      get c  eqz  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+end
+
+// a toolbar button: 0 NEW, 1 SAVE-AS, 2 OPEN
+export func notes_button
+  param i
+  get i  eqz
+  if
+    push SELF  call doc_new  drop
+    return
+  end
+  get i  push 1  eq
+  if
+    call first_line
+    push SELF  push NAMEB  call doc_save_as  push 1  eq
+    if
+      push SELF  push NEWN  push 32  call doc_module  drop
+      // the pad stays the draft
+      push SELF  push SELF  call doc_open  drop
+      push NEWN  call desktop_open  drop
+    end
+    return
+  end
+  get i  push 2  eq
+  if
+    call show_files
+  end
+end
+
+// data notes
+//| Notes live in this file.
+//| Type here; it is saved when idle.
+// end notes
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 38 36 28                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 226 190             
+// hint_color: 146 152 174              
+// font: 4                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: text notes                     
+// data: notes                          
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar: NEW SAVE-AS OPEN            
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status: ~status                      
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// doc_draft: notes                     
+// doc_view: text text                  
+// doc_decoder: kernel                  
+// doc_group: notebook                  
+// park: 1                              

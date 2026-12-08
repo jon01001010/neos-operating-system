@@ -1,0 +1,756 @@
+// cas9: 1
+// name: folder
+// version: 1
+// category: service
+// description: folders: shows the modules whose group names the folder, and makes a folder for every new group
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: folder_paint folder_click folder_sync folder_count folder_content_w folder_new folder_rename folder_delete folder_merge
+// host:
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kmod_index(i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_load_source(i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_mod_delete(i32)
+//
+// A FOLDER IS A MODULE. Its Cas9 header says
+//     // category: folder
+//     // format: folder
+//     // decoder: folder
+// it has no code, and what is in it is not stored in it: a module is in
+// the folder whose name its own footer's `group` parameter gives. So
+// membership lives in each member's file, like every other parameter,
+// and a module can be put in a folder (or taken out) from its parameter
+// window.
+//
+// THERE ARE NO PATHS. Every module is in one flat space and is reached
+// by its name, through the kernel; a folder changes nothing about where
+// a module is or how it is called. A folder is not in a folder: a
+// folder's own `group` is ignored, so there is one level, as on a phone.
+//
+// A folder is only a way of showing modules together. Whether a module
+// has an icon on the desktop is still its own `icon_show`. Dragging an
+// icon into a folder (the desktop does it) sets both: group to the
+// folder, icon_show to 0; dragging it out of the folder's window sets
+// group empty and icon_show to 1. The folder's own icon is
+// its `icon_show` too (on when it is made), drawn with a tab on top by
+// the icon module.
+//
+// folder_paint(name, x, y, w, h): the desktop calls it, as the decoder
+// of every folder, to paint the folder's window: its members' icons in
+// rows. It returns how tall that is. It keeps where each icon went, so
+// folder_click(name, x, y) can say which member is at a point of the
+// screen: its module index, which the desktop opens, or -1.
+//
+// folder_sync(): makes a folder for every group a module names that is
+// not a module yet, and returns how many it made. The desktop calls it
+// when a footer changes. A folder made this way is saved like any new
+// module, so it is there next boot.
+//
+// folder_count(name): how many modules are in the folder.
+//
+// folder_new(): makes an empty folder, folder1 (or folder2 ... the first
+// name not taken), and returns its number, or -1. The desktop calls it
+// for a right click on an empty part of the desktop; a new module's
+// window is opened by the desktop, so the folder opens.
+//
+// folder_rename(old, new): new may have spaces: the module is named
+// with _ for them, and its footer's `label` keeps the name as written,
+// which the icon, the window and the bar show.
+// A folder's name is its module's name, and its
+// members' group says it, so a new folder module is made with the new
+// name (the old one's look and place copied over), the members' group
+// changed to it, and the old folder deleted. In the terminal:
+//     call folder_rename folder1 games
+// 0 done; -1 old is not a folder; -2 new is not a usable name or is
+// taken; -3 the new one could not be made.
+//
+// folder_delete(name): the folder is deleted; its members leave it, and
+// their icons come back on the desktop. 0 done, -1 not a folder.
+//
+// Deleting is the kernel's host_mod_delete, which this module may use
+// for modules of category folder only: its footer says may_delete:
+// folder.
+
+const CELL_W 88
+const CELL_H 70
+const PAD 8
+const NAMEB 256
+const GRPB 320
+const ARGS 384
+const CATB 416
+// where each member's icon was painted: folder, member, x, y (16 bytes)
+const NTAB 1020
+const TAB 1024
+const TAB_MAX 256
+const SRC 8192
+const SRC_MAX 4096
+
+string K_GROUP "group"
+string K_CAT "category"
+string V_FOLDER "folder"
+string FN_ICON "icon_draw"
+string FN_CW "icon_cell_w"
+string FN_CH "icon_cell_h"
+string T_EMPTY "empty folder"
+string T_DRAG "drag an icon here to put it in"
+string N_FOLDER "folder"
+string K_ICON "icon_show"
+string V_NONE ""
+string K_C0 "icon_place"
+string K_C1 "icon_color"
+string K_C2 "icon_sides"
+string K_C3 "icon_border"
+string K_C4 "icon_map"
+string K_C5 "icon_map_color"
+string K_C6 "x"
+string K_C7 "y"
+string K_C8 "w"
+string K_C9 "h"
+const VALB 448
+const OLDB 6144
+const NEWB 6208
+const LABB 6272
+string K_LABEL "label"
+string T_HOW "a module is in it when its"
+string T_HOW2 "footer says  group: "
+string S1 "// cas9: 1|// name: "
+string S2 "|// version: 1|// category: folder|// description: a folder: the modules whose group is "
+string S3 "|// format: folder|// decoder: folder|// memory: 1|// init:|// public:|// host:||// cas10: 1|// icon_show: 1|// w: 380|// h: 240|"
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// copy string s to d, each | as a new line; returns its length
+func scpyn -> i32
+  param d
+  param s
+  local l
+  local i
+  get d  get s  call scpy  set l
+  block loop
+    get i  get l  ge  branch 1
+    get d  get i  add  load8  push 124  eq
+    if
+      get d  get i  add  push 10  store8
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get l
+end
+
+// copy string s to d; returns its length
+func scpy -> i32
+  param d
+  param s
+  local i
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get d  get i  add  get c  store8
+    get c  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// the group of module i, in GRPB; its length (0: none). A folder is in
+// no group, whatever its footer says: folders do not nest.
+func group_of -> i32
+  param i
+  local l
+  get i  push NAMEB  push 60  call host_kmod_name  set l
+  get l  push 1  lt
+  if
+    push 0  return
+  end
+  push NAMEB  get l  add  push 0  store8
+  push CATB  push 0  store8
+  push NAMEB  push K_CAT  push CATB  push 24  call host_cas9_get  drop
+  push CATB  push V_FOLDER  call seq
+  if
+    push 0  return
+  end
+  push GRPB  push 0  store8
+  push NAMEB  push K_GROUP  push GRPB  push 60  call host_cas10_str  set l
+  get l  push 0  lt
+  if
+    push 0  set l
+  end
+  get l
+end
+
+// forget where folder f's icons were
+func tab_drop
+  param f
+  local i
+  local o
+  local n
+  push NTAB  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    push TAB  get i  push 16  mul  add  load  get f  ne
+    if
+      push TAB  get o  push 16  mul  add  push TAB  get i  push 16  mul  add  load  store
+      push TAB  get o  push 16  mul  add  push 4  add  push TAB  get i  push 16  mul  add  push 4  add  load  store
+      push TAB  get o  push 16  mul  add  push 8  add  push TAB  get i  push 16  mul  add  push 8  add  load  store
+      push TAB  get o  push 16  mul  add  push 12  add  push TAB  get i  push 16  mul  add  push 12  add  load  store
+      get o  push 1  add  set o
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NTAB  get o  store
+end
+
+// an icon's cell, as the icon module says (it can be scaled:
+// icon_scale); 88 x 70 if it does not answer
+func cell_w -> i32
+  local v
+  push FN_CW  push ARGS  push 0  push 0  call host_call  set v
+  get v  push 8  lt
+  if
+    push CELL_W  return
+  end
+  get v
+end
+
+func cell_h -> i32
+  local v
+  push FN_CH  push ARGS  push 0  push 0  call host_call  set v
+  get v  push 8  lt
+  if
+    push CELL_H  return
+  end
+  get v
+end
+
+export func folder_count -> i32
+  param name
+  local i
+  local n
+  local c
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call group_of
+    if
+      push GRPB  get name  call seq
+      if
+        get c  push 1  add  set c
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get c
+end
+
+// the grid from the icon module (one place for every grid of icons);
+// one column of 88-wide cells if it does not answer
+string FN_GCOLS "icon_grid_cols"
+string FN_GX "icon_grid_x"
+string FN_GY "icon_grid_y"
+
+func grid_cols -> i32
+  param w
+  local v
+  push ARGS  get w  store
+  push FN_GCOLS  push ARGS  push 1  push 0  call host_call  set v
+  get v  push 1  lt
+  if
+    push 1  return
+  end
+  get v
+end
+
+func grid_x -> i32
+  param i
+  param w
+  push ARGS  get i  store
+  push ARGS  push 4  add  get w  store
+  push FN_GX  push ARGS  push 2  push 0  call host_call
+end
+
+func grid_y -> i32
+  param i
+  param w
+  push ARGS  get i  store
+  push ARGS  push 4  add  get w  store
+  push FN_GY  push ARGS  push 2  push 0  call host_call
+end
+
+export func folder_content_w -> i32
+  push 0
+end
+
+export func folder_paint -> i32
+  param name
+  param x
+  param y
+  param w
+  param h
+  local f
+  local cols
+  local i
+  local n
+  local k
+  local cx
+  local cy
+  local t
+  get name  call host_kmod_index  set f
+  get f  call tab_drop
+  // the icon module's grid, as the home screen's
+  get w  call grid_cols  set cols
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call group_of
+    if
+      push GRPB  get name  call seq
+      if
+        get x  get k  get w  call grid_x  add  set cx
+        get y  push PAD  add  get k  get w  call grid_y  add  set cy
+        push ARGS  push NAMEB  store
+        push ARGS  push 4  add  get cx  store
+        push ARGS  push 8  add  get cy  store
+        push ARGS  push 12  add  push 0  store
+        push FN_ICON  push ARGS  push 4  push 1  call host_call  drop
+        push NTAB  load  set t
+        get t  push TAB_MAX  lt
+        if
+          push TAB  get t  push 16  mul  add  get f  store
+          push TAB  get t  push 16  mul  add  push 4  add  get i  store
+          push TAB  get t  push 16  mul  add  push 8  add  get cx  store
+          push TAB  get t  push 16  mul  add  push 12  add  get cy  store
+          push NTAB  get t  push 1  add  store
+        end
+        get k  push 1  add  set k
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get k  eqz
+  if
+    push 146  push 152  push 174  call host_draw_fill
+    get x  push 16  add  get y  push 16  add  push T_EMPTY  call host_draw_str
+    get x  push 16  add  get y  push 64  add  push T_HOW  call host_draw_str
+    get x  push 16  add  get y  push 36  add  push T_DRAG  call host_draw_str
+    push T_HOW2  call slen  set t
+    push SRC  push T_HOW2  call scpy  drop
+    push SRC  get t  add  get name  call scpy  drop
+    get x  push 16  add  get y  push 80  add  push SRC  call host_draw_str
+    push 104  return
+  end
+  get k  get cols  add  push 1  sub  get cols  div  call cell_h  mul  push PAD  push 2  mul  add
+end
+
+func slen -> i32
+  param s
+  local i
+  block loop
+    get s  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+export func folder_click -> i32
+  param name
+  param x
+  param y
+  local f
+  local i
+  local e
+  local ex
+  local ey
+  get name  call host_kmod_index  set f
+  block loop
+    get i  push NTAB  load  ge  branch 1
+    push TAB  get i  push 16  mul  add  set e
+    get e  load  get f  eq
+    if
+      get e  push 8  add  load  set ex
+      get e  push 12  add  load  set ey
+      get x  get ex  ge  get x  get ex  call cell_w  add  lt  and
+      get y  get ey  ge  and  get y  get ey  call cell_h  add  lt  and
+      if
+        get e  push 4  add  load  return
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push -1
+end
+
+// 1 if s is a name a module can have: letters, digits and _, at most 23
+func name_ok -> i32
+  param s
+  local i
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 97  ge  get c  push 122  le  and
+    get c  push 65  ge  get c  push 90  le  and  or
+    get c  push 48  ge  get c  push 57  le  and  or
+    get c  push 95  eq  or  eqz
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  push 0  gt  get i  push 24  lt  and
+end
+
+// the folder module's text for group name g (in GRPB) into SRC; its length
+func folder_text -> i32
+  local l
+  push SRC  push S1  call scpyn  set l
+  push SRC  get l  add  push GRPB  call scpy  get l  add  set l
+  push SRC  get l  add  push S2  call scpyn  get l  add  set l
+  push SRC  get l  add  push GRPB  call scpy  get l  add  set l
+  push SRC  get l  add  push S3  call scpyn  get l  add  set l
+  get l
+end
+
+// the decimal digits of v at d, NUL after; their count
+func digits -> i32
+  param d
+  param v
+  local n
+  local t
+  local i
+  get v  set t
+  block loop
+    get n  push 1  add  set n
+    get t  push 10  div  set t
+    get t  eqz  branch 1
+    jump 0
+  end end
+  get d  get n  add  push 0  store8
+  get n  set i
+  block loop
+    get i  eqz  branch 1
+    get i  push 1  sub  set i
+    get d  get i  add  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div  set v
+    jump 0
+  end end
+  get n
+end
+
+export func folder_new -> i32
+  local k
+  local l
+  push 1  set k
+  block loop
+    get k  push 100  ge  branch 1
+    push GRPB  push N_FOLDER  call scpy  set l
+    push GRPB  get l  add  get k  call digits  drop
+    push GRPB  call host_kmod_index  push 0  lt
+    if
+      call folder_text  set l
+      push SRC  get l  call host_load_source  push 0  eq
+      if
+        get k  return
+      end
+      push -1  return
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push -1
+end
+
+// Module a's icon was dropped on module b's (names). If b is a folder,
+// a goes into it; if not, a new folder is made and both go into it, as
+// on a phone. Membership is each member's own footer (group), and an
+// icon in a folder is not on the desktop (icon_show 0). Returns 1 if
+// done, 0 if not (a dropped on itself, or no folder could be made).
+export func folder_merge -> i32
+  param a
+  param b
+  push OLDB  get a  call scpy  drop
+  push NEWB  get b  call scpy  drop
+  push OLDB  push NEWB  call seq
+  if
+    push 0  return
+  end
+  push NEWB  call is_folder
+  if
+    push OLDB  push K_GROUP  push NEWB  call host_cas10_put
+    push OLDB  push K_ICON  push 0  call host_cas10_set
+    push 1  return
+  end
+  // a new folder, named folder<N>; folder_new leaves the name in GRPB.
+  // It takes b's place on the desktop.
+  call folder_new  push 0  lt
+  if
+    push 0  return
+  end
+  push NEWB  push GRPB  push K_C0  call copy_key
+  push OLDB  push K_GROUP  push GRPB  call host_cas10_put
+  push NEWB  push K_GROUP  push GRPB  call host_cas10_put
+  push OLDB  push K_ICON  push 0  call host_cas10_set
+  push NEWB  push K_ICON  push 0  call host_cas10_set
+  push 1
+end
+
+export func folder_sync -> i32
+  local i
+  local n
+  local l
+  local made
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call group_of
+    if
+      push GRPB  call name_ok
+      if
+        push GRPB  call host_kmod_index  push 0  lt
+        if
+          call folder_text  set l
+          push SRC  get l  call host_load_source  push 0  eq
+          if
+            get made  push 1  add  set made
+          end
+          call host_kmod_count  set n
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get made
+end
+
+// 1 if module m (a name) is a folder
+func is_folder -> i32
+  param m
+  push CATB  push 0  store8
+  get m  push K_CAT  push CATB  push 24  call host_cas9_get  drop
+  push CATB  push V_FOLDER  call seq
+end
+
+// footer key k copied from module a to module b, if a has it
+func copy_key
+  param a
+  param b
+  param k
+  push VALB  push 0  store8
+  get a  get k  push VALB  push 80  call host_cas10_str  push 0  gt
+  if
+    get b  get k  push VALB  call host_cas10_put
+  end
+end
+
+export func folder_rename -> i32
+  param old
+  param new
+  local i
+  local n
+  local l
+  push OLDB  get old  call scpy  drop
+  push LABB  get new  call scpy  drop
+  push OLDB  call host_kmod_index  push 0  lt
+  if
+    push -1  return
+  end
+  push OLDB  call is_folder  eqz
+  if
+    push -1  return
+  end
+  // a name with spaces: the module's name has _ for them, and the name
+  // as written is its label (shown on the icon, the window and the bar)
+  push NEWB  get new  call scpy  set l
+  push 0  set i
+  push 0  set n
+  block loop
+    get i  get l  ge  branch 1
+    push NEWB  get i  add  load8  push 32  eq
+    if
+      push NEWB  get i  add  push 95  store8
+      push 1  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  push NEWB  call name_ok  eqz
+  if
+    push -2  return
+  end
+  push NEWB  call host_kmod_index  push 0  ge
+  if
+    push -2  return
+  end
+  push GRPB  push NEWB  call scpy  drop
+  call folder_text  set l
+  push SRC  get l  call host_load_source
+  if
+    push -3  return
+  end
+  push OLDB  push NEWB  push K_C0  call copy_key
+  push OLDB  push NEWB  push K_C1  call copy_key
+  push OLDB  push NEWB  push K_C2  call copy_key
+  push OLDB  push NEWB  push K_C3  call copy_key
+  push OLDB  push NEWB  push K_C4  call copy_key
+  push OLDB  push NEWB  push K_C5  call copy_key
+  push OLDB  push NEWB  push K_C6  call copy_key
+  push OLDB  push NEWB  push K_C7  call copy_key
+  push OLDB  push NEWB  push K_C8  call copy_key
+  push OLDB  push NEWB  push K_C9  call copy_key
+  get n
+  if
+    push NEWB  push K_LABEL  push LABB  call host_cas10_put
+  end
+  // the members follow
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call group_of
+    if
+      push GRPB  push OLDB  call seq
+      if
+        push NAMEB  push K_GROUP  push NEWB  call host_cas10_put
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push OLDB  call host_mod_delete  drop
+  push 0
+end
+
+export func folder_delete -> i32
+  param name
+  local i
+  local n
+  push OLDB  get name  call scpy  drop
+  push OLDB  call host_kmod_index  push 0  lt
+  if
+    push -1  return
+  end
+  push OLDB  call is_folder  eqz
+  if
+    push -1  return
+  end
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call group_of
+    if
+      push GRPB  push OLDB  call seq
+      if
+        push NAMEB  push K_GROUP  push V_NONE  call host_cas10_put
+        push NAMEB  push K_ICON  push 1  call host_cas10_set
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push OLDB  call host_mod_delete
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// may_delete: folder                   

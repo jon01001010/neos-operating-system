@@ -1,0 +1,443 @@
+// cas9: 1
+// name: relay
+// version: 1
+// category: service
+// description: the network over the serial line: https_open/write/read/close carried by a relay program on a computer at the other end
+// format: nb
+// decoder: kernel
+// memory: 24
+// budget: 2000000000
+// init:
+// public: https_open https_write https_read https_close
+// host:
+// extern i32 host_serial_raw(i32)
+// extern i32 host_serial_write(i32, i32)
+// extern i32 host_serial_read(i32, i32)
+// extern i32 host_time_ms()
+//
+// A NETWORK BEFORE THERE IS ONE. The Pi's serial line (a USB serial
+// cable, or QEMU's) goes to a computer running tools/relay/neos_relay.py.
+// That program makes the real connection: TLS for port 443, plain TCP
+// otherwise (a phone's model server on the home network, say). This
+// module gives the rest of NEos the same four functions a TLS module
+// will give later, so nothing else changes when that comes:
+//   https_open(host, port) -> handle, < 0 if no relay answers
+//   https_write(h, buf, n) -> n        the request, kept until a read
+//   https_read(h, out, max) -> bytes   the answer; 0 at its end
+//   https_close(h)
+// The request goes out whole at the first read, the answer comes back
+// whole, as lines of hex between marker lines:
+//   @@NEOS HELLO                          (open: is a relay there?)
+//   @@NEOS HI                             (the relay)
+//   @@NEOS REQ <host> <port> <bytes>      then hex lines, then
+//   @@NEOS END
+//   @@NEOS RSP <bytes>                    then hex lines, then
+//   @@NEOS END                            or: @@NEOS ERR <text>
+// Every other line on the serial line (NEos's own log) is not one of
+// these and is passed over. While a request is out, the terminal does
+// not take the serial line's bytes as keys (host_serial_raw).
+
+const S_STATE 8
+const S_PORT 12
+const S_REQN 16
+const S_RSPN 20
+const S_RSPPOS 24
+const S_LN 28
+const S_MODE 32
+const S_OUTN 36
+const S_GOT 40
+const HOSTB 256
+const NUMB 512
+const LB 1024
+const LB_MAX 400
+const RB 2048
+const OUTB 4096
+const OUT_MAX 8000
+const REQ 0x10000
+const REQ_MAX 0x80000
+const RSP 0x90000
+const RSP_MAX 0x80000
+
+string M_HELLO "@@NEOS HELLO"
+string M_HI "@@NEOS HI"
+string M_REQ "@@NEOS REQ "
+string M_END "@@NEOS END"
+string M_RSP "@@NEOS RSP "
+string M_ERR "@@NEOS ERR"
+
+// ── out: a staging buffer flushed to the serial line ──
+func flush
+  push S_OUTN  load
+  if
+    push OUTB  push S_OUTN  load  call host_serial_write  drop
+    push S_OUTN  push 0  store
+  end
+end
+
+func oput
+  param c
+  push S_OUTN  load  push OUT_MAX  ge
+  if
+    call flush
+  end
+  push OUTB  push S_OUTN  load  add  get c  store8
+  push S_OUTN  push S_OUTN  load  push 1  add  store
+end
+
+func ostr
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call oput
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func odec
+  param v
+  local n
+  push NUMB  push 20  add  set n
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  block loop
+    get n  push NUMB  push 20  add  ge  branch 1
+    get n  load8  call oput
+    get n  push 1  add  set n
+    jump 0
+  end end
+end
+
+func hexd -> i32
+  param v
+  get v  push 15  and  set v
+  get v  push 10  lt
+  if
+    get v  push 48  add  return
+  end
+  get v  push 87  add
+end
+
+func hexv -> i32
+  param c
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 97  ge  get c  push 102  le  and
+  if
+    get c  push 87  sub  return
+  end
+  get c  push 65  ge  get c  push 70  le  and
+  if
+    get c  push 55  sub  return
+  end
+  push -1
+end
+
+// ── in: lines from the serial line ──
+// 1 if line LB (LN bytes) begins with s
+func lstarts -> i32
+  param s
+  local i
+  block loop
+    get s  get i  add  load8  eqz  branch 1
+    get i  push S_LN  load  ge
+    if
+      push 0  return
+    end
+    push LB  get i  add  load8  get s  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// one whole line: 0 go on, 1 done, -1 failed
+func line_do -> i32
+  local i
+  local a
+  local b
+  push S_MODE  load  push 1  eq
+  if
+    push M_HI  call lstarts
+    if
+      push 1  return
+    end
+    push 0  return
+  end
+  push M_ERR  call lstarts
+  if
+    push -1  return
+  end
+  push M_RSP  call lstarts
+  if
+    push S_MODE  push 3  store
+    push S_RSPN  push 0  store
+    push 0  return
+  end
+  push S_MODE  load  push 3  eq
+  if
+    push M_END  call lstarts
+    if
+      push 1  return
+    end
+    // a hex line, into the answer
+    block loop
+      get i  push 1  add  push S_LN  load  ge  branch 1
+      push LB  get i  add  load8  call hexv  set a
+      push LB  get i  add  push 1  add  load8  call hexv  set b
+      get a  push 0  lt  get b  push 0  lt  or  branch 1
+      push S_RSPN  load  push RSP_MAX  ge  branch 1
+      push RSP  push S_RSPN  load  add  get a  push 4  shl  get b  or  store8
+      push S_RSPN  push S_RSPN  load  push 1  add  store
+      get i  push 2  add  set i
+      jump 0
+    end end
+  end
+  push 0
+end
+
+// read lines for up to ms milliseconds: 1 done, -1 failed or no answer
+func listen -> i32
+  param ms
+  local t
+  local n
+  local i
+  local c
+  local r
+  call host_time_ms  set t
+  push S_LN  push 0  store
+  block loop
+    call host_time_ms  get t  sub  get ms  ge  branch 1
+    push RB  push 512  call host_serial_read  set n
+    push 0  set i
+    block loop
+      get i  get n  ge  branch 1
+      push RB  get i  add  load8  set c
+      get c  push 10  eq
+      if
+        call line_do  set r
+        push S_LN  push 0  store
+        get r
+        if
+          get r  return
+        end
+      else
+        get c  push 13  ne  push S_LN  load  push LB_MAX  lt  and
+        if
+          push LB  push S_LN  load  add  get c  store8
+          push S_LN  push S_LN  load  push 1  add  store
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    jump 0
+  end end
+  push -1
+end
+
+// the request out, the answer in: 1 or -1
+func exchange -> i32
+  local i
+  local k
+  local r
+  push 1  call host_serial_raw  drop
+  push 10  call oput
+  push M_REQ  call ostr  push HOSTB  call ostr  push 32  call oput
+  push S_PORT  load  call odec  push 32  call oput
+  push S_REQN  load  call odec  push 10  call oput
+  block loop
+    get i  push S_REQN  load  ge  branch 1
+    push REQ  get i  add  load8  set k
+    get k  push 4  shr_u  call hexd  call oput
+    get k  call hexd  call oput
+    get i  push 1  add  set i
+    get i  push 63  and  eqz
+    if
+      push 10  call oput
+    end
+    jump 0
+  end end
+  get i  push 63  and
+  if
+    push 10  call oput
+  end
+  push M_END  call ostr  push 10  call oput
+  call flush
+  push S_MODE  push 2  store
+  push 180000  call listen  set r
+  push 0  call host_serial_raw  drop
+  get r
+end
+
+// ── what other modules call ──
+export func https_open -> i32
+  param host
+  param port
+  local i
+  local r
+  block loop
+    get i  push 200  ge  branch 1
+    get host  get i  add  load8  eqz  branch 1
+    push HOSTB  get i  add  get host  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push HOSTB  get i  add  push 0  store8
+  push S_PORT  get port  store
+  push S_REQN  push 0  store
+  push S_RSPN  push 0  store
+  push S_RSPPOS  push 0  store
+  // is a relay there? one hello, two seconds
+  push 1  call host_serial_raw  drop
+  push 10  call oput  push M_HELLO  call ostr  push 10  call oput  call flush
+  push S_MODE  push 1  store
+  push 2000  call listen  set r
+  push 0  call host_serial_raw  drop
+  get r  push 1  ne
+  if
+    push S_STATE  push 0  store
+    push -2  return
+  end
+  push S_STATE  push 1  store
+  push 1
+end
+
+export func https_write -> i32
+  param h
+  param p
+  param n
+  local i
+  push S_STATE  load  push 1  ne
+  if
+    push -1  return
+  end
+  push S_REQN  load  get n  add  push REQ_MAX  gt
+  if
+    push -1  return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push REQ  push S_REQN  load  add  get i  add  get p  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_REQN  push S_REQN  load  get n  add  store
+  get n
+end
+
+export func https_read -> i32
+  param h
+  param out
+  param max
+  local k
+  local i
+  push S_STATE  load  push 1  eq
+  if
+    call exchange  push 1  ne
+    if
+      push S_STATE  push 0  store
+      push -3  return
+    end
+    push S_STATE  push 2  store
+  end
+  push S_STATE  load  push 2  ne
+  if
+    push -1  return
+  end
+  push S_RSPN  load  push S_RSPPOS  load  sub  set k
+  get k  get max  gt
+  if
+    get max  set k
+  end
+  block loop
+    get i  get k  ge  branch 1
+    get out  get i  add  push RSP  push S_RSPPOS  load  add  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_RSPPOS  push S_RSPPOS  load  get k  add  store
+  get k
+end
+
+export func https_close -> i32
+  param h
+  push S_STATE  push 0  store
+  push 0
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

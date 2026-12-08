@@ -1,0 +1,1713 @@
+// cas9: 1
+// name: ide
+// version: 9
+// category: system
+// description: the forge: write a module in Opcode, run it, and it is a module of the system
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: ide_init
+// tick: ide_tick
+// key: ide_handle_key
+// button: ide_button
+// panel_click: ide_panel_click
+// public: ide_init ide_tick ide_handle_key ide_insert_char ide_newline ide_backspace ide_cursor_col ide_cursor_line ide_line_count ide_char_at ide_buf_len ide_byte_at ide_clear ide_set_cursor ide_button ide_run ide_save ide_panel_click ide_background
+// host:
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_load_source(i32, i32)
+// extern i32 host_run_source(i32, i32)
+// extern i32 host_load_last(i32, i32, i32)
+// extern i32 host_mod_unload(i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 desktop_open(str)
+// extern i32 desktop_close(str)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_time_ms()
+// extern i32 doc_new(str)
+// extern i32 doc_open(str, str)
+// extern i32 doc_due(i32)
+//
+// SAVING AND OPENING AGAIN (doc.nb, the one way every editor keeps its
+// work; the person, 2026-12-06: "a saved as would still need to be
+// editable by the main program"). The draft is this module's own block
+// `source` (footer doc_draft). SAVE compiles the text into a module, as
+// before, then writes the text into that module's block `source` and
+// `made_by: ide` into its footer, and the editor is on it (doc_open).
+// The examples tab lists the programs made here with the examples; one
+// opened from there is edited in place: what is typed goes into its
+// `source` 2 s after the last key (doc_due; the desktop's background job
+// ide_background, footer `background`), and at RUN, SAVE, NEW or when
+// another is opened. NEW goes back to the draft (doc_new).
+//
+// The editor keeps a text buffer and a cursor, and draws nothing. After
+// every change it publishes the buffer as its saved data block `source`
+// and the cursor's character index, in decimal, as the working block
+// `~cursor`. Its footer says `view: code source`, so winedit shows that
+// block with line numbers and a cursor, in the font, colours, frame and
+// position the footer gives. Because `source` is a saved block, what is
+// typed is still there after a restart.
+//
+// Keys arrive through ide_handle_key (named by `// key:` above):
+// printable bytes, 13 Enter, 127 or 8 Backspace, 1/2/3/4 = up, down,
+// right, left. Ctrl-G (load the text as a module) is done by the
+// desktop, which reads the `source` block itself. Ctrl-T is done by the
+// `runner` module, which reads the cursor's line with ide_cursor_line
+// and ide_char_at and writes its answer with ide_newline and
+// ide_insert_char; ide_tick publishes that before the next paint.
+//
+// State: 16 = cursor (character index), 20 = buffer length,
+// 24 = 1 once the buffer has been loaded from `source`.
+//
+// THE FORGE. This is where new modules are made. What is typed is
+// Opcode (or NB text). RUN (the toolbar, or Ctrl-R) tries it: it hands
+// it to the kernel with host_run_source, the program is a module while
+// its window is open and is gone when it closes (or on STOP), and nothing
+// is written to the card. SAVE (host_load_source) makes it a module for
+// good, in the same way but with a file of its own. Opcode is compiled by whichever module
+// provides oc_compile, and the result is loaded as a module, named by a
+// `// name: NAME` line in the text (else userN; more `// key: value`
+// lines there set its icon and other settings), with a file of its own
+// on the card, so it is there after a restart. Its functions carry its
+// name (tick -> NAME_tick), so programs never clash. The desktop opens
+// it (desktop_open). STOP unloads it again; NEW starts a new program.
+//
+// The window is drawn by winedit from the footer: the toolbar, the code
+// with Opcode's words coloured (the block `kw`), and a panel with three
+// tabs: ~console (what each run did), ~nb (the NB text the compiler
+// made) and help (the words of the language). ~status is the line at
+// the bottom; it starts with ! after an error.
+
+const BUF 1024
+const BUF_SIZE 8192
+const SCRATCH 10240
+const S_LOADED 24
+// an edit counter, the count written into the program edited, when the
+// last edit was (ms), and that program's name (empty: the draft)
+const S_SEQ 48
+const S_WSEQ 52
+const S_LASTMS 56
+const EDNAME 53100
+
+string SELF "ide"
+string B_SOURCE "source"
+string K_MADEBY "made_by"
+string K_DOCEDIT "doc_edit"
+string K_BG "background"
+string B_CURSOR "~cursor"
+string B_CONSOLE "~console"
+string B_NB "~nb"
+string B_STATUS "~status"
+string B_EXAMPLES "~examples"
+string K_CATEGORY "category"
+string V_EXAMPLE "example"
+string V_FACE "face"
+string M_EXAMPLE "> example "
+string PFX_EX "example_"
+string M_EXF1 "examples: found "
+string M_EXF2 " of "
+string M_EXF3 ", looking again"
+string K_TAB "panel_tab"
+string K_EXPP "examples_per_page"
+string K_EXPR "examples_per_row"
+string M_MORE "[ More: "
+string M_MORE2 " ]"
+string M_READY "ready: RUN or Ctrl-R compiles and loads"
+string M_RUN "> run"
+string M_ERR "error: "
+string M_STOP "> stop "
+string M_STOPPED "stopped"
+string M_NEW "> new"
+string M_NOTHING "nothing is running"
+string M_BANG "!"
+string M_RUNNING " is running"
+string M_SAVE "> save"
+string M_SAVED " is saved: a module with its own file"
+string M_SHIPPED "the example as it is: its own NB (made by the compiler here), no compiling"
+string T_NEW "// name: sketch|// icon_show: 1|// icon_color: 255 107 43||let t = 0||func tick,|  t = t + 1|  if t > 300, t = 0 .|  clear 6 6 16|  fill 255 107 43|  circle 60 + t 120 40|.|"
+
+// the forge's buffers
+const CONLEN 28
+const RUNNING 32
+const NAMEB 20000
+const MSG 20100
+const LINEB 20400
+const CON 20700
+const CON_MAX 1800
+const EXCNT 36
+const EXMODS 40
+// the first example of the page the examples tab shows
+const EXPG 44
+const EXN 54000
+const EX_MAX 64
+const EXT 56200
+const WORDB 58400
+const EXN2 60000
+const NUMB2 62200
+const NB_KEEP 0
+const NBOUT 23000
+const NB_MAX 30000
+// the example the editor holds (its module's name), and its source read
+// again to see whether the text is still as it came (RUN then opens the
+// example's own NB: no compiler)
+const EXNAME 64000
+const EXCMP 64100
+
+// Fill the buffer from the saved block, once, and put the cursor at the
+// end. Returns without marking it done if the block cannot be read yet.
+func ide_load
+  param must
+  local n
+  push S_LOADED  load
+  if
+    return
+  end
+  // text put in before the first load is kept, not overwritten
+  push 20  load  push 0  gt
+  if
+    push S_LOADED  push 1  store
+    return
+  end
+  push SELF  push B_SOURCE  push BUF  push BUF_SIZE  call host_data_read  set n
+  get n  push 0  lt
+  if
+    get must  eqz
+    if
+      return
+    end
+    push 0  set n
+  end
+  push S_LOADED  push 1  store
+  push 20  get n  store
+  push 16  get n  store
+end
+
+// Publish what winedit shows: the text, and where the cursor is.
+func ide_publish
+  local v
+  local p
+  push SELF  push B_SOURCE  push BUF  push 20  load  call host_data_write  drop
+  push 16  load  set v
+  push SCRATCH  push 12  add  set p
+  block loop
+    get p  push 1  sub  set p
+    get p  get v  push 10  mod  push 48  add  store8
+    get v  push 10  div  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  push SELF  push B_CURSOR  get p  push SCRATCH  push 12  add  get p  sub  call host_data_write  drop
+end
+
+// an edit: counted; the first after a write starts the background job
+// that writes it into the program being edited
+func touched
+  push S_SEQ  load  push S_WSEQ  load  eq  push EDNAME  load8  and
+  if
+    push SELF  push K_BG  push 500  call host_cas10_set
+  end
+  push S_SEQ  push S_SEQ  load  push 1  add  store
+  push S_LASTMS  call host_time_ms  store
+end
+
+// what is typed, into the program being edited, now (if not yet)
+func flush_edit
+  push EDNAME  load8  eqz
+  if
+    return
+  end
+  push S_SEQ  load  push S_WSEQ  load  eq
+  if
+    return
+  end
+  push EDNAME  push B_SOURCE  push BUF  push 20  load  call host_data_write  drop
+  push S_WSEQ  push S_SEQ  load  store
+end
+
+// the desktop's background job: write when doc says it is time (a pause
+// in typing), then stop
+export func ide_background
+  push S_SEQ  load  push S_WSEQ  load  eq  push EDNAME  load8  eqz  or
+  if
+    push SELF  push K_BG  push 0  call host_cas10_set
+    return
+  end
+  push S_LASTMS  load  call doc_due
+  if
+    call flush_edit
+    push SELF  push K_BG  push 0  call host_cas10_set
+  end
+end
+
+export func ide_init
+  push 16  push 0  store
+  push 20  push 0  store
+  push S_LOADED  push 0  store
+  push EDNAME  push 0  store8
+  push SELF  push K_DOCEDIT  push EDNAME  push 64  call host_cas10_str  drop
+  push 0  call ide_load
+  push M_READY  call status_set
+end
+
+// ── the forge: run, stop, new ────────────────────────────────────────
+
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// append the text at a to LINEB, at offset o; the new offset
+func cat -> i32
+  param o
+  param a
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  eqz  branch 1
+    get o  push 250  ge  branch 1
+    push LINEB  get o  add  get c  store8
+    get o  push 1  add  set o
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LINEB  get o  add  push 0  store8
+  get o
+end
+
+func status_set
+  param a
+  push SELF  push B_STATUS  get a  get a  call slen  call host_data_write  drop
+end
+
+// a line on the console (the oldest go when it is full)
+func con_add
+  param a
+  local n
+  local i
+  local j
+  get a  call slen  set n
+  block loop
+    push CONLEN  load  get n  add  push 1  add  push CON_MAX  le  branch 1
+    // drop the first line
+    push 0  set i
+    block loop
+      get i  push CONLEN  load  ge  branch 1
+      push CON  get i  add  load8  push 10  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get i  push 1  add  set i
+    get i  push CONLEN  load  gt
+    if
+      push CONLEN  push 0  store
+      jump 2
+    end
+    push 0  set j
+    block loop
+      get i  get j  add  push CONLEN  load  ge  branch 1
+      push CON  get j  add  push CON  get i  add  get j  add  load8  store8
+      get j  push 1  add  set j
+      jump 0
+    end end
+    push CONLEN  get j  store
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push CON  push CONLEN  load  add  get i  add  get a  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push CON  push CONLEN  load  add  get n  add  push 10  store8
+  push CONLEN  push CONLEN  load  get n  add  push 1  add  store
+  push SELF  push B_CONSOLE  push CON  push CONLEN  load  call host_data_write  drop
+end
+
+// RUN: compile and load what is typed, for now: the desktop opens it,
+// and closing its window (or STOP) unloads it; nothing goes on the card
+export func ide_run
+  push 0  call run_it
+end
+
+// SAVE: the same, made a module of its own, with a file on the card
+export func ide_save
+  push 1  call run_it
+end
+
+func run_it
+  param keep
+  local r
+  local n
+  push 1  call ide_load
+  call flush_edit
+  call ide_publish
+  // RUN of an example as it came: its module already holds the NB the
+  // compiler made from it (make shipped), so it opens without compiling
+  get keep  eqz  call ex_unchanged  and
+  if
+    push NAMEB  push EXNAME  call scopy
+    push 0  push M_RUN  call cat  set n
+    push LINEB  get n  add  push 32  store8
+    get n  push 1  add  push NAMEB  call cat  drop
+    push LINEB  call con_add
+    push M_SHIPPED  call con_add
+    push RUNNING  push 2  store
+    push 0  push NAMEB  call cat  push M_RUNNING  call cat  drop
+    push LINEB  call status_set
+    push NAMEB  call desktop_open  drop
+    return
+  end
+  get keep
+  if
+    push BUF  push 20  load  call host_load_source  set r
+  else
+    push BUF  push 20  load  call host_run_source  set r
+  end
+  push NAMEB  push 0  store8
+  push MSG  push 0  store8
+  push 0  push NAMEB  push 60  call host_load_last  drop
+  push 1  push MSG  push 250  call host_load_last  drop
+  push 2  push NBOUT  push NB_MAX  call host_load_last  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push SELF  push B_NB  push NBOUT  get n  call host_data_write  drop
+  get keep
+  if
+    push 0  push M_SAVE  call cat  set n
+  else
+    push 0  push M_RUN  call cat  set n
+  end
+  push LINEB  get n  add  push 32  store8
+  get n  push 1  add  push NAMEB  call cat  drop
+  push LINEB  call con_add
+  get r  eqz
+  if
+    push MSG  call con_add
+    push RUNNING  push 1  store
+    get keep
+    if
+      push 0  push NAMEB  call cat  push M_SAVED  call cat  drop
+      push LINEB  call con_add
+      // the program keeps its text, and says it was made here: the
+      // examples tab lists it and it opens here again for editing
+      push NAMEB  push B_SOURCE  push BUF  push 20  load  call host_data_write  drop
+      push NAMEB  push K_MADEBY  push SELF  call host_cas10_put
+      push SELF  push NAMEB  call doc_open  drop
+      push EDNAME  push NAMEB  call scopy
+      push EXNAME  push NAMEB  call scopy
+      push S_WSEQ  push S_SEQ  load  store
+    end
+    push 0  push NAMEB  call cat  push M_RUNNING  call cat  drop
+    push LINEB  call status_set
+    push NAMEB  call desktop_open  drop
+    return
+  end
+  push 0  push M_ERR  call cat  push MSG  call cat  drop
+  push LINEB  call con_add
+  push 0  push M_BANG  call cat  push MSG  call cat  drop
+  push LINEB  call status_set
+  push RUNNING  push 0  store
+  // the console shows why
+  push SELF  push K_TAB  push 0  call host_cas10_set
+end
+
+// STOP: unload what RUN loaded
+func ide_stop
+  push RUNNING  load  eqz  push NAMEB  load8  eqz  or
+  if
+    push M_NOTHING  call status_set
+    return
+  end
+  push 0  push M_STOP  call cat  push NAMEB  call cat  drop
+  push LINEB  call con_add
+  // an example run as it came is one of the system's modules: only its
+  // window closes
+  push RUNNING  load  push 2  eq
+  if
+    push NAMEB  call desktop_close  drop
+  else
+    push NAMEB  call host_mod_unload  drop
+  end
+  push RUNNING  push 0  store
+  push M_STOPPED  call status_set
+end
+
+// NEW: a new program to start from
+func ide_new
+  local i
+  local c
+  call flush_edit
+  push SELF  call doc_new  drop
+  push EDNAME  push 0  store8
+  call ide_clear
+  block loop
+    push T_NEW  get i  add  load8  set c
+    get c  eqz  branch 1
+    // | is a new line in the template
+    get c  push 124  eq
+    if
+      call ide_newline
+    else
+      get c  call ide_insert_char
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call ide_publish
+  push M_NEW  call con_add
+  push M_READY  call status_set
+end
+
+// a toolbar button (the footer's `toolbar: NEW RUN STOP`)
+export func ide_button
+  param i
+  push 1  call ide_load
+  get i  eqz
+  if
+    call ide_new
+  end
+  get i  push 1  eq
+  if
+    call ide_run
+  end
+  get i  push 2  eq
+  if
+    call ide_stop
+  end
+  get i  push 3  eq
+  if
+    call ide_save
+  end
+end
+
+// Called before each paint. Also covers changes made through the
+// exported functions by other modules (the runner's Ctrl-T answer).
+export func ide_tick
+  push 1  call ide_load
+  call ide_publish
+  call ex_scan
+end
+
+// ── examples: every module of category example ──────────────────────
+// (and the watch faces, category face: their NB is made from their
+// block `source`, so they open here the same way; SAVE makes the face
+// again from the edited program, under the name its `// name:` gives)
+// Its program is its data block `source`. The tab lists them two to a
+// row; a click (ide_panel_click) puts the program in the editor. Each
+// also carries the NB the compiler made from it (make shipped): opening
+// it (its icon, a folder) runs that, and RUN here of the text unchanged
+// opens it too, so the compiler wakes only for text the person changed.
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// 1 if a is before b by name
+func before -> i32
+  param a
+  param b
+  local i
+  local ca
+  local cb
+  block loop
+    get a  get i  add  load8  set ca
+    get b  get i  add  load8  set cb
+    get ca  get cb  ne
+    if
+      get ca  get cb  lt  return
+    end
+    get ca  eqz
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+func swap32
+  param a
+  param b
+  local i
+  local t
+  block loop
+    get i  push 32  ge  branch 1
+    get a  get i  add  load  set t
+    get a  get i  add  get b  get i  add  load  store
+    get b  get i  add  get t  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+end
+
+// the list again when the set of modules has changed
+func ex_scan
+  local n
+  local i
+  local j
+  local c
+  local o
+  local nm
+  local col
+  call host_kmod_count  set n
+  get n  push EXMODS  load  eq
+  if
+    return
+  end
+  push EXMODS  get n  store
+  block loop
+    get i  get n  ge  branch 1
+    get c  push EX_MAX  ge  branch 1
+    // the name has no 0 after it (host_kmod_name): put one
+    get i  push EXN2  get c  push 32  mul  add  push 31  call host_kmod_name  set o
+    get o  push 0  gt
+    if
+      push EXN2  get c  push 32  mul  add  get o  add  push 0  store8
+      push WORDB  push 0  store8
+      push EXN2  get c  push 32  mul  add  push K_CATEGORY  push WORDB  push 24  call host_cas9_get  drop
+      push WORDB  push V_EXAMPLE  call seq  push WORDB  push V_FACE  call seq  or
+      push EXN2  get c  push 32  mul  add  push K_MADEBY  push WORDB  push 24  call host_cas10_str  push 0  gt
+      push WORDB  push SELF  call seq  and  or
+      if
+        get c  push 1  add  set c
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // fewer than before: a module could not be read just now (a load in
+  // progress); keep the list, say so, and look again at the next paint
+  get c  push EXCNT  load  lt
+  if
+    push 0  push M_EXF1  call cat  get c  call num_cat  push M_EXF2  call cat
+    push EXCNT  load  call num_cat  push M_EXF3  call cat  drop
+    push LINEB  call con_add
+    push EXMODS  push 0  store
+    return
+  end
+  // take the new list
+  push 0  set i
+  block loop
+    get i  get c  push 32  mul  ge  branch 1
+    push EXN  get i  add  push EXN2  get i  add  load  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push EXCNT  get c  store
+  // by name
+  push 0  set i
+  block loop
+    get i  get c  ge  branch 1
+    get i  push 1  add  set j
+    block loop
+      get j  get c  ge  branch 1
+      push EXN  get j  push 32  mul  add  push EXN  get i  push 32  mul  add  call before
+      if
+        push EXN  get i  push 32  mul  add  push EXN  get j  push 32  mul  add  call swap32
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call ex_text
+end
+
+// the examples tab: a page of them (footer examples_per_page, 16),
+// examples_per_row (2; the watch 1) to a row, and a More button for the
+// next page when there are more
+func ex_text
+  local epr
+  local i
+  local c
+  local o
+  local nm
+  local col
+  local pp
+  local e
+  push EXCNT  load  set c
+  push SELF  push K_EXPP  push 16  call host_cas10_get  set pp
+  get pp  push 2  lt
+  if
+    push 2  set pp
+  end
+  push EXPG  load  get c  ge
+  if
+    push EXPG  push 0  store
+  end
+  push EXPG  load  get pp  add  get c  call imin2  set e
+  push SELF  push K_EXPR  push 2  call host_cas10_get  push 1  call imax2  set epr
+  // two to a row, each a button (winedit draws `[name]` as one; the
+  // person, 2026-11-30: "any selection becomes a button"), 14 letters at
+  // most, without the example_ in front (a face's whole name)
+  push 0  set o
+  push EXPG  load  set i
+  block loop
+    get i  get e  ge  branch 1
+    push EXN  get i  push 32  mul  add  set nm
+    get nm  load8  push 101  eq
+    if
+      get nm  push 8  add  set nm
+    end
+    push EXT  get o  add  push 91  store8
+    get o  push 1  add  set o
+    push 0  set col
+    block loop
+      get nm  load8  eqz  branch 1
+      get col  push 14  ge  branch 1
+      push EXT  get o  add  get nm  load8  store8
+      get o  push 1  add  set o
+      get nm  push 1  add  set nm
+      get col  push 1  add  set col
+      jump 0
+    end end
+    push EXT  get o  add  push 93  store8
+    get o  push 1  add  set o
+    get i  push EXPG  load  sub  get epr  rem_u  get epr  push 1  sub  eq
+    if
+      push EXT  get o  add  push 10  store8
+    else
+      push EXT  get o  add  push 32  store8
+    end
+    get o  push 1  add  set o
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // more than a page: the More button (the next page, round to the first)
+  get pp  get c  lt
+  if
+    get o  push EXT  get o  add  push 1  sub  load8  push 10  ne  and
+    if
+      push EXT  get o  add  push 10  store8
+      get o  push 1  add  set o
+    end
+    push 0  push M_MORE  call cat  push EXPG  load  push 1  add  call num_cat  push 45  call ch_cat
+    get e  call num_cat  push 47  call ch_cat  get c  call num_cat  push M_MORE2  call cat  set i
+    push EXT  get o  add  push LINEB  get i  call mcopy
+    get o  get i  add  set o
+  end
+  push SELF  push B_EXAMPLES  push EXT  get o  call host_data_write  drop
+end
+
+// append n in decimal to LINEB at offset o; the new offset
+func num_cat -> i32
+  param o
+  param n
+  local d
+  local k
+  push NUMB2  push 15  add  set k
+  get k  push 0  store8
+  block loop
+    get k  push 1  sub  set k
+    get k  get n  push 10  rem_u  push 48  add  store8
+    get n  push 10  div_u  set n
+    get n  eqz  branch 1
+    jump 0
+  end end
+  get o  get k  call cat
+end
+
+func imax2 -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+func imin2 -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+// append one character to LINEB at offset o
+func ch_cat -> i32
+  param o
+  param c
+  push LINEB  get o  add  get c  store8
+  push LINEB  get o  add  push 1  add  push 0  store8
+  get o  push 1  add
+end
+
+func mcopy
+  param d
+  param a
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get a  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// put the program of example module name in the editor
+func ex_load
+  param name
+  local n
+  call flush_edit
+  get name  push B_SOURCE  push BUF  push BUF_SIZE  push 1  sub  call host_data_read  set n
+  get n  push 0  lt
+  if
+    return
+  end
+  push 20  get n  store
+  push 16  push 0  store
+  push S_LOADED  push 1  store
+  push EXNAME  get name  call scopy
+  // one made here: edited in place; an example or a face: a copy
+  push WORDB  push 0  store8
+  get name  push K_MADEBY  push WORDB  push 24  call host_cas10_str  drop
+  push WORDB  push SELF  call seq
+  if
+    push SELF  get name  call doc_open  drop
+    push EDNAME  get name  call scopy
+  else
+    push SELF  push SELF  call doc_open  drop
+    push EDNAME  push 0  store8
+  end
+  push S_WSEQ  push S_SEQ  load  store
+  call ide_publish
+  // the name without "example_" (a face's whole name)
+  push 0  push M_EXAMPLE  call cat  get name  get name  load8  push 101  eq  push 8  mul  add  call cat  drop
+  push LINEB  call con_add
+  push M_READY  call status_set
+end
+
+// a click on the panel's text: on the examples tab, which one
+export func ide_panel_click
+  param tab
+  param row
+  param col
+  local i
+  local pp
+  local k
+  local epr
+  get tab  push 2  ne
+  if
+    return
+  end
+  // each row examples_per_row buttons: col is which one (winedit's panel
+  // says so); the row after the page's is More (the next page)
+  push SELF  push K_EXPP  push 16  call host_cas10_get  push 2  call imax2  set pp
+  push SELF  push K_EXPR  push 2  call host_cas10_get  push 1  call imax2  set epr
+  push EXCNT  load  push EXPG  load  sub  get pp  call imin2  set k
+  get row  get k  get epr  add  push 1  sub  get epr  div  eq  push EXCNT  load  get pp  gt  and
+  if
+    push EXPG  push EXPG  load  get pp  add  store
+    call ex_text
+    return
+  end
+  get row  get epr  mul  get col  get epr  push 1  sub  call imin2  push 0  call imax2  add  set i
+  get i  get k  lt
+  if
+    push EXN  get i  push EXPG  load  add  push 32  mul  add  call ex_load
+  end
+end
+
+// copy the name at b to a (31 characters at most)
+func scopy
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get b  get i  add  load8  set c
+    get i  push 31  ge
+    if
+      push 0  set c
+    end
+    get a  get i  add  get c  store8
+    get c  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// 1 if the editor holds an example's text as it came (its module's
+// block `source`, read again now: the program is unchanged)
+func ex_unchanged -> i32
+  local n
+  local i
+  push EXNAME  load8  eqz
+  if
+    push 0  return
+  end
+  push EXNAME  push B_SOURCE  push EXCMP  push BUF_SIZE  push 1  sub  call host_data_read  set n
+  get n  push 20  load  ne
+  if
+    push 0  return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push EXCMP  get i  add  load8  push BUF  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+export func ide_buf_len -> i32
+  push 20
+  load
+end
+
+// Reset cursor and buf_len to 0 — buffer bytes left as garbage but
+// inaccessible via byte_at/char_at since len=0.
+export func ide_clear
+  call touched
+  push 16
+  push 0
+  store
+  push 20
+  push 0
+  store
+end
+
+// Return byte at flat index idx, or 0 if out of range. Used by
+// the kernel to drag the buffer out and feed it to the loader.
+export func ide_byte_at -> i32
+  param idx
+  local len
+  push 20
+  load
+  set len
+  get idx
+  push 0
+  lt
+  if
+  push 0
+  return
+  end
+  get idx
+  get len
+  ge
+  if
+  push 0
+  return
+  end
+  push BUF
+  get idx
+  add
+  load8
+end
+
+// Insert one char at cursor, shift trailing bytes right.
+export func ide_insert_char
+  param c
+  local cur
+  local len
+  local i
+  local src
+  local dst
+  call touched
+  push 16
+  load
+  set cur
+  push 20
+  load
+  set len
+  get len
+  push BUF_SIZE
+  ge
+  if
+    return
+  end
+  get len
+  set i
+  block
+  loop
+    get i
+  get cur
+  le
+  branch 1
+    push BUF
+  get i
+  add
+    push BUF
+  get i
+  push 1
+  sub
+  add
+  load8
+    store8
+    get i
+  push 1
+  sub
+  set i
+  jump 0
+  end
+  end
+  push BUF
+  get cur
+  add
+  get c
+  store8
+  push 16
+  get cur
+  push 1
+  add
+  store
+  push 20
+  get len
+  push 1
+  add
+  store
+end
+
+export func ide_newline
+  push 10
+  call ide_insert_char
+end
+
+// Delete the char to the left of the cursor.
+export func ide_backspace
+  local cur
+  local len
+  local i
+  call touched
+  push 16
+  load
+  set cur
+  push 20
+  load
+  set len
+  get cur
+  push 0
+  le
+  if
+    return
+  end
+  get cur
+  push 1
+  sub
+  set i
+  block
+  loop
+    get i
+  get len
+  push 1
+  sub
+  ge
+  branch 1
+    push BUF
+  get i
+  add
+    push BUF
+  get i
+  push 1
+  add
+  add
+  load8
+    store8
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 16
+  get cur
+  push 1
+  sub
+  store
+  push 20
+  get len
+  push 1
+  sub
+  store
+end
+
+// Count newlines in [0, offset). That's the 0-based line index.
+func offset_to_line -> i32
+  param offset
+  local i
+  local n
+  local c
+  push 0
+  set n
+  push 0
+  set i
+  block
+  loop
+    get i
+  get offset
+  ge
+  branch 1
+    push BUF
+  get i
+  add
+  load8
+  set c
+    get c
+  push 10
+  eq
+    if
+      get n
+  push 1
+  add
+  set n
+    end
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get n
+end
+
+// Given a byte offset, return start-of-line offset.
+func line_start -> i32
+  param offset
+  local i
+  local c
+  get offset
+  set i
+  block
+  loop
+    get i
+  push 0
+  le
+  branch 1
+    push BUF
+  get i
+  push 1
+  sub
+  add
+  load8
+  set c
+    get c
+  push 10
+  eq
+    if
+      push 1
+  branch 2
+    end
+    get i
+  push 1
+  sub
+  set i
+  jump 0
+  end
+  end
+  get i
+end
+
+export func ide_cursor_col -> i32
+  local cur
+  local start
+  push 16
+  load
+  set cur
+  get cur
+  call line_start
+  set start
+  get cur
+  get start
+  sub
+end
+
+export func ide_cursor_line -> i32
+  push 16
+  load
+  call offset_to_line
+end
+
+export func ide_line_count -> i32
+  local len
+  local n
+  push 20
+  load
+  set len
+  get len
+  call offset_to_line
+  set n
+  get n
+  push 1
+  add
+end
+
+// Return the char at (line, col) in the buffer. 0 if out of range.
+export func ide_char_at -> i32
+  param line
+  param col
+  local i
+  local cur_line
+  local cur_col
+  local c
+  local len
+  push 20
+  load
+  set len
+  push 0
+  set cur_line
+  push 0
+  set cur_col
+  push 0
+  set i
+  block
+  loop
+    get i
+  get len
+  ge
+  branch 1
+    get cur_line
+  get line
+  eq
+    get cur_col
+  get col
+  eq
+  and
+    if
+      push BUF
+  get i
+  add
+  load8
+  return
+    end
+    push BUF
+  get i
+  add
+  load8
+  set c
+    get c
+  push 10
+  eq
+    if
+      get cur_line
+  push 1
+  add
+  set cur_line
+      push 0
+  set cur_col
+    else
+      get cur_col
+  push 1
+  add
+  set cur_col
+    end
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 0
+end
+
+// Move cursor by bytes (+/-). Clamped to [0, buf_len].
+func move_cursor
+  param delta
+  local cur
+  local nc
+  local len
+  push 16
+  load
+  set cur
+  push 20
+  load
+  set len
+  get cur
+  get delta
+  add
+  set nc
+  get nc
+  push 0
+  lt
+  if
+    push 0
+    set nc
+  end
+  get nc
+  get len
+  gt
+  if
+    get len
+    set nc
+  end
+  push 16
+  get nc
+  store
+end
+
+// Move to start of previous line (if any); preserve column if possible.
+func move_up
+  local cur
+  local col
+  local prev_start
+  local this_start
+  local target
+  local i
+  local c
+  local plen
+  push 16
+  load
+  set cur
+  get cur
+  call line_start
+  set this_start
+  get this_start
+  push 0
+  le
+  if
+    return
+  end
+  get cur
+  get this_start
+  sub
+  set col
+  get this_start
+  push 1
+  sub
+  call line_start
+  set prev_start
+  get this_start
+  push 1
+  sub
+  get prev_start
+  sub
+  set plen
+  get col
+  get plen
+  gt
+  if
+    get plen
+    set col
+  end
+  get prev_start
+  get col
+  add
+  set target
+  push 16
+  get target
+  store
+end
+
+// Move to start of next line; preserve column.
+func move_down
+  local cur
+  local col
+  local this_start
+  local next_start
+  local len
+  local i
+  local c
+  local nlen
+  local target
+  push 16
+  load
+  set cur
+  push 20
+  load
+  set len
+  get cur
+  call line_start
+  set this_start
+  get cur
+  get this_start
+  sub
+  set col
+  get cur
+  set i
+  push 0
+  set next_start
+  block
+  loop
+    get i
+  get len
+  ge
+  branch 1
+    push BUF
+  get i
+  add
+  load8
+  set c
+    get c
+  push 10
+  eq
+    if
+      get i
+  push 1
+  add
+  set next_start
+      push 1
+  branch 2
+    end
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get next_start
+  eqz
+  if
+    return
+  end
+  get next_start
+  set i
+  block
+  loop
+    get i
+  get len
+  ge
+  branch 1
+    push BUF
+  get i
+  add
+  load8
+  set c
+    get c
+  push 10
+  eq
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get i
+  get next_start
+  sub
+  set nlen
+  get col
+  get nlen
+  gt
+  if
+    get nlen
+    set col
+  end
+  get next_start
+  get col
+  add
+  set target
+  push 16
+  get target
+  store
+end
+
+// Handle a single key character. Returns 1 if consumed.
+// Synthetic codes from kernel: 1=up, 2=down, 3=right, 4=left.
+// 8/127=backspace, 10/13=enter, 32..126=printable.
+export func ide_handle_key -> i32
+  param ch
+  push 1
+  call ide_load
+  // Ctrl-R runs; Tab is two spaces (Opcode's blocks are indented)
+  get ch  push 18  eq
+  if
+    call ide_run
+    push 1  return
+  end
+  get ch  push 9  eq
+  if
+    push 32  call ide_insert_char
+    push 32  call ide_insert_char
+    call ide_publish
+    push 1  return
+  end
+  get ch
+  push 1
+  eq
+  if
+  call move_up
+  call ide_publish
+  push 1
+  return
+  end
+  get ch
+  push 2
+  eq
+  if
+  call move_down
+  call ide_publish
+  push 1
+  return
+  end
+  get ch
+  push 3
+  eq
+  if
+  push 1
+  call move_cursor
+  call ide_publish
+  push 1
+  return
+  end
+  get ch
+  push 4
+  eq
+  if
+  push 0
+  push 1
+  sub
+  call move_cursor
+  call ide_publish
+  push 1
+  return
+  end
+  get ch
+  push 8
+   eq
+  get ch
+  push 127
+ eq
+  or
+  if
+  call ide_backspace
+  call ide_publish
+  push 1
+  return
+  end
+  get ch
+  push 10
+  eq
+  get ch
+  push 13
+  eq
+  or
+  if
+  call ide_newline
+  call ide_publish
+  push 1
+  return
+  end
+  get ch
+  push 32
+   ge
+  get ch
+  push 126
+  le
+  and
+  if
+  get ch
+  call ide_insert_char
+  call ide_publish
+  push 1
+  return
+  end
+  push 0
+end
+
+
+// ide_set_cursor(byte_idx) — set cursor to a byte position in BUF.
+// Clamps to [0, buf_len]. Called by kernel's body-click handler.
+export func ide_set_cursor
+  param idx
+  local len
+  push 20
+  load
+  set len
+  get idx
+  push 0
+  lt
+  if
+    push 0
+    set idx
+  end
+  get idx
+  get len
+  gt
+  if
+    get len
+    set idx
+  end
+  push 16
+  get idx
+  store
+end
+
+
+// data kw
+//| func fn let const if else elif loop while for to step break return export and or not pick switch case array set get len push pop data struct new put of free store load pixel clear fill rgba hsl alpha stroke rect circle oval arc line tri text drawnum drawstr drawtext sprite spr camera print printnum println beep tone key down mousex mousey click press width height time dt mdx mdy rand randi sqrt sin cos tan log floor ceil abs round min max pow atan2 band bor bxor bshl bshr dist hitcirc hitrect strcmp strlen substr nop PI
+// end kw
+
+// data help
+//| Opcode: write a module, RUN it (Ctrl-R)
+//| Every value is a number. A block opens
+//| with , and closes with .   ; ends a line.
+//|
+//| // name: NAME   first line: the module's name
+//| // key: value   more lines at the top set the
+//|                 module's settings: icon_show
+//|                 (1 an icon on the desktop; 0,
+//|                 the default, none), icon_color,
+//|                 category, description, w, h,
+//|                 interval (ms between frames)
+//|
+//| let x = e   const x = e   x = e   x += e
+//| func f a b,     a function: f 1 2 calls it
+//|   return a + b
+//| .
+//| if c, . elif c, . else, .
+//| loop c, .   while c, .   break
+//| for i 0 to n, .   for i 0 to n step 2, .
+//| switch v, case 1, . else, . .
+//| pick c a b    a if c, else b
+//|
+//| + - * / %   == != < > <= >=   and or not
+//| band bor bxor bshl bshr a b
+//| sin cos tan sqrt log abs floor ceil
+//| round x   min max pow atan2 a b
+//| rand   randi lo hi   dist   hitcirc
+//| hitrect   PI   time   dt
+//|
+//| array a 10   set a i = v   get a i
+//| len a   push a v   pop a
+//| data a 1 2 3    data a "text"
+//| strlen a   strcmp a b   substr a b o n
+//| struct p x y    let q = new p 1 2
+//| q.x   q.x = v   put q x = v   of q x
+//| store i = v     load i
+//|
+//| clear   fill r g b   rgba r g b a
+//| hsl h s l   alpha a   stroke w
+//| rect x y w h   circle x y r
+//| oval x y rx ry   arc x y r a0 a1
+//| line x y x2 y2   tri x y x2 y2 x3 y3
+//| text x y 72 105   drawnum x y v
+//| drawstr x y "hi"   drawtext a x y
+//| sprite id w h rgba..   spr id x y
+//| camera x y   pixel i = v (render)
+//| print "hi"   printnum v   println
+//| beep hz ms   tone hz ms kind
+//| key   down 37   mousex mousey
+//| click   press x y w h   width height
+//|
+//| func init,  runs once when it is loaded.
+//| func tick,  draws its window, about 30
+//| times a second, (0,0) at the top left.
+//| func render,  pixel i = v, drawn once.
+//| name(a b)   a function of the system
+//| 3d words are not on NEos.
+//|
+//| NEW   a new program    STOP  unload it
+//| the nb tab shows the NB text it was made into
+// end help
+
+// cas10: 1
+// open: 0                              
+// x: 16                                
+// y: 14                                
+// w: 766                               
+// h: 410                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 30 30 50                
+// frame_slice:                         
+// title: 14 14 26                      
+// glow: 0                              
+// shadow_size: 0                       
+// shadow_color: 0 0 0                  
+// bg: 6 6 16                           
+// bg_top: 6 6 16                       
+// bg_bot: 6 6 16                       
+// label_color: 200 200 224             
+// hint_color: 90 90 128                
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: code source                    
+// data: kw help                        
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 0                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand: opcode  forge                 
+// toolbar: NEW RUN STOP SAVE           
+// toolbar_main: 1                      
+// panel: ~console ~nb ~examples help   
+// panel_tab: 0                         
+// panel_w: 42                          
+// status: ~status                      
+// keywords: kw                         
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 22 22 36               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// background: 0                        
+// doc_draft: source                    
+// doc_block: source                    
+// doc_category: app                    
+// doc_edit:                            
+// panel_button_rows: 2                 
+// examples_per_page: 16                
+// examples_per_row: 2                  
+// park: 1                              

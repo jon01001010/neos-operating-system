@@ -1,0 +1,13 @@
+// cas9: 1
+// name: *
+// version: 1
+// category: test
+// description: hostile (FOREIGN): a module named "*", the kernel's name for "every new module" in clamps
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+
+export func star_fn -> i32
+  push 1
+end

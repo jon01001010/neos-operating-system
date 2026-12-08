@@ -1,0 +1,134 @@
+// cas9: 1
+// name: prove
+// version: 0
+// category: stub
+// description: CBMC checks of the small C every protection rests on (make prove), on repeat
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| PROVE, ON REPEAT (the person, 2026-12-06: "yes and add to todo on
+//| repeat"). This item never leaves the To Do list: it is a habit.
+//|
+//| EVERY TIME: `make prove` before each zip, and whenever a checked file
+//| changes. It runs CBMC (apt install cbmc) on tests/cbmc/*.c: every
+//| path through the code within the harness's sizes, against written
+//| rules. Minutes, not seconds, so not in make check. A failure is
+//| replayed as a plain C program before it is trusted (CBMC's own
+//| models can be wrong: its memcpy was, 2026-12-06).
+//|
+//| The rule for a harness: it includes the code that runs (a header the
+//| shell or kernel also uses), never a copy, so the check cannot drift
+//| from the device. Sizes small (the logic must not depend on them).
+//|
+//| DONE:
+//| - the bridge (shell/bridge_core.h, tests/cbmc/bridge.c; rules W L Z
+//|   O B F). The first run found three bugs: O (a call's arguments
+//|   overlapping), B (an argument reaching the callee as the caller's
+//|   address: the callee read its own memory), Z (a string with no 0).
+//|   Fixed 94cf305; the code moved into bridge_core.h after.
+//|
+//| - the call gate's domain rules (kernel/gate_core.h, tests/cbmc/
+//|   gate.c; rules N D S P R: domain 0 reaches only its own module, a
+//|   fenced domain never a third domain's function nor a system one not
+//|   shared with it, only the system shares, the <module>_ name rule, a
+//|   new domain starts with nothing shared). Found in 5 s (2026-12-06):
+//|   a new domain could get a number still in a share list (its modules
+//|   gone), so a new outside module started with what was shared; now
+//|   pick_domain skips those too. Checked by planting a bug (D fails).
+//|   Then rules C (calls a second) and K (call depth), same file. C
+//|   found: a module outside the system's domain with a clamp budget of
+//|   1000 or less at level open had no limit at all (neither check ran);
+//|   the outside cap now always applies. Not covered: posts, the stack
+//|   check (kstack_low), the allow list.
+//|
+//| NEXT, one at a time (each: move the logic where a harness can include
+//| it, write its rules, run, fix, add to make prove):
+//| 2 the interpreter's memory checks (nb/nb_interp.c): a module never
+//|   reads or writes outside its memory; the block stack (security
+//|   test 1: bs[32]).
+//| 3 the host functions that read a caller's memory (read_caller_str,
+//|   host_card_*): never past the caller's memory, names checked.
+//| 4 FAT parsing of what is on the card (fs/fat.c): a damaged or hostile
+//|   card never makes it read or write outside its buffers.
+//| 5 the in-place save (save_lean in shell_host.c): offsets and lengths.
+//| Then: the exokernel's pieces as they come (the call gate as SVC, page
+//| tables per domain), the start of the full proof (the rules written
+//| here are the statements it would prove).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: make prove before each zip (CBMC); next: the interpreter

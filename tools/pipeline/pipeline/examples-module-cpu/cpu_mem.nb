@@ -1,0 +1,84 @@
+// name: cpu_mem
+// version: 2
+// category: cpu
+// description: program memory for the module-CPU (factorial test)
+// public: cpu_mem_init cpu_mem_load8
+// memory: 1
+// requires:
+// init: cpu_mem_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose program memory for the module-CPU (factorial test)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_mem v2 — program memory holding factorial(6)
+// ══════════════════════════════════════════════════════════════════════
+//
+// Program: compute factorial(6) = 720 via recursion.
+//
+//   main:
+//     LDI r0, 6           10 06
+//     CALL fact (10)      80 0A 00
+//     PRT r1              51
+//     HALT                00
+//   fact:                                  @ addr 10
+//     LDI r2, 1           12 01
+//     CMP r0, r2          D0 02
+//     Jcc LE, ret_one(31) E0 04 1F 00
+//     PUSH r0             A0
+//     SUB r0, r2          40 02
+//     CALL fact (10)      80 0A 00
+//     POP r0              B0
+//     ALU2 r1, r0, MUL    C1 00 00
+//     RET                 90
+//   ret_one:                               @ addr 31
+//     LDI r1, 1           11 01
+//     RET                 90
+//
+// Total program size: 34 bytes.
+
+export func cpu_mem_init
+  // main
+  push 0   push 0x10  store8     // LDI r0, 6
+  push 1   push 0x06  store8
+  push 2   push 0x80  store8     // CALL fact (10)
+  push 3   push 0x0A  store8
+  push 4   push 0x00  store8
+  push 5   push 0x51  store8     // PRT r1
+  push 6   push 0x00  store8     // HALT
+  // padding 7..9 (zeros, already)
+  // fact: @ 10
+  push 10  push 0x12  store8     // LDI r2, 1
+  push 11  push 0x01  store8
+  push 12  push 0xD0  store8     // CMP r0, r2
+  push 13  push 0x02  store8
+  push 14  push 0xE0  store8     // Jcc LE, ret_one (31)
+  push 15  push 0x04  store8
+  push 16  push 0x1F  store8
+  push 17  push 0x00  store8
+  push 18  push 0xA0  store8     // PUSH r0
+  push 19  push 0x40  store8     // SUB r0, r2
+  push 20  push 0x02  store8
+  push 21  push 0x80  store8     // CALL fact (10)
+  push 22  push 0x0A  store8
+  push 23  push 0x00  store8
+  push 24  push 0xB0  store8     // POP r0
+  push 25  push 0xC1  store8     // ALU2 r1, r0, MUL(0)
+  push 26  push 0x00  store8
+  push 27  push 0x00  store8
+  push 28  push 0x90  store8     // RET
+  // padding 29..30
+  // ret_one: @ 31
+  push 31  push 0x11  store8     // LDI r1, 1
+  push 32  push 0x01  store8
+  push 33  push 0x90  store8     // RET
+end
+
+export func cpu_mem_load8 -> i32
+  param addr
+  get addr
+  load8
+end

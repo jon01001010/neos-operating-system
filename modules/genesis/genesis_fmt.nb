@@ -1,0 +1,416 @@
+// cas9: 1
+// name: fmt
+// version: 1
+// category: data
+// description: int and float to string formatting
+// format: nb
+// decoder: kernel
+// public: fmt_int fmt_hex fmt_float fmt_len
+// memory: 1
+// init: fmt_init
+// host:
+
+// Memory: 0=last_len
+// 64: scratch buffer (256 bytes)
+
+const SCRATCH 64
+const SMAX 256
+
+export func fmt_init
+  push 0
+  push 0
+  store
+end
+
+// fmt_int(value, dest_addr) — write decimal string, null terminated
+// Returns nothing, check fmt_len() for length
+export func fmt_int
+  param val
+  param dest
+  local neg
+  local pos
+  local v
+  local digit
+  local start
+  local end_pos
+  local tmp
+  push 0
+  set neg
+  push SCRATCH
+  set pos
+  get val
+  set v
+  get v
+  eqz
+  if
+    get dest
+    push 48
+    store8
+    get dest
+    push 1
+    add
+    push 0
+    store8
+    push 0
+    push 1
+    store
+    return
+  end
+  get v
+  push 0
+  lt
+  if
+    push 1
+    set neg
+    push 0
+    get v
+    sub
+    set v
+  end
+  // write digits reversed
+  block
+  loop
+    get v
+    eqz
+    branch 1
+    get pos
+    get v
+    push 10
+    mod
+    push 48
+    add
+    store8
+    get v
+    push 10
+    div
+    set v
+    get pos
+    push 1
+    add
+    set pos
+    jump 0
+  end
+  end
+  // write to dest in correct order
+  get dest
+  set start
+  get neg
+  if
+    get dest
+    push 45
+    store8
+    get dest
+    push 1
+    add
+    set dest
+  end
+  get pos
+  push 1
+  sub
+  set end_pos
+  block
+  loop
+    get end_pos
+    push SCRATCH
+    lt
+    branch 1
+    get dest
+    get end_pos
+    load8
+    store8
+    get dest
+    push 1
+    add
+    set dest
+    get end_pos
+    push 1
+    sub
+    set end_pos
+    jump 0
+  end
+  end
+  get dest
+  push 0
+  store8
+  push 0
+  get dest
+  get start
+  sub
+  store
+end
+
+// fmt_hex(value, dest_addr) — write hex string with 0x prefix
+export func fmt_hex
+  param val
+  param dest
+  local top
+  local i
+  local nibble
+  local ch
+  local pos
+  // find top non-zero nibble (7..0), default 0
+  push 7
+  set top
+  block
+  loop
+    get top
+    push 0
+    le
+    branch 1
+    get val
+    get top
+    push 4
+    mul
+    shr_u
+    push 15
+    and
+    eqz
+    eqz
+    branch 1
+    get top
+    push 1
+    sub
+    set top
+    jump 0
+  end
+  end
+  // emit nibbles from top down to 0
+  get dest
+  set pos
+  get top
+  set i
+  block
+  loop
+    get i
+    push 0
+    lt
+    branch 1
+    get val
+    get i
+    push 4
+    mul
+    shr_u
+    push 15
+    and
+    set nibble
+    get nibble
+    push 10
+    lt
+    if
+      get nibble
+      push 48
+      add
+      set ch
+    else
+      get nibble
+      push 10
+      sub
+      push 97
+      add
+      set ch
+    end
+    get pos
+    get ch
+    store8
+    get pos
+    push 1
+    add
+    set pos
+    get i
+    push 1
+    sub
+    set i
+    jump 0
+  end
+  end
+  // null terminate
+  get pos
+  push 0
+  store8
+  // store length
+  push 0
+  get pos
+  get dest
+  sub
+  store
+end
+
+// fmt_float(value_f32, decimals, dest_addr)
+export func fmt_float
+  param val f32
+  param dec
+  param dest
+  local neg
+  local int_part
+  local frac_part f32
+  local i
+  local d
+  local start
+  push 0
+  set neg
+  get dest
+  set start
+  get val
+  pushf 0.0
+  flt
+  if
+    push 1
+    set neg
+    get val
+    fneg
+    set val
+    get dest
+    push 45
+    store8
+    get dest
+    push 1
+    add
+    set dest
+  end
+  get val
+  f2i
+  set int_part
+  get val
+  get int_part
+  i2f
+  fsub
+  set frac_part
+  // write integer part
+  get int_part
+  get dest
+  call fmt_int
+  get dest
+  push 0
+  load
+  add
+  set dest
+  // decimal point
+  get dec
+  push 0
+  gt
+  if
+    get dest
+    push 46
+    store8
+    get dest
+    push 1
+    add
+    set dest
+    // write fractional digits
+    push 0
+    set i
+    block
+    loop
+      get i
+      get dec
+      ge
+      branch 1
+      get frac_part
+      pushf 10.0
+      fmul
+      set frac_part
+      get frac_part
+      f2i
+      set d
+      get dest
+      get d
+      push 48
+      add
+      store8
+      get dest
+      push 1
+      add
+      set dest
+      get frac_part
+      get d
+      i2f
+      fsub
+      set frac_part
+      get i
+      push 1
+      add
+      set i
+      jump 0
+    end
+    end
+  end
+  get dest
+  push 0
+  store8
+  push 0
+  get dest
+  get start
+  sub
+  store
+end
+
+export func fmt_len -> i32
+  push 0
+  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

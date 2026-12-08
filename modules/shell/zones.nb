@@ -1,0 +1,203 @@
+// cas9: 1
+// name: zones
+// version: 1
+// category: app
+// description: world clock: the time in other places, one line each
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: zones_tick
+// public: zones_tick
+// host:
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 host_time_unix()
+//
+// Shows "HH:MM Name" for each line of the block zones. A line is the
+// offset from UTC in minutes, then the name ("540 Tokyo"). No summer
+// time rules: change the block when a place changes. Draws nothing
+// itself: it writes ~screen, the footer shows it.
+
+const IN 1024
+const OUT 4096
+
+string SELF "zones"
+string BLOCK "~screen"
+string ZB "zones"
+string F_UNIX "host_time_unix"
+string NOTIME "no time yet (wifi)"
+
+func put2 -> i32
+  param addr
+  param n
+  get addr  get n  push 10  div  push 10  mod  push 48  add  store8
+  get addr  push 1  add  get n  push 10  mod  push 48  add  store8
+  get addr  push 2  add
+end
+
+export func zones_tick
+  local n
+  local i
+  local p
+  local c
+  local neg
+  local off
+  local t
+  local sec
+  push F_UNIX  call host_providers  eqz
+  if
+    push SELF  push BLOCK  push NOTIME  push 18  call host_data_write  drop
+    return
+  end
+  call host_time_unix  set t
+  get t  push 0  le
+  if
+    push SELF  push BLOCK  push NOTIME  push 18  call host_data_write  drop
+    return
+  end
+  push SELF  push ZB  push IN  push 2000  call host_data_read  set n
+  push OUT  set p
+  block loop
+    get i  get n  ge  branch 1
+    push IN  get i  add  load8  set c
+    get c  push 10  eq  get c  push 13  eq  or
+    if
+      get i  push 1  add  set i
+    else
+      push 0  set neg
+      push 0  set off
+      get c  push 45  eq
+      if
+        push 1  set neg
+        get i  push 1  add  set i
+      end
+      get c  push 43  eq
+      if
+        get i  push 1  add  set i
+      end
+      block loop
+        get i  get n  ge  branch 1
+        push IN  get i  add  load8  set c
+        get c  push 48  lt  get c  push 57  gt  or  branch 1
+        get off  push 10  mul  get c  add  push 48  sub  set off
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get neg
+      if
+        push 0  get off  sub  set off
+      end
+      block loop
+        get i  get n  ge  branch 1
+        push IN  get i  add  load8  push 32  ne  branch 1
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get t  get off  push 60  mul  add  push 86400  mod  set sec
+      get sec  push 0  lt
+      if
+        get sec  push 86400  add  set sec
+      end
+      get p  get sec  push 3600  div  call put2  set p
+      get p  push 58  store8
+      get p  push 1  add  get sec  push 60  div  push 60  mod  call put2  set p
+      get p  push 32  store8
+      get p  push 1  add  set p
+      block loop
+        get i  get n  ge  branch 1
+        push IN  get i  add  load8  set c
+        get c  push 10  eq  branch 1
+        get c  push 13  ne
+        if
+          get p  get c  store8
+          get p  push 1  add  set p
+        end
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get i  push 1  add  set i
+      get p  push 10  store8
+      get p  push 1  add  set p
+    end
+    get p  push OUT  sub  push 3800  gt  branch 1
+    jump 0
+  end end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+end
+
+// data zones
+//| -420 Vancouver
+//| -300 New York
+//| 0 London
+//| 60 Paris
+//| 540 Tokyo
+//| 660 Sydney
+// end zones
+
+// cas10: 1
+// open: 0                              
+// x: 40                                
+// y: 60                                
+// w: 330                               
+// h: 260                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 30 30 50                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 16                        
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data: zones                          
+// interval: 1000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 0                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

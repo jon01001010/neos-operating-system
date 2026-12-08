@@ -1,0 +1,95 @@
+// name: cpu_stack
+// version: 1
+// category: cpu
+// description: stack for the module-CPU (CALL/RET, PUSH/POP)
+// public: cpu_stack_init cpu_stack_push cpu_stack_pop cpu_stack_peek cpu_stack_sp
+// memory: 1
+// requires:
+// init: cpu_stack_init
+// host:
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_stack — the call/data stack
+// ══════════════════════════════════════════════════════════════════════
+//
+// 256 entries (1024 bytes, 4 bytes per i32) growing UPWARD from offset 4.
+// SP lives at offset 0. SP == 4 means stack empty.
+//
+// Layout:
+//   [0..3]   SP (next free slot offset, starts at 4)
+//   [4..1027] stack data, each entry is 4 bytes
+//
+// SP semantics:
+//   push: store at SP, SP += 4
+//   pop:  SP -= 4, load at SP
+//
+// @function cpu_stack_init  — set SP to 4 (empty)
+// @function cpu_stack_push(v) — push i32
+// @function cpu_stack_pop() → v — pop i32
+// @function cpu_stack_peek() → v — read top without popping
+// @function cpu_stack_sp() → sp — current SP value (for debugging)
+
+const SP_ADDR  0
+const STACK_BASE 4
+
+export func cpu_stack_init
+  push SP_ADDR
+  push STACK_BASE
+  store
+end
+
+export func cpu_stack_push
+  param v
+  local sp
+  // sp = mem[SP_ADDR]
+  push SP_ADDR
+  load
+  set sp
+  // mem[sp] = v
+  get sp
+  get v
+  store
+  // mem[SP_ADDR] = sp + 4
+  push SP_ADDR
+  get sp
+  push 4
+  add
+  store
+end
+
+export func cpu_stack_pop -> i32
+  local sp
+  local v
+  // sp = mem[SP_ADDR] - 4
+  push SP_ADDR
+  load
+  push 4
+  sub
+  set sp
+  // v = mem[sp]
+  get sp
+  load
+  set v
+  // mem[SP_ADDR] = sp
+  push SP_ADDR
+  get sp
+  store
+  // return v
+  get v
+end
+
+export func cpu_stack_peek -> i32
+  local sp
+  push SP_ADDR
+  load
+  push 4
+  sub
+  set sp
+  get sp
+  load
+end
+
+export func cpu_stack_sp -> i32
+  push SP_ADDR
+  load
+end

@@ -1,0 +1,2719 @@
+// cas9: 1
+// name: cyw43
+// version: 1
+// category: device
+// description: the Pi's wifi chip, the CYW43455: its power, firmware, scan and join; used through the wl_* functions
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 1000000000
+// init:
+// public: wl_probe wl_start wl_scan wl_net_count wl_net_name wl_net_rssi wl_net_chan wl_join wl_state cyw43_fw_info wl_send wl_recv wl_mac
+// host:
+// extern i32 host_mmio_read(i32)
+// extern void host_mmio_write(i32, i32)
+// extern i32 host_fw_prop(i32, i32, i32)
+// extern i32 host_data_size(i32, i32)
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+// extern i32 sdio_setup()
+// extern i32 sdio_start()
+// extern i32 sdio_rw8(i32, i32, i32, i32)
+// extern i32 sdio_get(i32, i32, i32, out, i32)
+// extern i32 sdio_put(i32, i32, i32, buf, i32)
+// extern i32 sdio_clock(i32)
+// extern i32 sdio_err()
+// extern i32 sdio_status()
+// extern i32 wifi_say(buf, i32)
+// extern i32 crypto_sha1(buf, i32, out, i32)
+// extern i32 crypto_hmac_sha1(buf, i32, buf, i32, out, i32)
+// extern i32 crypto_prf(buf, i32, buf, i32, out, i32)
+// extern i32 crypto_pmk(buf, i32, buf, i32, out, i32)
+// extern i32 crypto_aes_unwrap(buf, i32, buf, i32, out, i32)
+//
+// THE CHIP, NOT THE BUS. The CYW43455 (Broadcom's BCM43455) is on the
+// SDIO bus of the sdio module; everything here talks to it through
+// sdio_rw8 (CMD52) and sdio_get / sdio_put (CMD53). Its firmware, its
+// radio rules (CLM) and its board settings (NVRAM) are the data blocks
+// of cyw43455_fw.nb, read from the card a piece at a time.
+//
+// Another wifi chip is another module with the same wl_* functions; the
+// wifi module (its window, the task bar icon) only calls those:
+//   wl_start()          power, the bus, the firmware, the radio rules:
+//                       1 ready, 0 loaded but silent, < 0 the step
+//   wl_probe()          only power and the chip's ID (17221 = 0x4345)
+//   wl_scan()           the networks around, strongest first: how many
+//   wl_net_count()      that number again
+//   wl_net_name(i, out, n)   network i's name (empty if hidden)
+//   wl_net_rssi(i)      its signal in dBm
+//   wl_net_chan(i)      its channel
+//   wl_join(ssid, pass) WPA2-PSK, the key handshake done here:
+//                       1 linked, 0 not, < 0 refused before trying
+//   wl_state()          0 off, 1 the chip answers, 2 firmware running,
+//                       3 linked
+//   wl_send(frame, n)   one Ethernet frame out (when linked): n, or -1
+//   wl_recv(out, max)   one Ethernet frame in, never waits: its length,
+//                       0 if none (the IP stack polls this)
+// Every step is printed through wifi_say (the password never is).
+//
+// What it does, as Linux's brcmfmac and Infineon's WHD do it (read for
+// the facts only):
+//   power: the chip's 32 kHz clock (GPIO 43, GPCLK2), WL_ON (pin 1 of
+//     the firmware's GPIO expander, 129) low then high
+//   the bus (sdio_setup, sdio_start), then function 1, the ALP clock
+//     and the chip's ID through the backplane window (0x1000A-C)
+//   the enumeration ROM: the processor (ARM CR4), the radio (D11), the
+//     SDIO core; the processor halted, the firmware written to its RAM
+//     at 0x198000 and read back, the NVRAM at the RAM's end, the reset
+//     vector, the processor started; the HT clock, function 2, the
+//     firmware's "ready" in its mailbox
+//   then frames on function 2 (SDPCM + BCDC): the CLM, the version, the
+//     MAC address; the radio up, an escan; the join
+
+const GPIO 0x3F200000
+const CLO 0x3F003004
+
+const LINE 256
+const LINE_MAX 200
+const NUMB 512
+const FW 600
+const S_STATE 1012
+const LL 1020
+const HEXB 700
+
+const S_WIN 1004
+const S_BASE 1008
+const CR4B 900
+const CR4W 904
+const D11W 908
+const SDCB 912
+const RAMSZ 916
+const FWLEN 920
+const RSTV 924
+// the slave-side wrappers, used when a core has no master wrapper
+const CR4S 928
+const D11S 932
+const WBUF 960
+const TXT 8192
+const BIN 12544
+const VBUF 14848
+const NVT 17408
+const NVB 21504
+const RAMBASE 0x198000
+const TXB 25600
+const RXB 27648
+const CLMB 29696
+const PAY 33024
+const S_SEQ 940
+const S_REQ 944
+const S_WINDOW 948
+const S_PEND 952
+const RX_CAP 4096
+const NETS 35072
+// an entry: SSID 0-32, channel (16 bits) 34, BSSID 36-41, RSSI 44,
+// listed already 48
+const NET_SZ 52
+const NET_MAX 24
+const S_NNET 956
+// one entry while sorting
+const NSWAP 36320
+// the chip's own MAC address (from up_run)
+const MACB 36400
+// the WPA2 key handshake (in NVT, free once the firmware is loaded)
+const WPMK 17408
+const WPTK 17440
+const WANON 17488
+const WSNON 17520
+const WAA 17552
+const WREPL 17568
+const WST 17640
+const WRSNL 17652
+const WSEED 17656
+const WRSN 17700
+const WAB 17800
+const WFR 18000
+const WMIC 18400
+const WKD 18432
+const WKEY 19000
+// an EAPOL frame that came while a command waited for its answer, kept
+// for the join loop (the newest only): its length (0: none), the frame
+const S_EQN 36480
+const EQB 40960
+
+string T_HEAD "wifi probe: CYW43455 on SDIO"
+string T_FWREV "firmware version (date) "
+string T_CFG "WL_ON (expander 129) made an output, low: reply "
+string T_PWR "WL_ON (expander 129) low, then high: "
+string T_FWERR "WL_ON: the firmware does not take the expander GPIO tag: "
+string T_GET "  the firmware says WL_ON is "
+string T_CODE " (reply "
+string T_ASSUME "  going on: the firmware leaves the wifi chip on at boot"
+string T_P43 "GPIO 43 (32 kHz clock to the chip) was function "
+string T_P43B ", now "
+string T_F1 "function 1 ready"
+string T_F1ERR "function 1 never ready"
+string T_ALP "ALP clock: "
+string T_CHIP "chip ID "
+string T_REV " rev "
+string T_OK "  that is the CYW43455: the chip answers. Next: its firmware."
+string T_ODD "  not the ID expected (0x4345)"
+string M_FW "cyw43455_fw"
+string B_FW "firmware"
+string B_CLM "clm"
+string B_NV "nvram"
+string T_FWSZ "firmware block (hex text) bytes "
+string T_FWB " = firmware bytes "
+string T_CLMSZ "clm block bytes "
+string T_NVSZ "nvram block bytes "
+string T_AT0 "bytes 0-31:      "
+string T_ATM "bytes 300000-31: "
+string T_NOFW "no module cyw43455_fw (its firmware): stop"
+string T_L0 "wifi load: the chip's firmware"
+string T_CLK25 "SD clock now "
+string T_W53 "CMD53 check: chip ID read as a word "
+string T_W53A "CMD53 at 400 kHz: "
+string T_W53B "CMD53 at 25 MHz:  "
+string T_C52 "CMD52 at 25 MHz: chip ID bytes "
+string T_RC " code "
+string T_INT " interrupt "
+string T_STA " status "
+string T_EROM "enumeration ROM at "
+string T_CORE "  "
+string T_CR4 "ARM CR4 (0x83E) regs "
+string T_D11 "D11 radio (0x812) regs "
+string T_SDC "SDIO core (0x829) regs "
+string T_WRAP " wrapper "
+string T_NOCORE "a core was not found in the enumeration ROM: stop"
+string T_X53NO "CMD53 does not read the chip ID: stop (nothing was written)"
+string T_HALT "processor halted: ioctrl "
+string T_RST " resetctrl "
+string T_RAM "RAM: banks "
+string T_RAMSZ ", size "
+string T_FWUP "firmware: bytes "
+string T_UPMS " written in ms "
+string T_BAD "  read back DIFFERENT at chunk "
+string T_VOK "  read back the same ("
+string T_VOK2 " chunks checked)"
+string T_NV "NVRAM: bytes "
+string T_NVAT " at "
+string T_TOK " token "
+string T_RV "reset vector "
+string T_GO "processor started: ioctrl "
+string T_HT "HT clock: "
+string T_HTNO "  the fast clock never came: the firmware did not start"
+string T_F2 "function 2 ready"
+string T_F2NO "function 2 never ready"
+string T_MB "firmware says (mailbox) "
+string T_FWOK "  firmware READY: it runs. Next: CLM, then commands."
+string T_MBNO "no mailbox word yet (intstatus "
+string T_CLOSE ")"
+string I_CLM "clmload"
+string I_CLMST "clmload_status"
+string I_MAC "cur_etheraddr"
+string I_VER "ver"
+string I_CAP "cap"
+string S_IDSUP "idsup"
+string T_CAP "firmware can: "
+string T_IDSUP "  idsup: the firmware does the WPA2 key handshake itself"
+string T_NOSUP "  no idsup: the firmware does NOT do the WPA2 key handshake; NEos must (EAPOL, to do)"
+string T_UP "wifi: talking to the firmware"
+string T_CLM "CLM (radio rules): bytes "
+string T_CLMP " in pieces "
+string T_CLMST "  clmload_status "
+string T_CLMERR "  clmload refused, status "
+string T_MAC "MAC address "
+string T_FWVER "firmware: "
+string T_NOANS "no answer from the firmware to "
+string T_ERR "the firmware answered with error "
+string T_FOR " for "
+string I_EVM "event_msgs"
+string I_ESCAN "escan"
+string T_SCAN "wifi scan"
+string T_NOLOAD "the firmware is not loaded: open the wifi window, or call wifi_load"
+string T_UPOK "radio up"
+string T_UPERR "the radio would not come up, status "
+string T_SCERR "escan refused, status "
+string T_FOUND "networks found: "
+string T_HIDDEN "(hidden)"
+string T_DBM " dBm  ch "
+string T_SCANTO "  (the scan did not say it was done; these came in)"
+string I_WPAIE "wpaie"
+string I_BCNTO "bcn_timeout"
+string I_AREQMAX "assoc_retry_max"
+string I_TXGLOM "bus:txglom"
+string T_VREF "  refused: "
+string T_RSNSET "  our RSN element given to the chip (wpaie), bytes "
+string T_HELD "  an EAPOL frame came while waiting for an answer: kept"
+string T_JOIN "wifi join: "
+string T_JBAD "the name is 1-32 characters, the password 8-63"
+string T_JST " status "
+string T_JREF "  refused: command "
+string T_EV "  event "
+string T_EVR " reason "
+string T_EVF " flags "
+string L_PKE "Pairwise key expansion"
+string I_AINFO "assoc_info"
+string I_AREQ "assoc_req_ies"
+string I_WSECKEY "wsec_key"
+string T_PMK "WPA2: the key from the password (PBKDF2), ms "
+string T_ASSOC "  associated; now the key handshake (4 messages)"
+string T_M1 "  handshake: message 1 received, 2 sent"
+string T_M3 "  handshake: message 3 received, 4 sent"
+string T_MIC "  handshake: message 3's MIC is wrong (the password?)"
+string T_NONCE "  handshake: message 3 is for another message 1"
+string T_UNWRAP "  handshake: the group key did not unwrap"
+string T_RSN "  our RSN element (from the association), bytes "
+string T_RSNDEF "  our RSN element: the default (WPA2-PSK, AES)"
+string T_KEYS "  keys installed: pairwise, and group key "
+string T_KEYERR "  wsec_key refused, status "
+string T_FR "  frame: channel "
+string T_FRN " bytes "
+string T_FRD " offset "
+string T_FRB " bdc "
+string T_FRT " type "
+string T_EAPOL "  EAPOL-Key, key info "
+string T_GONE "  the network sent the Pi away (deauth or disassoc)"
+string T_LINK "CONNECTED: WPA2 keys in place. Next: an address (DHCP)."
+string T_NOLINK "not connected (wrong password, the network refused, or no handshake)"
+
+// ── printing ─────────────────────────────────────────────────────────
+// ── printing ─────────────────────────────────────────────────────────
+func ladd
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    push LL  load  push LINE_MAX  ge  branch 1
+    push LINE  push LL  load  add  get c  store8
+    push LL  push LL  load  push 1  add  store
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push LINE  push LL  load  add  push 0  store8
+end
+
+func ldec
+  param v
+  local n
+  local i
+  get v  push 0  lt
+  if
+    push NUMB  push 45  store8
+    push NUMB  push 1  add  push 0  store8
+    push NUMB  call ladd
+    push 0  get v  sub  set v
+  end
+  push NUMB  push 20  add  set n
+  get n  push 0  store8
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get n  call ladd
+end
+
+func lhex
+  param v
+  param digits
+  local i
+  local d
+  push NUMB  push 48  store8
+  push NUMB  push 1  add  push 120  store8
+  push 0  set i
+  block loop
+    get i  get digits  ge  branch 1
+    get v  get digits  get i  sub  push 1  sub  push 4  mul  shr_u  push 15  and  set d
+    get d  push 10  lt
+    if
+      get d  push 48  add  set d
+    else
+      get d  push 55  add  set d
+    end
+    push NUMB  push 2  add  get i  add  get d  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NUMB  push 2  add  get digits  add  push 0  store8
+  push NUMB  call ladd
+end
+
+// the line so far to wifi_say (the wifi module's log and window, the
+// terminal and serial), and a new one begun
+func lend
+  push LINE  push LL  load  call wifi_say  drop
+  push LL  push 0  store
+  push LINE  push 0  store8
+end
+
+func say
+  param s
+  get s  call ladd
+  call lend
+end
+
+// two hex digits, no 0x
+func lhex2
+  param v
+  param digits
+  local d
+  local i
+  block loop
+    get i  get digits  ge  branch 1
+    get v  get digits  get i  sub  push 1  sub  push 4  mul  shr_u  push 15  and  set d
+    get d  push 10  lt
+    if
+      get d  push 48  add  set d
+    else
+      get d  push 55  add  set d
+    end
+    push NUMB  get i  add  get d  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NUMB  get digits  add  push 0  store8
+  push NUMB  call ladd
+end
+
+// ── time and the firmware's mailbox ────────────────────────────────
+// ── time and registers ───────────────────────────────────────────────
+func wait_us
+  param n
+  local t
+  push CLO  call host_mmio_read  set t
+  block loop
+    push CLO  call host_mmio_read  get t  sub  get n  ge_u  branch 1
+    jump 0
+  end end
+end
+
+// a firmware property: tag with two words (a, b) in; the second word
+// back, or the error (< 0) in FW+8
+func fw2 -> i32
+  param tag
+  param a
+  param b
+  local r
+  push FW  get a  store
+  push FW  push 4  add  get b  store
+  get tag  push FW  push 2  call host_fw_prop  set r
+  push FW  push 8  add  get r  store
+  get r  push 0  lt
+  if
+    get r  return
+  end
+  push FW  push 4  add  load
+end
+
+// expander pin g as an output at state v (tag 0x38043, set GPIO
+// config: gpio, direction 1 out, then polarity, termination and pull
+// ~0 = "as they are", then the state). The firmware sets an expander pin
+// only once it is an output; Linux's gpio-raspberrypi-exp does the same.
+// The reply's length, or < 0.
+func fw_out -> i32
+  param g
+  param v
+  push FW  get g  store
+  push FW  push 4  add  push 1  store
+  push FW  push 8  add  push -1  store
+  push FW  push 12  add  push -1  store
+  push FW  push 16  add  push -1  store
+  push FW  push 20  add  get v  store
+  push 0x38043  push FW  push 6  call host_fw_prop
+end
+
+// ── the backplane ───────────────────────────────────────────────────
+// CMD53 on function 1 (64-byte blocks): len bytes (a multiple of 4, at
+// most 512) between buf and sdio address a; w 1 writes. 0, or < 0
+func x53 -> i32
+  param w
+  param a
+  param buf
+  param len
+  get w
+  if
+    push 1  push 64  get a  get buf  get len  call sdio_put  return
+  end
+  push 1  push 64  get a  get buf  get len  call sdio_get
+end
+
+// one CMD53 word read of the chip ID, reported: the word, x53's code
+// (0 good; -1 the command, -2/-3 no data ready, -4 no end), the
+// INTERRUPT bits then, and the STATUS register
+func x53_check
+  local rc
+  push WBUF  push 0  store
+  push 0x18000000  call win
+  push 0  push 0x8000  push WBUF  push 4  call x53  set rc
+  push WBUF  load  push 8  call lhex
+  push T_RC  call ladd  get rc  call ldec
+  push T_INT  call ladd  call sdio_err  push 8  call lhex
+  push T_STA  call ladd  call sdio_status  push 8  call lhex  call lend
+end
+
+// the backplane window for address a (only when it changes)
+func win
+  param a
+  local b
+  get a  push 0xFFFF8000  and  set b
+  get b  push S_WIN  load  eq
+  if
+    return
+  end
+  push 1  push 0x1000A  push 1  get b  push 8  shr_u  push 255  and  call sdio_rw8  drop
+  push 1  push 0x1000B  push 1  get b  push 16  shr_u  push 255  and  call sdio_rw8  drop
+  push 1  push 0x1000C  push 1  get b  push 24  shr_u  push 255  and  call sdio_rw8  drop
+  push S_WIN  get b  store
+end
+
+func r32 -> i32
+  param a
+  get a  call win
+  push 0  get a  push 0x7FFF  and  push 0x8000  or  push WBUF  push 4  call x53  drop
+  push WBUF  load
+end
+
+func w32
+  param a
+  param v
+  get a  call win
+  push WBUF  get v  store
+  push 1  get a  push 0x7FFF  and  push 0x8000  or  push WBUF  push 4  call x53  drop
+end
+
+// len bytes (a multiple of 4) between buf and the chip's address a, in
+// pieces of at most 512 that do not cross a 32 KB window
+func mem -> i32
+  param w
+  param a
+  param buf
+  param len
+  local k
+  local e
+  local done
+  block loop
+    get done  get len  ge  branch 1
+    get len  get done  sub  set k
+    get k  push 512  gt
+    if
+      push 512  set k
+    end
+    // not past the window's end
+    push 0x8000  get a  get done  add  push 0x7FFF  and  sub  get k  lt
+    if
+      push 0x8000  get a  get done  add  push 0x7FFF  and  sub  set k
+    end
+    // whole blocks, or a piece under 64 bytes
+    get k  push 64  ge
+    if
+      get k  get k  push 64  rem_u  sub  set k
+    end
+    get a  get done  add  call win
+    get w  get a  get done  add  push 0x7FFF  and  push 0x8000  or  get buf  get done  add  get k  call x53  set e
+    get e
+    if
+      get e  return
+    end
+    get done  get k  add  set done
+    jump 0
+  end end
+  push 0
+end
+
+// the wrapper (ioctrl 0x408, resetctrl 0x800) of a core: disable it,
+// leaving it in reset with ioctrl = rs|3 (Linux brcmf_chip_ai_coredisable)
+func core_off
+  param wr
+  param pre
+  param rs
+  local i
+  get wr  push 0x800  add  call r32  push 1  and  eqz
+  if
+    get wr  push 0x408  add  get pre  push 3  or  call w32
+    get wr  push 0x408  add  call r32  drop
+    get wr  push 0x800  add  push 1  call w32
+    push 10  call wait_us
+    block loop
+      get i  push 30  ge  branch 1
+      get wr  push 0x800  add  call r32  push 1  eq  branch 1
+      push 10  call wait_us
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get wr  push 0x408  add  get rs  push 3  or  call w32
+  get wr  push 0x408  add  call r32  drop
+end
+
+// reset a core and bring it out of reset with ioctrl = post|1
+func core_reset
+  param wr
+  param pre
+  param rs
+  param post
+  local i
+  get wr  get pre  get rs  call core_off
+  block loop
+    get i  push 50  ge  branch 1
+    get wr  push 0x800  add  call r32  push 1  and  eqz  branch 1
+    get wr  push 0x800  add  push 0  call w32
+    push 40  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get wr  push 0x408  add  get post  push 1  or  call w32
+  get wr  push 0x408  add  call r32  drop
+end
+
+// walk the enumeration ROM: regs and wrapper of cores 0x83E, 0x812, 0x829
+func erom_scan
+  param at
+  local i
+  local w
+  local cur
+  local st
+  local base
+  push CR4B  push 0  store
+  push CR4W  push 0  store
+  push D11W  push 0  store
+  push SDCB  push 0  store
+  push CR4S  push 0  store
+  push D11S  push 0  store
+  push -1  set cur
+  block loop
+    get i  push 512  ge  branch 1
+    get at  get i  push 4  mul  add  call r32  set w
+    get i  push 1  add  set i
+    get w  push 15  and  push 15  eq  branch 1
+    get w  eqz  branch 1
+    get w  push 1  and
+    if
+      get w  push 15  and  push 1  eq
+      if
+        // a component: its id; the next word (revision) is skipped
+        get w  push 8  shr_u  push 0xFFF  and  set cur
+        get i  push 1  add  set i
+      end
+      get w  push 15  and  push 5  eq
+      if
+        get w  push 8  and
+        if
+          get i  push 1  add  set i
+        end
+        get w  push 4  shr_u  push 3  and  push 3  eq
+        if
+          get at  get i  push 4  mul  add  call r32  push 8  and
+          if
+            get i  push 1  add  set i
+          end
+          get i  push 1  add  set i
+        end
+        get w  push 6  shr_u  push 3  and  set st
+        get w  push 0xFFFFF000  and  set base
+        get cur  push 0x83E  eq
+        if
+          get st  eqz  push CR4B  load  eqz  and
+          if
+            push CR4B  get base  store
+          end
+          // a master wrapper (3) is the one Linux uses; a slave one (2)
+          // only if there is no master one
+          get st  push 3  eq  push CR4W  load  eqz  and
+          if
+            push CR4W  get base  store
+          end
+          get st  push 2  eq  push CR4S  load  eqz  and
+          if
+            push CR4S  get base  store
+          end
+        end
+        get cur  push 0x812  eq
+        if
+          get st  push 3  eq  push D11W  load  eqz  and
+          if
+            push D11W  get base  store
+          end
+          get st  push 2  eq  push D11S  load  eqz  and
+          if
+            push D11S  get base  store
+          end
+        end
+        get cur  push 0x829  eq  get st  eqz  and  push SDCB  load  eqz  and
+        if
+          push SDCB  get base  store
+        end
+      end
+    end
+    jump 0
+  end end
+end
+
+func hexd -> i32
+  param c
+  get c  push 58  lt
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 32  or  push 87  sub
+end
+
+// decode hex text at TXT (n chars, newlines skipped) into BIN; bytes
+func unhex -> i32
+  param n
+  local i
+  local o
+  local c
+  local hi
+  local have
+  block loop
+    get i  get n  ge  branch 1
+    push TXT  get i  add  load8  set c
+    get c  push 32  gt
+    if
+      get have
+      if
+        push BIN  get o  add  get hi  push 4  shl  get c  call hexd  or  store8
+        get o  push 1  add  set o
+        push 0  set have
+      else
+        get c  call hexd  set hi
+        push 1  set have
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get o
+end
+
+// the NVRAM text condensed: comments and empty lines gone, each line
+// ended by a NUL, one more NUL, padded with NULs to a multiple of 4
+func nv_condense -> i32
+  param n
+  local i
+  local o
+  local c
+  local start
+  local skip
+  push 1  set start
+  block loop
+    get i  get n  ge  branch 1
+    push NVT  get i  add  load8  set c
+    get c  push 10  eq
+    if
+      get start  eqz
+      if
+        push NVB  get o  add  push 0  store8
+        get o  push 1  add  set o
+      end
+      push 1  set start
+      push 0  set skip
+    else
+      get c  push 35  eq
+      if
+        push 1  set skip
+      end
+      get skip  eqz  get c  push 32  gt  get start  eqz  or  and  get c  push 13  ne  and
+      get c  push 127  lt  and  get c  push 31  gt  and
+      if
+        push NVB  get o  add  get c  store8
+        get o  push 1  add  set o
+        push 0  set start
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get start  eqz
+  if
+    push NVB  get o  add  push 0  store8
+    get o  push 1  add  set o
+  end
+  push NVB  get o  add  push 0  store8
+  get o  push 1  add  set o
+  block loop
+    get o  push 3  and  eqz  branch 1
+    push NVB  get o  add  push 0  store8
+    get o  push 1  add  set o
+    jump 0
+  end end
+  get o
+end
+
+// 1 the firmware runs, 0 it was loaded but did not say ready, < 0 a step
+func load_run -> i32
+  local v
+  local i
+  local n
+  local t
+  local off
+  local c
+  local bad
+  local chk
+  local ramsz
+  local nv
+  local tok
+  push T_L0  call say
+  push S_WIN  push -1  store
+  // function 1 blocks of 64, function 2 of 512; then a faster clock
+  push 0  push 0x110  push 1  push 64  call sdio_rw8  drop
+  push 0  push 0x111  push 1  push 0  call sdio_rw8  drop
+  push 0  push 0x210  push 1  push 0  call sdio_rw8  drop
+  push 0  push 0x211  push 1  push 2  call sdio_rw8  drop
+  // CMD53 against CMD52: the chip ID once more, as one word, at the slow
+  // clock, then at 25 MHz, and by bytes (CMD52) at 25 MHz
+  push T_W53A  call ladd  call x53_check
+  push T_CLK25  call ladd  push 25000000  call sdio_clock  call ldec  call lend
+  push T_W53B  call ladd  call x53_check
+  push T_C52  call ladd
+  push 1  push 0x8001  push 0  push 0  call sdio_rw8  push 8  shl
+  push 1  push 0x8000  push 0  push 0  call sdio_rw8  or  push 4  call lhex  call lend
+  push WBUF  load  push 0xFFFF  and  push 0x4345  ne
+  if
+    push T_X53NO  call say
+    push -9  return
+  end
+  // 1 the parts
+  push 0x18000000  push 0xFC  add  call r32  set v
+  push T_EROM  call ladd  get v  push 8  call lhex  call lend
+  get v  call erom_scan
+  push CR4W  load  eqz
+  if
+    push CR4W  push CR4S  load  store
+  end
+  push D11W  load  eqz
+  if
+    push D11W  push D11S  load  store
+  end
+  push T_CR4  call ladd  push CR4B  load  push 8  call lhex  push T_WRAP  call ladd  push CR4W  load  push 8  call lhex  call lend
+  push T_D11  call ladd  push D11W  load  push 8  call lhex  call lend
+  push T_SDC  call ladd  push SDCB  load  push 8  call lhex  call lend
+  push CR4B  load  eqz  push CR4W  load  eqz  or  push D11W  load  eqz  or  push SDCB  load  eqz  or
+  if
+    push T_NOCORE  call say
+    push -10  return
+  end
+  // 2 the processor halted, the radio held in reset
+  push CR4W  load  push 0x20  push 0x20  push 0x20  call core_reset
+  push D11W  load  push 0x0C  push 0x04  call core_off
+  push T_HALT  call ladd  push CR4W  load  push 0x408  add  call r32  push 2  call lhex
+  push T_RST  call ladd  push CR4W  load  push 0x800  add  call r32  call ldec  call lend
+  // 3 the RAM: banks in the processor's registers
+  push CR4B  load  push 4  add  call r32  set v
+  get v  push 15  and  get v  push 4  shr_u  push 15  and  add  set n
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push CR4B  load  push 0x40  add  get i  call w32
+    push CR4B  load  push 0x44  add  call r32  set v
+    get v  push 0x7F  and  push 1  add
+    get v  push 0x200  and
+    if
+      push 1024
+    else
+      push 8192
+    end
+    mul  get ramsz  add  set ramsz
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_RAM  call ladd  get n  call ldec  push T_RAMSZ  call ladd  get ramsz  push 8  call lhex  call lend
+  get ramsz  push 0x10000  lt
+  if
+    push -11  return
+  end
+  push RAMSZ  get ramsz  store
+  // the last word of the RAM cleared (the NVRAM token goes there)
+  push RAMBASE  get ramsz  add  push 4  sub  push 0  call w32
+  // 4 the firmware, 2048 bytes at a time, each piece read back
+  push M_FW  push B_FW  call host_data_size  set n
+  get n  push 0  lt
+  if
+    push T_NOFW  call say
+    push -12  return
+  end
+  get n  push 1  add  push 65  div  push 32  mul  get n  push 1  add  push 65  rem_u  push 2  div  add  set n
+  push FWLEN  get n  store
+  push CLO  call host_mmio_read  set t
+  push 0  set off
+  block loop
+    get off  get n  ge  branch 1
+    // 64 lines of hex (65 characters each) hold 2048 bytes
+    push M_FW  push B_FW  get off  push 32  div  push 65  mul  push TXT  push 4160  call host_data_read_at  set c
+    get c  call unhex  set c
+    get off  eqz
+    if
+      push RSTV  push BIN  load  store
+    end
+    block loop
+      get c  push 3  and  eqz  branch 1
+      push BIN  get c  add  push 0  store8
+      get c  push 1  add  set c
+      jump 0
+    end end
+    push 1  push RAMBASE  get off  add  push BIN  get c  call mem
+    if
+      push T_BAD  call ladd  get off  push 2048  div  call ldec  call lend
+      push -13  return
+    end
+    push 0  push RAMBASE  get off  add  push VBUF  get c  call mem  drop
+    push 0  set i
+    block loop
+      get i  get c  ge  branch 1
+      push BIN  get i  add  load  push VBUF  get i  add  load  ne
+      if
+        push T_BAD  call ladd  get off  push 2048  div  call ldec  call lend
+        push -14  return
+      end
+      get i  push 4  add  set i
+      jump 0
+    end end
+    get chk  push 1  add  set chk
+    get off  push 2048  add  set off
+    jump 0
+  end end
+  push T_FWUP  call ladd  get n  call ldec  push T_UPMS  call ladd
+  push CLO  call host_mmio_read  get t  sub  push 1000  div  call ldec  call lend
+  push T_VOK  call ladd  get chk  call ldec  push T_VOK2  call ladd  call lend
+  // 5 the NVRAM at the end of the RAM, its token in the last word
+  push M_FW  push B_NV  push 0  push NVT  push 4000  call host_data_read_at  set v
+  get v  call nv_condense  set nv
+  push RAMBASE  get ramsz  add  push 4  sub  get nv  sub  set v
+  push 1  get v  push NVB  get nv  call mem  drop
+  get nv  push 2  shr_u  set i
+  get i  push -1  xor  push 16  shl  get i  push 0xFFFF  and  or  set tok
+  push RAMBASE  get ramsz  add  push 4  sub  get tok  call w32
+  push T_NV  call ladd  get nv  call ldec  push T_NVAT  call ladd  get v  push 8  call lhex
+  push T_TOK  call ladd  get tok  push 8  call lhex  call lend
+  // 6 start: interrupts cleared, the reset vector at address 0, the
+  // processor out of halt
+  push SDCB  load  push 0x20  add  push -1  call w32
+  push T_RV  call ladd  push RSTV  load  push 8  call lhex  call lend
+  push 0  push RSTV  load  call w32
+  push CR4W  load  push 0x20  push 0  push 0  call core_reset
+  push T_GO  call ladd  push CR4W  load  push 0x408  add  call r32  push 2  call lhex  call lend
+  // the fast (HT) clock: the firmware asks for it once it runs
+  push 1  push 0x1000E  push 1  push 0x10  call sdio_rw8  drop
+  push 0  set i
+  block loop
+    get i  push 100  ge  branch 1
+    push 1  push 0x1000E  push 0  push 0  call sdio_rw8  set v
+    get v  push 0xC0  and  push 0xC0  eq  branch 1
+    push 10000  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_HT  call ladd  get v  push 2  call lhex  call lend
+  get v  push 0x80  and  eqz
+  if
+    push T_HTNO  call say
+    push 0  return
+  end
+  // function 2 (the firmware's data channel), protocol version 4
+  push SDCB  load  push 0x48  add  push 0x40000  call w32
+  push 0  push 2  push 1  push 6  call sdio_rw8  drop
+  push 0  set i
+  block loop
+    get i  push 300  ge  branch 1
+    push 0  push 3  push 0  push 0  call sdio_rw8  push 4  and  branch 1
+    push 10000  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  push 300  ge
+  if
+    push T_F2NO  call say
+    push 0  return
+  end
+  push T_F2  call say
+  push SDCB  load  push 0x24  add  push 0x200000F0  call w32
+  // the firmware's first word: its mailbox (intstatus bit 7)
+  push 0  set i
+  block loop
+    get i  push 100  ge  branch 1
+    push SDCB  load  push 0x20  add  call r32  set v
+    get v  push 0x80  and  branch 1
+    push 10000  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get v  push 0x80  and
+  if
+    push SDCB  load  push 0x4C  add  call r32  set t
+    push SDCB  load  push 0x40  add  push 2  call w32
+    push SDCB  load  push 0x20  add  push 0x80  call w32
+    push T_MB  call ladd  get t  push 8  call lhex  call lend
+    get t  push 8  and
+    if
+      push T_FWOK  call say
+    end
+  else
+    push T_MBNO  call ladd  get v  push 8  call lhex  push T_CLOSE  call ladd  call lend
+  end
+  push 1
+end
+
+// ══ Talking to the firmware (function 2) ════════════════════════════
+// A command is one frame: a 12-byte SDPCM header (its length, the length
+// inverted, a sequence number, the channel: 0 control, 1 events, 2
+// data; where the payload starts), a 16-byte BCDC header (the command,
+// the payload's length, flags: 2 = set, the request number << 16; the
+// status the firmware answers with), then the payload. An iovar is
+// command 262 (get) or 263 (set) with "name\0" and its value. The
+// firmware's answer is a frame on channel 0 with the same request
+// number. (Facts from Linux brcmfmac and Circle's ether4330.)
+
+// a frame of n bytes (in TXB) to function 2: padded to a multiple of 4,
+// and to whole 512-byte blocks when longer than 512
+func f2_send -> i32
+  param n
+  block loop
+    get n  push 3  and  eqz  branch 1
+    push TXB  get n  add  push 0  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n  push 512  gt
+  if
+    block loop
+      get n  push 511  and  eqz  branch 1
+      push TXB  get n  add  push 0  store
+      get n  push 4  add  set n
+      jump 0
+    end end
+  end
+  push 2  push 512  push 0  push TXB  get n  call sdio_put
+end
+
+// the next frame from function 2 into RXB: its length, 0 if none came
+// within us microseconds. One interrupt (intstatus bit 6) can stand for
+// several frames: they are read until one has length 0. Only the first
+// RX_CAP bytes of a frame are kept; the rest is read and dropped.
+func f2_recv -> i32
+  param us
+  local t
+  local v
+  local n
+  local k
+  local off
+  local dst
+  push CLO  call host_mmio_read  set t
+  block loop
+    push SDCB  load  push 0x20  add  call r32  set v
+    get v  push 0x40  and
+    if
+      push SDCB  load  push 0x20  add  push 0x40  call w32
+      push S_PEND  push 1  store
+    end
+    push S_PEND  load
+    if
+      // the first 64 bytes hold the headers and the frame's length
+      push 2  push 512  push 0  push RXB  push 64  call sdio_get  drop
+      push RXB  load16  set n
+      get n  push 0xFFFF  xor  push RXB  push 2  add  load16  ne  get n  push 12  lt  or
+      if
+        push S_PEND  push 0  store
+      else
+        push S_WINDOW  push RXB  push 9  add  load8  store
+        get n  push 64  gt
+        if
+          push 64  set off
+          block loop
+            get off  get n  ge  branch 1
+            get n  get off  sub  push 3  add  push -4  and  set k
+            get k  push 512  gt
+            if
+              push 512  set k
+            end
+            push RXB  get off  add  set dst
+            get off  get k  add  push RX_CAP  gt
+            if
+              push RXB  push RX_CAP  add  set dst
+            end
+            push 2  push 512  push 0  get dst  get k  call sdio_get  drop
+            get off  get k  add  set off
+            jump 0
+          end end
+        end
+        get n  return
+      end
+    end
+    push CLO  call host_mmio_read  get t  sub  get us  ge_u
+    if
+      push 0  return
+    end
+    push 1000  call wait_us
+    jump 0
+  end end
+  push 0
+end
+
+// command cmd (set 1: a set) with plen bytes of payload at PAY; the
+// answer's payload is copied back to PAY. The firmware's status (0 is
+// good), or -1000 if no answer came
+func ioctl -> i32
+  param cmd
+  param set
+  param plen
+  local n
+  local i
+  local id
+  local d
+  local tries
+  push S_REQ  push S_REQ  load  push 1  add  push 0xFFFF  and  store
+  push S_REQ  load  set id
+  push 28  get plen  add  set n
+  push TXB  get n  store16
+  push TXB  push 2  add  get n  push 0xFFFF  xor  store16
+  push TXB  push 4  add  push S_SEQ  load  store8
+  push TXB  push 5  add  push 0  store8
+  push TXB  push 6  add  push 0  store8
+  push TXB  push 7  add  push 12  store8
+  push TXB  push 8  add  push 0  store
+  push TXB  push 12  add  get cmd  store
+  push TXB  push 16  add  get plen  store
+  push TXB  push 20  add  get id  push 16  shl  get set  push 1  shl  or  store
+  push TXB  push 24  add  push 0  store
+  push 0  set i
+  block loop
+    get i  get plen  ge  branch 1
+    push TXB  push 28  add  get i  add  push PAY  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_SEQ  push S_SEQ  load  push 1  add  push 255  and  store
+  get n  call f2_send  drop
+  // answers, skipping events and frames for other requests
+  block loop
+    get tries  push 20  ge  branch 1
+    get tries  push 1  add  set tries
+    push 500000  call f2_recv  set n
+    get n  eqz  branch 1
+    push RXB  push 5  add  load8  push 15  and  eqz
+    if
+      push RXB  push 7  add  load8  set d
+      push RXB  get d  add  push 8  add  load  push 16  shr_u  get id  eq
+      if
+        push RXB  get d  add  push 4  add  load  set plen
+        get plen  push 1024  gt
+        if
+          push 1024  set plen
+        end
+        push 0  set i
+        block loop
+          get i  get plen  ge  branch 1
+          push PAY  get i  add  push RXB  get d  add  push 16  add  get i  add  load8  store8
+          get i  push 1  add  set i
+          jump 0
+        end end
+        push RXB  get d  add  push 12  add  load  return
+      end
+    else
+      // not an answer: an event or data. EAPOL is kept for the join
+      get n  call hold_frame
+    end
+    jump 0
+  end end
+  push -1000
+end
+
+// iovar name: get (set 0) or set (set 1), with vlen bytes of value at
+// src (0: none); the payload is "name\0" + value. Status as ioctl.
+func iovar -> i32
+  param name
+  param set
+  param src
+  param vlen
+  param room
+  local l
+  local i
+  push PAY  get name  call scpy_w  set l
+  push PAY  get l  add  push 0  store8
+  get l  push 1  add  set l
+  push 0  set i
+  block loop
+    get i  get vlen  ge  branch 1
+    push PAY  get l  add  get i  add  get src  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get l  get vlen  add  set l
+  get l  get room  lt
+  if
+    get room  set l
+  end
+  push 262  get set  add  get set  get l  call ioctl
+end
+
+func scpy_w -> i32
+  param d
+  param s
+  local i
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get d  get i  add  get c  store8
+    get c  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// the CLM blob, 1400 bytes at a time: a 12-byte header (flag: 0x1000
+// and 2 on the first piece, 4 on the last; type 2; length; crc 0) then
+// the data
+func clm_load -> i32
+  local n
+  local c
+  local off
+  local k
+  local fl
+  local pieces
+  local st
+  // read and decoded 64 lines (2048 bytes) at a time
+  block loop
+    push M_FW  push B_CLM  get off  push 32  div  push 65  mul  push TXT  push 4160  call host_data_read_at  set c
+    get c  push 1  lt  branch 1
+    get c  call unhex  set k
+    push 0  set c
+    block loop
+      get c  get k  ge  branch 1
+      push CLMB  get off  add  get c  add  push BIN  get c  add  load8  store8
+      get c  push 1  add  set c
+      jump 0
+    end end
+    get off  get k  add  set off
+    get k  push 2048  lt  branch 1
+    jump 0
+  end end
+  get off  set n
+  push 0  set off
+  block loop
+    get off  get n  ge  branch 1
+    get n  get off  sub  set k
+    get k  push 1400  gt
+    if
+      push 1400  set k
+    end
+    push 0x1000  set fl
+    get off  eqz
+    if
+      get fl  push 2  or  set fl
+    end
+    get off  get k  add  get n  ge
+    if
+      get fl  push 4  or  set fl
+    end
+    push VBUF  get fl  store16
+    push VBUF  push 2  add  push 2  store16
+    push VBUF  push 4  add  get k  store
+    push VBUF  push 8  add  push 0  store
+    push 0  set c
+    block loop
+      get c  get k  ge  branch 1
+      push VBUF  push 12  add  get c  add  push CLMB  get off  add  get c  add  load8  store8
+      get c  push 1  add  set c
+      jump 0
+    end end
+    // the last piece padded to a multiple of 8
+    get k  push 7  add  push -8  and  set c
+    push I_CLM  push 1  push VBUF  get c  push 12  add  push 0  call iovar  set st
+    get st
+    if
+      push T_CLMERR  call ladd  get st  call ldec  call lend
+      get st  return
+    end
+    get pieces  push 1  add  set pieces
+    get off  get k  add  set off
+    jump 0
+  end end
+  push T_CLM  call ladd  get n  call ldec  push T_CLMP  call ladd  get pieces  call ldec  call lend
+  push PAY  push 0  store
+  push I_CLMST  push 0  push 0  push 0  push 8  call iovar  set st
+  push T_CLMST  call ladd  push PAY  load  call ldec  call lend
+  push 0
+end
+
+// after the firmware is ready: the CLM, then its version and MAC address
+func up_run -> i32
+  local st
+  local i
+  push T_UP  call say
+  push S_SEQ  push 0  store
+  // the F2 watermark, and interrupts on for functions 1 and 2
+  push 1  push 0x10008  push 1  push 8  call sdio_rw8  drop
+  push 0  push 4  push 1  push 7  call sdio_rw8  drop
+  call clm_load  set st
+  // the firmware's version text
+  push I_VER  push 0  push 0  push 0  push 128  call iovar  set st
+  get st  push -1000  eq
+  if
+    push T_NOANS  call ladd  push I_VER  call ladd  call lend
+    push -20  return
+  end
+  push PAY  push 100  add  push 0  store8
+  // its text ends at a newline
+  push 0  set i
+  block loop
+    get i  push 100  ge  branch 1
+    push PAY  get i  add  load8  push 10  eq
+    if
+      push PAY  get i  add  push 0  store8
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_FWVER  call ladd  push PAY  call ladd  call lend
+  // the chip's own address
+  push I_MAC  push 0  push 0  push 0  push 32  call iovar  set st
+  get st
+  if
+    push T_ERR  call ladd  get st  call ldec  push T_FOR  call ladd  push I_MAC  call ladd  call lend
+    push -21  return
+  end
+  push MACB  push PAY  load  store
+  push MACB  push 4  add  push PAY  push 4  add  load16  store16
+  push T_MAC  call ladd
+  push 0  set i
+  block loop
+    get i  push 6  ge  branch 1
+    get i
+    if
+      push NUMB  push 58  store8
+      push NUMB  push 1  add  push 0  store8
+      push NUMB  call ladd
+    end
+    push PAY  get i  add  load8  push 2  call lhex2
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call lend
+  // what this firmware can do (its `cap` words): idsup means it does
+  // the WPA2 key handshake itself (sup_wpa); without it NEos must
+  push I_CAP  push 0  push 0  push 0  push 512  call iovar  set st
+  get st  eqz
+  if
+    push PAY  push 1000  add  push 0  store8
+    push T_CAP  call ladd
+    push PAY  call say_long
+    push PAY  push S_IDSUP  call has_word
+    if
+      push T_IDSUP  call say
+    else
+      push T_NOSUP  call say
+    end
+  end
+  push 0
+end
+
+// long text in lines of about 100 characters, broken at spaces
+func say_long
+  param p
+  local c
+  block loop
+    get p  load8  set c
+    get c  eqz  branch 1
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    push LL  load  push 100  ge  get c  push 32  eq  and
+    if
+      call lend
+      push T_CORE  call ladd
+    else
+      push LINE  push LL  load  add  get c  store8
+      push LL  push LL  load  push 1  add  store
+      push LINE  push LL  load  add  push 0  store8
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  call lend
+end
+
+// 1 if the word w is in the text t (between spaces)
+func has_word -> i32
+  param t
+  param w
+  local i
+  local j
+  local c
+  block loop
+    get t  get i  add  load8  eqz  branch 1
+    get i  eqz  get t  get i  add  push 1  sub  load8  push 32  eq  or
+    if
+      push 0  set j
+      block loop
+        get w  get j  add  load8  set c
+        get c  eqz  branch 1
+        get t  get i  add  get j  add  load8  get c  ne  branch 1
+        get j  push 1  add  set j
+        jump 0
+      end end
+      get c  eqz
+      if
+        get t  get i  add  get j  add  load8  set c
+        get c  push 32  le
+        if
+          push 1  return
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// ══ Scanning ════════════════════════════════════════════════════════
+// Power saving off (command 86 = 0), the events wanted switched on
+// (event_msgs: a 16-byte mask), the radio up (command 2), then an escan
+// (version 1, action 1 = start, a sync id; then the scan parameters:
+// any SSID, broadcast BSSID, any BSS type, active, all channels). The
+// results come as events (channel 1): a 4-byte BDC header (and
+// data_offset words), an Ethernet header (type 0x886C), a 10-byte
+// Broadcom header and a 48-byte event message (type, status, datalen:
+// big-endian), then the escan result: buflen, version, sync id, count,
+// and one bss_info per network. Event 69 is an escan result: status 8
+// more to come, 0 the scan is done.
+
+// record network at bss info b (in RXB) unless its BSSID is known
+func net_add
+  param b
+  local i
+  local e
+  local j
+  local same
+  local rs
+  local off
+  push 0  set i
+  block loop
+    get i  push S_NNET  load  ge  branch 1
+    push NETS  get i  push NET_SZ  mul  add  set e
+    push 1  set same
+    push 0  set j
+    block loop
+      get j  push 6  ge  branch 1
+      get e  push 36  add  get j  add  load8  get b  push 8  add  get j  add  load8  ne
+      if
+        push 0  set same
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get same
+    if
+      return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_NNET  load  push NET_MAX  ge
+  if
+    return
+  end
+  push NETS  push S_NNET  load  push NET_SZ  mul  add  set e
+  // the SSID (length at 18, text from 19), the BSSID (at 8)
+  get b  push 18  add  load8  set j
+  get j  push 32  gt
+  if
+    push 32  set j
+  end
+  push 0  set i
+  block loop
+    get i  get j  ge  branch 1
+    get e  get i  add  get b  push 19  add  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get e  get j  add  push 0  store8
+  push 0  set i
+  block loop
+    get i  push 6  ge  branch 1
+    get e  push 36  add  get i  add  get b  push 8  add  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // the rate set's count is a word at 52 if the structure is aligned,
+  // at 51 if packed: the channel and signal follow it
+  get b  push 52  add  load  set rs
+  push 52  set off
+  get rs  eqz  get rs  push 16  gt  or
+  if
+    push 51  set off
+  end
+  // chanspec at off+20; the signal (16 bits, signed) at off+26 when
+  // aligned (a pad byte after dtim_period), off+25 when packed
+  get e  push 34  add  get b  get off  add  push 20  add  load16  push 255  and  store16
+  get e  push 48  add  push 0  store8
+  get off  push 52  eq
+  if
+    get b  get off  add  push 26  add  load16  set rs
+  else
+    get b  get off  add  push 25  add  load16  set rs
+  end
+  get rs  push 32767  gt
+  if
+    get rs  push 65536  sub  set rs
+  end
+  get e  push 44  add  get rs  store
+  push S_NNET  push S_NNET  load  push 1  add  store
+end
+
+func be32 -> i32
+  param p
+  get p  load8  push 24  shl
+  get p  push 1  add  load8  push 16  shl  or
+  get p  push 2  add  load8  push 8  shl  or
+  get p  push 3  add  load8  or
+end
+
+func ioctl_int -> i32
+  param cmd
+  param v
+  push PAY  get v  store
+  get cmd  push 1  push 4  call ioctl
+end
+
+// power saving off, the events wanted on, the radio up; 0 or a status
+func radio_up -> i32
+  local i
+  local st
+  push 86  push 0  call ioctl_int  drop
+  // events: SET_SSID 0, JOIN 1, AUTH 3, DEAUTH_IND 6, DISASSOC_IND 12,
+  // LINK 16, PSK_SUP 46, ESCAN_RESULT 69
+  push 0  set i
+  block loop
+    get i  push 16  ge  branch 1
+    push VBUF  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push VBUF  push 0x4B  store8
+  push VBUF  push 1  add  push 0x10  store8
+  push VBUF  push 2  add  push 0x01  store8
+  push VBUF  push 5  add  push 0x40  store8
+  push VBUF  push 8  add  push 0x20  store8
+  push I_EVM  push 1  push VBUF  push 16  push 0  call iovar  drop
+  push 2  push 1  call ioctl_int  set st
+  get st
+  if
+    push T_UPERR  call ladd  get st  call ldec  call lend
+    get st  return
+  end
+  push T_UPOK  call say
+  push 0
+end
+
+// swap two entries of the table
+func net_swap
+  param a
+  param b
+  local i
+  block loop
+    get i  push NET_SZ  ge  branch 1
+    push NSWAP  get i  add  get a  get i  add  load  store
+    get a  get i  add  get b  get i  add  load  store
+    get b  get i  add  push NSWAP  get i  add  load  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+end
+
+// the table sorted, strongest signal first
+func net_sort
+  local i
+  local j
+  local bi
+  block loop
+    get i  push S_NNET  load  ge  branch 1
+    get i  set bi
+    get i  push 1  add  set j
+    block loop
+      get j  push S_NNET  load  ge  branch 1
+      push NETS  get j  push NET_SZ  mul  add  push 44  add  load
+      push NETS  get bi  push NET_SZ  mul  add  push 44  add  load  gt
+      if
+        get j  set bi
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get bi  get i  ne
+    if
+      push NETS  get i  push NET_SZ  mul  add  push NETS  get bi  push NET_SZ  mul  add  call net_swap
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func scan_run -> i32
+  local st
+  local i
+  local n
+  local d
+  local p
+  local ev
+  local status
+  local cnt
+  local done
+  local t
+  local e
+  push T_SCAN  call say
+  push SDCB  load  eqz
+  if
+    push T_NOLOAD  call say
+    push -1  return
+  end
+  push S_PEND  push 0  store
+  call radio_up  set st
+  get st
+  if
+    push -2  return
+  end
+  // the escan request
+  push 0  set i
+  block loop
+    get i  push 80  ge  branch 1
+    push VBUF  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push VBUF  push 1  store
+  push VBUF  push 4  add  push 1  store16
+  push VBUF  push 6  add  push 0x1234  store16
+  // the scan parameters from 8: SSID length 0, BSSID ff..ff at 44
+  push 0  set i
+  block loop
+    get i  push 6  ge  branch 1
+    push VBUF  push 44  add  get i  add  push 255  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push VBUF  push 50  add  push 2  store8
+  push VBUF  push 51  add  push 0  store8
+  push VBUF  push 52  add  push -1  store
+  push VBUF  push 56  add  push -1  store
+  push VBUF  push 60  add  push -1  store
+  push VBUF  push 64  add  push -1  store
+  push VBUF  push 68  add  push 0  store
+  push I_ESCAN  push 1  push VBUF  push 76  push 0  call iovar  set st
+  get st
+  if
+    push T_SCERR  call ladd  get st  call ldec  call lend
+    push -3  return
+  end
+  // the results, for up to 8 seconds
+  push S_NNET  push 0  store
+  push CLO  call host_mmio_read  set t
+  block loop
+    get done  branch 1
+    push CLO  call host_mmio_read  get t  sub  push 8000000  ge_u  branch 1
+    push 200000  call f2_recv  set n
+    get n
+    if
+      push RXB  push 5  add  load8  push 15  and  push 1  eq
+      if
+        // an event: past the BDC header and its data offset
+        push RXB  push 7  add  load8  set d
+        push RXB  get d  add  set p
+        get p  push 4  add  get p  push 3  add  load8  push 4  mul  add  set p
+        // Ethernet header 14, Broadcom header 10, then the message
+        get p  push 24  add  set p
+        get p  push 4  add  call be32  set ev
+        get p  push 8  add  call be32  set status
+        get ev  push 69  eq
+        if
+          // the escan result after the 48-byte message
+          get p  push 48  add  set p
+          get p  push 10  add  load16  set cnt
+          get cnt  push 0  gt  get status  push 8  eq  and
+          if
+            get p  push 12  add  call net_add
+          end
+          get status  push 8  ne
+          if
+            push 1  set done
+          end
+        end
+      end
+    end
+    jump 0
+  end end
+  // the list, strongest first
+  call net_sort
+  push T_FOUND  call ladd  push S_NNET  load  call ldec  call lend
+  push 0  set i
+  block loop
+    get i  push S_NNET  load  ge  branch 1
+    push NETS  get i  push NET_SZ  mul  add  set e
+    push T_CORE  call ladd  get e  push 44  add  load  call ldec
+    push T_DBM  call ladd  get e  push 34  add  load16  call ldec  push T_CORE  call ladd
+    get e  load8
+    if
+      get e  call ladd
+    else
+      push T_HIDDEN  call ladd
+    end
+    call lend
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get done  eqz
+  if
+    push T_SCANTO  call say
+  end
+  push S_NNET  load
+end
+
+// ══ Joining a network ═══════════════════════════════════════════════
+// WPA2-PSK, the key handshake done here (this firmware has no supplicant
+// of its own): infrastructure mode (command 20 = 1), open authentication
+// (22 = 0), AES (134 wsec = 4), WPA2-PSK (165 wpa_auth = 0x80), our RSN
+// element (iovar wpaie, as brcmfmac and Plan 9 give it), Plan 9's
+// bcn_timeout 10, assoc_retry_max 3 and bus:txglom 0, then the SSID (26:
+// length, 32 bytes): that starts the join. The events say how it went:
+// SET_SSID (0), LINK (16, flag 1 = up). Command numbers from Linux
+// brcmfmac.
+
+func slen_w -> i32
+  param p
+  local n
+  block loop
+    get p  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// one command with a 4-byte value; prints it if the firmware refuses
+func jcmd -> i32
+  param cmd
+  param v
+  local st
+  get cmd  get v  call ioctl_int  set st
+  get st
+  if
+    push T_JREF  call ladd  get cmd  call ldec  push T_JST  call ladd  get st  call ldec  call lend
+  end
+  get st
+end
+
+// an iovar with a 4-byte value; prints it if the firmware refuses
+func jvar -> i32
+  param name
+  param v
+  local st
+  push VBUF  get v  store
+  get name  push 1  push VBUF  push 4  push 0  call iovar  set st
+  get st
+  if
+    push T_VREF  call ladd  get name  call ladd  push T_JST  call ladd  get st  call ldec  call lend
+  end
+  get st
+end
+
+// a frame read while a command waited for its answer: shown if it is
+// not an event, and kept in EQB if it is EAPOL (0x888E), for the join
+func hold_frame
+  param n
+  local c
+  local d
+  local eth
+  push RXB  push 5  add  load8  push 15  and  set c
+  get c  push 1  gt
+  if
+    get n  call frame_log
+  end
+  get c  push 2  ne
+  if
+    return
+  end
+  push RXB  push 7  add  load8  set d
+  push RXB  get d  add  set eth
+  get eth  push 4  add  get eth  push 3  add  load8  push 4  mul  add  set eth
+  get eth  push 12  add  call be16  push 0x888E  ne
+  if
+    return
+  end
+  get n  push RX_CAP  gt
+  if
+    push RX_CAP  set n
+  end
+  push EQB  push RXB  get n  call bcopy
+  push S_EQN  get n  store
+  push T_HELD  call say
+end
+
+func join_run -> i32
+  param ssid
+  param pass
+  local sl
+  local pl
+  local i
+  local n
+  local d
+  local p
+  local ev
+  local status
+  local reason
+  local fl
+  local t
+  local linked
+  local failed
+  get ssid  call slen_w  set sl
+  get pass  call slen_w  set pl
+  push T_JOIN  call ladd  get ssid  call ladd  call lend
+  push SDCB  load  eqz
+  if
+    push T_NOLOAD  call say
+    push -1  return
+  end
+  get sl  push 1  lt  get sl  push 32  gt  or  get pl  push 8  lt  or  get pl  push 64  gt  or
+  if
+    push T_JBAD  call say
+    push -2  return
+  end
+  push S_PEND  push 0  store
+  call radio_up
+  if
+    push -2  return
+  end
+  push 20  push 1  call jcmd  drop
+  push 22  push 0  call jcmd  drop
+  push 134  push 4  call jcmd  drop
+  push 165  push 0x80  call jcmd  drop
+  // our RSN element, so the association request carries it
+  call rsn_default
+  push I_WPAIE  push 1  push WRSN  push WRSNL  load  push 0  call iovar  set n
+  get n
+  if
+    push T_VREF  call ladd  push I_WPAIE  call ladd  push T_JST  call ladd  get n  call ldec  call lend
+  else
+    push T_RSNSET  call ladd  push WRSNL  load  call ldec  call lend
+  end
+  push I_BCNTO  push 10  call jvar  drop
+  push I_AREQMAX  push 3  call jvar  drop
+  push I_TXGLOM  push 0  call jvar  drop
+  push S_EQN  push 0  store
+  // no supplicant in this firmware (no idsup in its cap list): the
+  // key handshake is done here. The network's key (PMK) first: PBKDF2
+  // of the password and the name, 4096 rounds (crypto.nb)
+  // (or the key itself, 64 hex digits, as WPA2 allows: a saved network,
+  // wifi.nb keeps the key, never the password)
+  push CLO  call host_mmio_read  set t
+  get pl  push 64  eq
+  if
+    push 0  set i
+    block loop
+      get i  push 32  ge  branch 1
+      push WPMK  get i  add
+      get pass  get i  push 2  mul  add  load8  call hexd  push 4  shl
+      get pass  get i  push 2  mul  add  push 1  add  load8  call hexd  or  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+  else
+    get pass  get pl  get ssid  get sl  push WPMK  push 32  call crypto_pmk  drop
+  end
+  push T_PMK  call ladd  push CLO  call host_mmio_read  get t  sub  push 1000  div  call ldec  call lend
+  push WST  push 0  store
+  push WRSNL  push 0  store
+  // the SSID: that starts the join
+  push 0  set i
+  block loop
+    get i  push 36  ge  branch 1
+    push PAY  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push PAY  get sl  store
+  push 0  set i
+  block loop
+    get i  get sl  ge  branch 1
+    push PAY  push 4  add  get i  add  get ssid  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 26  push 1  push 36  call ioctl  set n
+  get n
+  if
+    push T_JREF  call ladd  push 26  call ldec  push T_JST  call ladd  get n  call ldec  call lend
+    push -3  return
+  end
+  // the events, for up to 15 seconds
+  push CLO  call host_mmio_read  set t
+  block loop
+    get linked  get failed  or  branch 1
+    push CLO  call host_mmio_read  get t  sub  push 15000000  ge_u  branch 1
+    // a frame kept while a command waited comes first
+    push S_EQN  load
+    if
+      push RXB  push EQB  push S_EQN  load  call bcopy
+      push S_EQN  load  set n
+      push S_EQN  push 0  store
+    else
+      push 200000  call f2_recv  set n
+    end
+    get n
+    if
+      // every frame that is not an event or an answer is shown (to
+      // find where the handshake's message 1 goes)
+      push RXB  push 5  add  load8  push 15  and  set i
+      get i  push 1  gt
+      if
+        get n  call frame_log
+      end
+      // a data frame: the access point's key handshake (EAPOL)
+      get i  push 2  eq
+      if
+        get n  call eapol_rx
+        push WST  load  push 2  eq
+        if
+          push 1  set linked
+        end
+        push WST  load  push 0  lt
+        if
+          push 1  set failed
+        end
+      end
+      push RXB  push 5  add  load8  push 15  and  push 1  eq
+      if
+        push RXB  push 7  add  load8  set d
+        push RXB  get d  add  set p
+        get p  push 4  add  get p  push 3  add  load8  push 4  mul  add  push 24  add  set p
+        get p  push 4  add  call be32  set ev
+        get p  push 8  add  call be32  set status
+        get p  push 12  add  call be32  set reason
+        get p  push 2  add  load8  push 8  shl  get p  push 3  add  load8  or  set fl
+        get ev  push 69  ne
+        if
+          push T_EV  call ladd  get ev  call ldec  push T_JST  call ladd  get status  call ldec
+          push T_EVR  call ladd  get reason  call ldec  push T_EVF  call ladd  get fl  call ldec  call lend
+        end
+        // the link up is only the association: the keys come after
+        get ev  push 16  eq
+        if
+          get fl  push 1  and
+          if
+            push T_ASSOC  call say
+          else
+            push 1  set failed
+          end
+        end
+        // the network sent the Pi away
+        get ev  push 5  eq  get ev  push 6  eq  or  get ev  push 11  eq  or  get ev  push 12  eq  or
+        if
+          push T_GONE  call say
+          push 1  set failed
+        end
+        get ev  push 0  eq  get status  push 0  ne  and
+        if
+          push 1  set failed
+        end
+      end
+    end
+    jump 0
+  end end
+  get linked
+  if
+    push T_LINK  call say
+    push S_STATE  push 3  store
+  else
+    push T_NOLINK  call say
+    push S_STATE  push 2  store
+  end
+  get linked
+end
+
+// ══ The WPA2 key handshake (802.11i, 4 EAPOL-Key messages) ══════════
+// This firmware has no supplicant of its own, so the Pi does it: the
+// access point sends message 1 (its nonce), the Pi answers with its
+// own nonce, its RSN element and a MIC (message 2); message 3 carries
+// the group key, wrapped; message 4 says done. Then the pairwise key
+// and the group key go to the chip (wsec_key), which encrypts from
+// then on. The keys: PTK = PRF-384(PMK, "Pairwise key expansion",
+// the two MACs and the two nonces, smaller first): KCK (the MIC's
+// key) 0-15, KEK (unwraps the group key) 16-31, TK (traffic) 32-47.
+// An EAPOL-Key frame, from its version byte: version 0, type 1 (3),
+// length 2 (big-endian), descriptor 4 (2 = RSN), key info 5, key
+// length 7, replay counter 9, nonce 17, IV 49, RSC 65, id 73, MIC 81,
+// key data length 97, key data 99.
+
+func be16 -> i32
+  param p
+  get p  load8  push 8  shl  get p  push 1  add  load8  or
+end
+
+func put16be
+  param p
+  param v
+  get p  get v  push 8  shr_u  push 255  and  store8
+  get p  push 1  add  get v  push 255  and  store8
+end
+
+func bcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func bzero
+  param d
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// -1, 0 or 1: the n bytes at a against those at b, as numbers
+func bcmp -> i32
+  param a
+  param b
+  param n
+  local i
+  local x
+  local y
+  block loop
+    get i  get n  ge  branch 1
+    get a  get i  add  load8  set x
+    get b  get i  add  load8  set y
+    get x  get y  lt
+    if
+      push -1  return
+    end
+    get x  get y  gt
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the Pi's nonce: SHA-1 of the timer, the MAC, the AP's nonce and the
+// PMK, twice (the timer read again). Not a true random source yet.
+func make_snonce
+  local k
+  block loop
+    get k  push 2  ge  branch 1
+    push WSEED  push CLO  call host_mmio_read  store
+    push WSEED  push 4  add  get k  store
+    push WSEED  push 8  add  push MACB  push 6  call bcopy
+    push WSEED  push 14  add  push WANON  push 32  call bcopy
+    push WSEED  push 46  add  push WPMK  push 32  call bcopy
+    push WSEED  push 78  push WFR  push 20  call crypto_sha1  drop
+    // 20 bytes of the first hash, 12 of the second: 32
+    push WSNON  get k  push 20  mul  add  push WFR  push 20  get k  push 8  mul  sub  call bcopy
+    push 50  call wait_us
+    get k  push 1  add  set k
+    jump 0
+  end end
+end
+
+// PTK = PRF-384(PMK, "Pairwise key expansion" 0 min(AA,SPA) max(AA,SPA)
+// min(ANonce,SNonce) max(ANonce,SNonce))
+func make_ptk
+  push WAB  push L_PKE  push 22  call bcopy
+  push WAB  push 22  add  push 0  store8
+  push WAA  push MACB  push 6  call bcmp  push 0  lt
+  if
+    push WAB  push 23  add  push WAA  push 6  call bcopy
+    push WAB  push 29  add  push MACB  push 6  call bcopy
+  else
+    push WAB  push 23  add  push MACB  push 6  call bcopy
+    push WAB  push 29  add  push WAA  push 6  call bcopy
+  end
+  push WANON  push WSNON  push 32  call bcmp  push 0  lt
+  if
+    push WAB  push 35  add  push WANON  push 32  call bcopy
+    push WAB  push 67  add  push WSNON  push 32  call bcopy
+  else
+    push WAB  push 35  add  push WSNON  push 32  call bcopy
+    push WAB  push 67  add  push WANON  push 32  call bcopy
+  end
+  push WPMK  push 32  push WAB  push 99  push WPTK  push 48  call crypto_prf  drop
+end
+
+// the RSN element the chip sent in its association request (message 2
+// must carry the same), else the default WPA2-PSK/AES one
+func get_rsn
+  local st
+  local len
+  local i
+  local id
+  local l
+  push WRSNL  push 0  store
+  push I_AINFO  push 0  push 0  push 0  push 64  call iovar  set st
+  push PAY  load  set len
+  get st  eqz  get len  push 0  gt  and  get len  push 512  le  and
+  if
+    push I_AREQ  push 0  push 0  push 0  get len  push 16  add  call iovar  set st
+    get st  eqz
+    if
+      block loop
+        get i  push 2  add  get len  gt  branch 1
+        push PAY  get i  add  load8  set id
+        push PAY  get i  add  push 1  add  load8  set l
+        get id  push 0x30  eq  get l  push 60  le  and
+        if
+          push WRSN  push PAY  get i  add  get l  push 2  add  call bcopy
+          push WRSNL  get l  push 2  add  store
+          push T_RSN  call ladd  get l  push 2  add  call ldec  call lend
+          return
+        end
+        get i  get l  add  push 2  add  set i
+        jump 0
+      end end
+    end
+  end
+  call rsn_default
+  push T_RSNDEF  call say
+end
+
+// the WPA2-PSK/AES RSN element into WRSN: 30 14, version 1, group CCMP,
+// 1 pairwise CCMP, 1 AKM PSK, capabilities 0
+func rsn_default
+  push WRSN  push 0x30  store8
+  push WRSN  push 1  add  push 0x14  store8
+  push WRSN  push 2  add  push 1  store16
+  push WRSN  push 4  add  push 0xAC0F00  store
+  push WRSN  push 7  add  push 4  store8
+  push WRSN  push 8  add  push 1  store16
+  push WRSN  push 10  add  push 0xAC0F00  store
+  push WRSN  push 13  add  push 4  store8
+  push WRSN  push 14  add  push 1  store16
+  push WRSN  push 16  add  push 0xAC0F00  store
+  push WRSN  push 19  add  push 2  store8
+  push WRSN  push 20  add  push 0  store16
+  push WRSNL  push 22  store
+end
+
+// an EAPOL-Key frame at WFR (Ethernet header, then EAPOL), its MIC
+// made with the KCK, sent; key data kd (kdlen bytes, 0: none)
+func eapol_send
+  param info
+  param nonce
+  param kd
+  param kdlen
+  local e
+  local n
+  push WFR  push WAA  push 6  call bcopy
+  push WFR  push 6  add  push MACB  push 6  call bcopy
+  push WFR  push 12  add  push 0x8E88  store16
+  push WFR  push 14  add  set e
+  get e  push 99  get kdlen  add  call bzero
+  get e  push 1  store8
+  get e  push 1  add  push 3  store8
+  get e  push 2  add  push 95  get kdlen  add  call put16be
+  get e  push 4  add  push 2  store8
+  get e  push 5  add  get info  call put16be
+  get e  push 9  add  push WREPL  push 8  call bcopy
+  get nonce
+  if
+    get e  push 17  add  get nonce  push 32  call bcopy
+  end
+  get e  push 97  add  get kdlen  call put16be
+  get kdlen
+  if
+    get e  push 99  add  get kd  get kdlen  call bcopy
+  end
+  get e  push 99  get kdlen  add  set n
+  push WPTK  push 16  get e  get n  push WMIC  push 20  call crypto_hmac_sha1  drop
+  get e  push 81  add  push WMIC  push 16  call bcopy
+  push WFR  get n  push 14  add  call data_out
+end
+
+// an Ethernet frame of n bytes at src out on the data channel: SDPCM
+// (channel 2) and BDC (version 2) headers, then the frame
+func data_out
+  param src
+  param n
+  push TXB  get n  push 16  add  store16
+  push TXB  push 2  add  get n  push 16  add  push 0xFFFF  xor  store16
+  push TXB  push 4  add  push S_SEQ  load  store8
+  push TXB  push 5  add  push 2  store8
+  push TXB  push 6  add  push 0  store8
+  push TXB  push 7  add  push 12  store8
+  push TXB  push 8  add  push 0  store
+  push TXB  push 12  add  push 0x20  store
+  push TXB  push 16  add  get src  get n  call bcopy
+  push S_SEQ  push S_SEQ  load  push 1  add  push 255  and  store
+  get n  push 16  add  call f2_send  drop
+end
+
+// a data frame of n bytes in RXB: its Ethernet frame (past the SDPCM
+// and BDC headers) copied to out, at most max bytes: how many, 0 if
+// it is not a data frame
+func rx_eth -> i32
+  param n
+  param out
+  param max
+  local eth
+  local k
+  push RXB  push 5  add  load8  push 15  and  push 2  ne
+  if
+    push 0  return
+  end
+  push RXB  push RXB  push 7  add  load8  add  set eth
+  get eth  push 4  add  get eth  push 3  add  load8  push 4  mul  add  set eth
+  push RXB  get n  add  get eth  sub  set k
+  get k  push 14  lt
+  if
+    push 0  return
+  end
+  get k  get max  gt
+  if
+    get max  set k
+  end
+  get out  get eth  get k  call bcopy
+  get k
+end
+
+export func wl_send -> i32
+  param f
+  param n
+  push S_STATE  load  push 3  ne  get n  push 14  lt  or  get n  push 1600  gt  or
+  if
+    push -1  return
+  end
+  get f  get n  call data_out
+  get n
+end
+
+// the chip's MAC address (6 bytes) into out
+export func wl_mac -> i32
+  param out
+  param max
+  get max  push 6  lt
+  if
+    push -1  return
+  end
+  get out  push MACB  push 6  call bcopy
+  push 6
+end
+
+export func wl_recv -> i32
+  param out
+  param max
+  local n
+  push S_STATE  load  push 3  ne
+  if
+    push 0  return
+  end
+  push 0  call f2_recv  set n
+  get n  eqz
+  if
+    push 0  return
+  end
+  get n  get out  get max  call rx_eth
+end
+
+// a key to the chip: index, the key, its length, the station's address
+// (0: none), flags, the receive counter (0: none); the firmware's status
+func set_key -> i32
+  param index
+  param key
+  param klen
+  param ea
+  param flags
+  param rsc
+  local st
+  push WKEY  push 164  call bzero
+  push WKEY  get index  store
+  push WKEY  push 4  add  get klen  store
+  push WKEY  push 8  add  get key  get klen  call bcopy
+  // algo 4: AES-CCM
+  push WKEY  push 112  add  push 4  store
+  push WKEY  push 116  add  get flags  store
+  get rsc
+  if
+    push WKEY  push 132  add  push 1  store
+    push WKEY  push 140  add  get rsc  push 2  add  load8  get rsc  push 3  add  load8  push 8  shl  or
+    get rsc  push 4  add  load8  push 16  shl  or  get rsc  push 5  add  load8  push 24  shl  or  store
+    push WKEY  push 144  add  get rsc  load8  get rsc  push 1  add  load8  push 8  shl  or  store16
+  end
+  get ea
+  if
+    push WKEY  push 156  add  get ea  push 6  call bcopy
+  end
+  push I_WSECKEY  push 1  push WKEY  push 164  push 0  call iovar  set st
+  get st
+  if
+    push T_KEYERR  call ladd  get st  call ldec  call lend
+  end
+  get st
+end
+
+// message 1: the AP's nonce; message 2 back
+func wpa_msg1
+  param e
+  push WANON  get e  push 17  add  push 32  call bcopy
+  push WREPL  get e  push 9  add  push 8  call bcopy
+  call make_snonce
+  call make_ptk
+  push WRSNL  load  eqz
+  if
+    call get_rsn
+  end
+  push 0x010A  push WSNON  push WRSN  push WRSNL  load  call eapol_send
+  push WST  push 1  store
+  push T_M1  call say
+end
+
+// message 3: checked, the group key unwrapped; message 4, the keys in
+func wpa_msg3
+  param e
+  param elen
+  local kdlen
+  local i
+  local id
+  local l
+  local gid
+  local glen
+  local gtk
+  get e  push 17  add  push WANON  push 32  call bcmp
+  if
+    push T_NONCE  call say
+    return
+  end
+  // the MIC, over the frame with its MIC field zero
+  push WKD  get e  get elen  call bcopy
+  push WKD  push 81  add  push 16  call bzero
+  push WPTK  push 16  push WKD  get elen  push WMIC  push 20  call crypto_hmac_sha1  drop
+  push WMIC  get e  push 81  add  push 16  call bcmp
+  if
+    push T_MIC  call say
+    push WST  push -1  store
+    return
+  end
+  get e  push 97  add  call be16  set kdlen
+  get kdlen  push 24  lt  get kdlen  push 300  gt  or
+  if
+    push T_UNWRAP  call say
+    push WST  push -1  store
+    return
+  end
+  push WPTK  push 16  add  push 16  get e  push 99  add  get kdlen  push WKD  get kdlen  push 8  sub  call crypto_aes_unwrap
+  if
+    push T_UNWRAP  call say
+    push WST  push -1  store
+    return
+  end
+  // the GTK element: dd len 00 0f ac 01, key id, 0, the key
+  block loop
+    get i  push 2  add  get kdlen  push 8  sub  gt  branch 1
+    push WKD  get i  add  load8  set id
+    push WKD  get i  add  push 1  add  load8  set l
+    get id  push 0xDD  eq  get l  eqz  and  branch 1
+    get id  push 0xDD  eq  get l  push 6  gt  and
+    push WKD  get i  add  push 2  add  load  push 0x01AC0F00  eq  and
+    if
+      push WKD  get i  add  push 6  add  load8  push 3  and  set gid
+      get l  push 6  sub  set glen
+      push WKD  get i  add  push 8  add  set gtk
+    end
+    get i  get l  add  push 2  add  set i
+    jump 0
+  end end
+  push WREPL  get e  push 9  add  push 8  call bcopy
+  push 0x030A  push 0  push 0  push 0  call eapol_send
+  push T_M3  call say
+  // message 4 out first, then the keys
+  push 20000  call wait_us
+  push 0  push WPTK  push 32  add  push 16  push WAA  push 0  push 0  call set_key  drop
+  get gtk
+  if
+    get gid  get gtk  get glen  push 0  push 2  get e  push 65  add  call set_key  drop
+  end
+  push T_KEYS  call ladd  get gid  call ldec  call lend
+  push WST  push 2  store
+end
+
+// a frame that is not control or an event: its channel, length, the
+// SDPCM data offset, the BDC header and the Ethernet type there
+func frame_log
+  param n
+  local d
+  local eth
+  push RXB  push 7  add  load8  set d
+  push RXB  get d  add  set eth
+  push T_FR  call ladd  push RXB  push 5  add  load8  push 15  and  call ldec
+  push T_FRN  call ladd  get n  call ldec
+  push T_FRD  call ladd  get d  call ldec
+  push T_FRB  call ladd  get eth  load  push 8  call lhex
+  get eth  push 4  add  get eth  push 3  add  load8  push 4  mul  add  set eth
+  push T_FRT  call ladd  get eth  push 12  add  call be16  push 4  call lhex
+  call lend
+end
+
+// a data frame of n bytes in RXB: an EAPOL-Key from the AP is answered
+func eapol_rx
+  param n
+  local d
+  local eth
+  local e
+  local info
+  local elen
+  push RXB  push 7  add  load8  set d
+  push RXB  get d  add  set eth
+  get eth  push 4  add  get eth  push 3  add  load8  push 4  mul  add  set eth
+  get eth  push 12  add  call be16  push 0x888E  ne
+  if
+    return
+  end
+  get eth  push 14  add  set e
+  get e  push 1  add  load8  push 3  ne
+  if
+    return
+  end
+  get e  push 2  add  call be16  push 4  add  set elen
+  get elen  push 99  lt  get elen  push 500  gt  or
+  if
+    return
+  end
+  push WAA  get eth  push 6  add  push 6  call bcopy
+  get e  push 5  add  call be16  set info
+  push T_EAPOL  call ladd  get info  push 4  call lhex  push T_FRN  call ladd  get elen  call ldec  call lend
+  // ack, no MIC: message 1 (each test made 0 or 1 first: 0x80 and 1 is 0)
+  get info  push 0x80  and  push 0  ne  get info  push 0x100  and  eqz  and
+  if
+    get e  call wpa_msg1
+    return
+  end
+  // ack, MIC and install: message 3
+  get info  push 0x80  and  push 0  ne  get info  push 0x100  and  push 0  ne  and  get info  push 0x40  and  push 0  ne  and
+  if
+    get e  get elen  call wpa_msg3
+  end
+end
+
+// ══ The probe: power, the bus, the chip's ID ════════════════════════
+func probe_run -> i32
+  local v
+  local i
+  local id
+  push LL  push 0  store
+  push T_HEAD  call say
+  // 1, 2 the SD card's place and the pins (the bus module)
+  call sdio_setup  set v
+  get v  push 0  lt
+  if
+    get v  return
+  end
+  // the chip's 32 kHz sleep clock (LPO) is GPCLK2 on GPIO 43, ALT0: the
+  // Linux device tree for the 3B+ sets it; without it the chip does not
+  // start. GPFSEL4 holds GPIO 40-49; pin 43 is bits 9-11.
+  push GPIO  push 0x10  add  call host_mmio_read  set v
+  push T_P43  call ladd  get v  push 9  shr_u  push 7  and  call ldec
+  get v  push 0xE00  push -1  xor  and  push 0x800  or  set v
+  push GPIO  push 0x10  add  get v  call host_mmio_write
+  push T_P43B  call ladd
+  push GPIO  push 0x10  add  call host_mmio_read  push 9  shr_u  push 7  and  call ldec  call lend
+
+  // 3 power. The firmware's version first (tag 1), to know what it
+  // can do. Then WL_ON low and high again; firmware that does not take
+  // the expander tag has left the chip on at boot (Circle relies on
+  // that on a Pi 3), so the probe goes on either way.
+  push FW  push 0  store
+  push 1  push FW  push 1  call host_fw_prop  push 0  ge
+  if
+    push T_FWREV  call ladd  push FW  load  call ldec  call lend
+  end
+  // WL_ON as an output, low (the chip held in reset), then high
+  push 129  push 0  call fw_out  set v
+  push T_CFG  call ladd  get v  call ldec  call lend
+  push 20000  call wait_us
+  push 129  push 1  call fw_out  drop
+  push 250000  call wait_us
+  push 0x30041  push 129  push 0  call fw2  set v
+  push T_PWR  call ladd  get v  call ldec  call lend
+  push 0x38041  push 129  push 1  call fw2  drop
+  push FW  push 8  add  load  push 0  lt
+  if
+    push T_FWERR  call ladd  push FW  push 8  add  load  call ldec  call lend
+    // what the firmware says when asked for the pin's state
+    push 0x30041  push 129  push 0  call fw2  set v
+    push T_GET  call ladd  get v  call ldec
+    push T_CODE  call ladd  push FW  push 8  add  load  call ldec  call lend
+    push T_ASSUME  call say
+  else
+    push 20000  call wait_us
+    push 0x38041  push 129  push 1  call fw2  drop
+    push 250000  call wait_us
+    push 0x30041  push 129  push 0  call fw2  set v
+    push T_PWR  call ladd  get v  call ldec  call lend
+  end
+
+  // 4, 5, 6 the controller, the chip found and selected, its maker
+  call sdio_start  set v
+  get v  push 0  lt
+  if
+    get v  return
+  end
+
+  // 7 function 1, the ALP clock, the chip ID
+  push 0  push 2  push 1  push 2  call sdio_rw8  drop
+  push 0  set i
+  block loop
+    get i  push 100  ge  branch 1
+    push 0  push 3  push 0  push 0  call sdio_rw8  push 2  and  branch 1
+    push 10000  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  push 100  ge
+  if
+    push T_F1ERR  call say
+    push -7  return
+  end
+  push T_F1  call say
+  push 1  push 0x1000E  push 1  push 0x28  call sdio_rw8  drop
+  push 0  set i
+  block loop
+    get i  push 100  ge  branch 1
+    push 1  push 0x1000E  push 0  push 0  call sdio_rw8  set v
+    get v  push 0x40  and  branch 1
+    push 1000  call wait_us
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_ALP  call ladd  get v  push 2  call lhex  call lend
+  push 1  push 0x1000E  push 1  push 0x21  call sdio_rw8  drop
+  push 1  push 0x1000A  push 1  push 0  call sdio_rw8  drop
+  push 1  push 0x1000B  push 1  push 0  call sdio_rw8  drop
+  push 1  push 0x1000C  push 1  push 0x18  call sdio_rw8  drop
+  push 1  push 0x8000  push 0  push 0  call sdio_rw8
+  push 1  push 0x8001  push 0  push 0  call sdio_rw8  push 8  shl  or
+  push 1  push 0x8002  push 0  push 0  call sdio_rw8  push 16  shl  or
+  push 1  push 0x8003  push 0  push 0  call sdio_rw8  push 24  shl  or  set v
+  get v  push 0xFFFF  and  set id
+  push T_CHIP  call ladd  get id  push 4  call lhex
+  push T_REV  call ladd  get v  push 16  shr_u  push 15  and  call ldec  call lend
+  get id  push 0x4345  eq
+  if
+    push T_OK  call say
+  else
+    push T_ODD  call say
+  end
+  get id
+end
+
+// wifi_fw_info(): the firmware module's blocks, and two pieces of the
+// firmware read straight from the card (host_data_read_at): the module
+// is 1.3 MB on the card and none of it is in memory until asked for.
+export func cyw43_fw_info -> i32
+  local n
+  local b
+  push LL  push 0  store
+  push M_FW  push B_FW  call host_data_size  set n
+  get n  push 0  lt
+  if
+    push T_NOFW  call say
+    push -1  return
+  end
+  // 32 bytes a line: 64 digits and a newline (none after the last)
+  get n  push 1  add  push 65  div  push 32  mul
+  get n  push 1  add  push 65  rem_u  push 2  div  add  set b
+  push T_FWSZ  call ladd  get n  call ldec  push T_FWB  call ladd  get b  call ldec  call lend
+  push T_CLMSZ  call ladd  push M_FW  push B_CLM  call host_data_size  call ldec  call lend
+  push T_NVSZ  call ladd  push M_FW  push B_NV  call host_data_size  call ldec  call lend
+  push M_FW  push B_FW  push 0  push HEXB  push 64  call host_data_read_at  drop
+  push HEXB  push 64  add  push 0  store8
+  push T_AT0  call ladd  push HEXB  call ladd  call lend
+  // byte 300000 is in line 9375, at its start
+  push M_FW  push B_FW  push 9375  push 65  mul  push HEXB  push 64  call host_data_read_at  drop
+  push HEXB  push 64  add  push 0  store8
+  push T_ATM  call ladd  push HEXB  call ladd  call lend
+  get n
+end
+
+// ══ What other modules call ═════════════════════════════════════════
+export func wl_probe -> i32
+  local r
+  call probe_run  set r
+  push S_STATE  get r  push 17221  eq  store
+  get r
+end
+
+export func wl_start -> i32
+  local r
+  call probe_run  set r
+  get r  push 17221  eq
+  if
+    call load_run  set r
+    get r  push 1  eq
+    if
+      call up_run  drop
+    end
+  end
+  push S_STATE
+  get r  push 1  eq
+  if
+    push 2
+  else
+    get r  eqz
+  end
+  store
+  get r
+end
+
+export func wl_scan -> i32
+  call scan_run
+end
+
+export func wl_join -> i32
+  param ssid
+  param pass
+  get ssid  get pass  call join_run
+end
+
+export func wl_state -> i32
+  push S_STATE  load
+end
+
+export func wl_net_count -> i32
+  push S_NNET  load
+end
+
+// network i's entry, or 0
+func net_at -> i32
+  param i
+  get i  push 0  lt  get i  push S_NNET  load  ge  or
+  if
+    push 0  return
+  end
+  push NETS  get i  push NET_SZ  mul  add
+end
+
+export func wl_net_name -> i32
+  param i
+  param out
+  param n
+  local e
+  local k
+  local c
+  get i  call net_at  set e
+  get e  eqz  get n  push 1  lt  or
+  if
+    push -1  return
+  end
+  block loop
+    get k  get n  push 1  sub  ge  branch 1
+    get e  get k  add  load8  set c
+    get c  eqz  branch 1
+    get out  get k  add  get c  store8
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get out  get k  add  push 0  store8
+  get k
+end
+
+export func wl_net_rssi -> i32
+  param i
+  local e
+  get i  call net_at  set e
+  get e  eqz
+  if
+    push 0  return
+  end
+  get e  push 44  add  load
+end
+
+export func wl_net_chan -> i32
+  param i
+  local e
+  get i  call net_at  set e
+  get e  eqz
+  if
+    push 0  return
+  end
+  get e  push 34  add  load16
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// mmio: 3F003000 3F003008 3F200000 3F2000A0
+// fw_tags: 00000001 00038041 00030041 00038043 00030043

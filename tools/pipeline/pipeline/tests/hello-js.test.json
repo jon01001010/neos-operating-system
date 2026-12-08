@@ -1,0 +1,13 @@
+{
+  "name": "hello-js-end-to-end",
+  "description": "Full JS frontend test: hello.js → acorn2pars → parstype → pars2nb → nbasm → nbrun → expect 'hello, world' and '42'. Catches regressions in any JS pipeline stage.",
+  "pipeline": [
+    "cp examples-neos/hello.js $WORK/",
+    "node acorn2pars.js $WORK/hello.js > $WORK/hello.pars.json",
+    "node parstype.js $WORK/hello.pars.json > $WORK/hello.typed.json",
+    "node pars2nb.js $WORK/hello.typed.json --module=hello --entry=hello_run > $WORK/hello.nb",
+    "node nbasm.js $WORK/hello.nb > $WORK/hello.json"
+  ],
+  "run": "node nbrun.js --init $WORK/hello.json",
+  "expect_stdout": "hello, world"
+}

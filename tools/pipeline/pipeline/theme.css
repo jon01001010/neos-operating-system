@@ -1,0 +1,24 @@
+.card {
+  background: #ffffff;
+  color: #333333;
+  width: 320px;
+  height: 200px;
+  padding: 16px;
+  border-radius: 8px;
+  border-color: #cccccc;
+  border-width: 1px;
+}
+
+.title {
+  color: #1166cc;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.button {
+  background: #4488ff;
+  color: white;
+  width: 120px;
+  height: 32px;
+  border-radius: 4px;
+}

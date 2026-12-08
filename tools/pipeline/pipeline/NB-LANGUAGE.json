@@ -1,0 +1,244 @@
+{
+  "name": "NB",
+  "version": "1.0",
+  "purpose": "Reference for the NB language. Lexical syntax, opcodes, function structure, stack semantics, calling convention, conventions. Derived from nbasm.js (canonical assembler), c2nb-v9.js output, the verilog_tests examples, and observed module conventions. Items marked verify_against_source are inferred from context and should be confirmed against a current translator before relying on them.",
+
+  "stance": {
+    "shape": "Stack-based bytecode. Functions push values, operate on them, return one value (i32 or f32) or none.",
+    "level": "Below human-language ergonomics, above raw machine code. Designed as a translation target and an assembly target — not as a primary authoring language for humans, though it can be written by hand.",
+    "philosophy": "One opcode per primitive operation. No syntactic sugar. Comments are first-class (Cas9, Cas10) and survive through translation."
+  },
+
+  "lexical_syntax": {
+    "comments": {
+      "marker": "//",
+      "scope": "from // to end of line",
+      "categories": [
+        { "prefix": "//", "purpose": "free-form human comment" },
+        { "prefix": "// @", "purpose": "Cas9 — translation provenance (e.g. @lang java, @indent 4, @loop, @branch)" },
+        { "prefix": "// %", "purpose": "Cas10 — runtime-managed persistent state (planned, see Cas10 docs)" }
+      ]
+    },
+    "tokens": {
+      "separator": "whitespace (spaces, tabs, newlines)",
+      "case_sensitive": true,
+      "identifier_chars": "letters, digits, underscore; first char must not be a digit",
+      "integer_literals": [
+        "decimal: -?[0-9]+",
+        "hex: 0x[0-9a-fA-F]+"
+      ],
+      "float_literals": "Used only with pushf. Format: -?[0-9]+(\\.[0-9]*)?([eE][-+]?[0-9]+)? — parsed as f32 IEEE-754, stored as the i32 bit pattern",
+      "named_constants": "Declared with `const NAME VALUE` at module scope. Substituted at parse time."
+    },
+    "module_layout": {
+      "structure": "A module is a flat sequence of: top-level constants, function definitions. No nested functions.",
+      "function_boundary": "func or export func opens; matching end closes."
+    }
+  },
+
+  "module_headers": {
+    "purpose": "Top-of-file metadata used by the kernel registry, IDE, and catalog generator. All as // comments.",
+    "fields": [
+      { "key": "name",        "example": "// name: notes",        "meaning": "Module name; must match filename" },
+      { "key": "version",     "example": "// version: 3",         "meaning": "Integer version, bumped on breaking changes" },
+      { "key": "category",    "example": "// category: app",      "meaning": "system, app, ui, data, network, math, ml, translate, device, input — controls trust tier" },
+      { "key": "description", "example": "// description: ...",   "meaning": "One-line human-readable purpose" },
+      { "key": "public",      "example": "// public: a b c",      "meaning": "Space-separated list of exported function names" },
+      { "key": "memory",      "example": "// memory: 1",          "meaning": "Memory tier (1=tiny, 2=standard, 3=document, 4=heavy)" },
+      { "key": "requires",    "example": "// requires: log wm",   "meaning": "Other modules this one calls into" },
+      { "key": "init",        "example": "// init: notes_init",   "meaning": "Function called once at module load" },
+      { "key": "host",        "example": "// host: host_draw_*",  "meaning": "Host externs the module uses" }
+    ]
+  },
+
+  "function_definition": {
+    "syntax_examples": {
+      "exported_with_return": "export func max -> i32\n  param a\n  param b\n  ...\nend",
+      "exported_no_return": "export func init\n  ...\nend",
+      "internal": "func helper -> i32\n  param x\n  ...\nend"
+    },
+    "components": {
+      "open_keywords": [
+        { "form": "export func NAME -> TYPE", "meaning": "Visible to other modules; returns one TYPE value" },
+        { "form": "export func NAME",         "meaning": "Visible to other modules; returns nothing" },
+        { "form": "func NAME -> TYPE",        "meaning": "Module-internal; returns one TYPE value" },
+        { "form": "func NAME",                "meaning": "Module-internal; returns nothing" }
+      ],
+      "return_types": ["i32", "f32"],
+      "param_decl": "`param NAME TYPE` — TYPE optional, defaults to i32. One per line, before any opcodes.",
+      "local_decl": "`local NAME TYPE` — TYPE optional, defaults to i32. After params, before opcodes.",
+      "body": "Sequence of opcode lines, each opcode on its own line.",
+      "close_keyword": "end (matching the opening func/export func)"
+    },
+    "naming": "Convention: snake_case. Module-prefix for exports (e.g. wm_open_window) so they're disambiguated in the global call namespace."
+  },
+
+  "types": {
+    "i32": {
+      "size_bytes": 4,
+      "range": "signed 32-bit two's complement, -2147483648 to 2147483647",
+      "default_param_local_type": true
+    },
+    "f32": {
+      "size_bytes": 4,
+      "format": "IEEE-754 single precision",
+      "literal": "Use pushf <value>",
+      "ops_distinct_from_i32": true,
+      "conversion": "Use i2f / f2i opcodes — no implicit promotion"
+    },
+    "type_consistency_rule": "Every operation expects specific operand types. Mixing i32 and f32 without explicit i2f/f2i conversion is an error.",
+    "verify_against_source": "f64 / i64 not in nbasm.js opcode table. I64_NOTES.md describes a planned i64 extension."
+  },
+
+  "stack_model": {
+    "description": "All operations work on an implicit operand stack. Each function has its own stack frame.",
+    "depth": "Bounded by the kernel's stack allocation per function call (verify_against_source: typical limit).",
+    "slot_size": "i32-sized. f32 occupies one slot (bit-cast). Future i64 / f64 would occupy two slots.",
+    "operand_order": "Binary ops pop right operand first, then left. So `push 5; push 3; sub` computes 5 - 3 = 2."
+  },
+
+  "opcodes": {
+    "stack_manipulation": [
+      { "op": "nop",   "code": 0,  "stack": "[] -> []",                       "arg": null,        "note": "no-op" },
+      { "op": "push",  "code": 1,  "stack": "[] -> [imm]",                    "arg": "i32",       "note": "push 32-bit integer literal onto stack" },
+      { "op": "pushf", "code": 2,  "stack": "[] -> [imm]",                    "arg": "f32",       "note": "push f32 literal (stored as IEEE-754 bit pattern)" },
+      { "op": "get",   "code": 3,  "stack": "[] -> [val]",                    "arg": "var_index", "note": "push value of param/local at index onto stack" },
+      { "op": "set",   "code": 4,  "stack": "[val] -> []",                    "arg": "var_index", "note": "pop value and store into param/local at index" },
+      { "op": "tee",   "code": 5,  "stack": "[val] -> [val]",                 "arg": "var_index", "note": "store top of stack into var WITHOUT popping" },
+      { "op": "drop",  "code": 6,  "stack": "[val] -> []",                    "arg": null,        "note": "discard top of stack" },
+      { "op": "dup",   "code": 7,  "stack": "[val] -> [val, val]",            "arg": null,        "note": "duplicate top of stack" }
+    ],
+    "integer_arithmetic": [
+      { "op": "add", "code": 10, "stack": "[a, b] -> [a + b]",  "arg": null, "note": "i32 add, wraps on overflow" },
+      { "op": "sub", "code": 11, "stack": "[a, b] -> [a - b]",  "arg": null, "note": "i32 subtract" },
+      { "op": "mul", "code": 12, "stack": "[a, b] -> [a * b]",  "arg": null, "note": "i32 multiply, wraps on overflow" },
+      { "op": "div", "code": 13, "stack": "[a, b] -> [a / b]",  "arg": null, "note": "signed integer division; division by zero is undefined" },
+      { "op": "mod", "code": 14, "stack": "[a, b] -> [a % b]",  "arg": null, "note": "signed integer modulo" }
+    ],
+    "integer_comparison": [
+      { "op": "eq",  "code": 20, "stack": "[a, b] -> [1 if a == b else 0]", "arg": null, "note": "result is 0 or 1" },
+      { "op": "ne",  "code": 21, "stack": "[a, b] -> [1 if a != b else 0]", "arg": null, "note": "" },
+      { "op": "lt",  "code": 22, "stack": "[a, b] -> [1 if a < b else 0]",  "arg": null, "note": "signed less-than" },
+      { "op": "gt",  "code": 23, "stack": "[a, b] -> [1 if a > b else 0]",  "arg": null, "note": "signed greater-than" },
+      { "op": "le",  "code": 24, "stack": "[a, b] -> [1 if a <= b else 0]", "arg": null, "note": "signed less-or-equal" },
+      { "op": "ge",  "code": 25, "stack": "[a, b] -> [1 if a >= b else 0]", "arg": null, "note": "signed greater-or-equal" },
+      { "op": "eqz", "code": 26, "stack": "[a] -> [1 if a == 0 else 0]",    "arg": null, "note": "test for zero; common idiom: invert a boolean" }
+    ],
+    "bitwise": [
+      { "op": "and", "code": 30, "stack": "[a, b] -> [a & b]",  "arg": null, "note": "bitwise and" },
+      { "op": "or",  "code": 31, "stack": "[a, b] -> [a | b]",  "arg": null, "note": "bitwise or" },
+      { "op": "xor", "code": 32, "stack": "[a, b] -> [a ^ b]",  "arg": null, "note": "bitwise xor" },
+      { "op": "shl", "code": 33, "stack": "[a, b] -> [a << b]", "arg": null, "note": "logical left shift" },
+      { "op": "shr", "code": 34, "stack": "[a, b] -> [a >> b]", "arg": null, "note": "verify_against_source: logical or arithmetic shift right" }
+    ],
+    "memory": [
+      { "op": "load",   "code": 40, "stack": "[addr] -> [val_i32]", "arg": null, "note": "load 32-bit i32 from address (caller's memory by default)" },
+      { "op": "store",  "code": 41, "stack": "[addr, val] -> []",   "arg": null, "note": "store 32-bit i32 at address" },
+      { "op": "load8",  "code": 42, "stack": "[addr] -> [val_i32]", "arg": null, "note": "load byte, zero-extend to i32" },
+      { "op": "store8", "code": 43, "stack": "[addr, val] -> []",   "arg": null, "note": "store low byte of value" },
+      { "op": "fload",  "code": 67, "stack": "[addr] -> [val_f32]", "arg": null, "note": "load 32-bit f32 from address" },
+      { "op": "fstore", "code": 68, "stack": "[addr, val] -> []",   "arg": null, "note": "store 32-bit f32 at address" }
+    ],
+    "control_flow": [
+      { "op": "if",     "code": 50, "stack": "[cond] -> []",                  "arg": null,         "note": "If cond != 0, execute then-branch; if cond == 0 and there's an else, jump to it; otherwise jump to matching end. Pops cond." },
+      { "op": "else",   "code": 51, "stack": "[] -> []",                      "arg": null,         "note": "Marks else-branch of preceding if. Optional." },
+      { "op": "end",    "code": 52, "stack": "[] -> []",                      "arg": null,         "note": "Closes if/else, block, loop, or function. Required." },
+      { "op": "block",  "code": 53, "stack": "[] -> []",                      "arg": null,         "note": "Open a labeled block. branch N exits the Nth-enclosing block (counting from innermost as 0)." },
+      { "op": "loop",   "code": 54, "stack": "[] -> []",                      "arg": null,         "note": "Open a labeled loop. jump 0 returns to the loop's start (continue). branch 0 exits the loop's containing block (in WASM-style, branch on a loop targets its head; verify against runtime)." },
+      { "op": "branch", "code": 55, "stack": "[cond] -> []",                  "arg": "block_idx",  "note": "Conditional branch. If cond != 0, exit the Nth-enclosing block/loop. (See gotcha: branch fires on NON-zero. Common idiom: '<test> eqz branch 1' to exit when test is false.)" },
+      { "op": "jump",   "code": 56, "stack": "[] -> []",                      "arg": "block_idx",  "note": "Unconditional branch to enclosing block at depth N." },
+      { "op": "call",   "code": 57, "stack": "[args...] -> [retval?]",        "arg": "func_name",  "note": "Call function. Pops paramCount args, pushes retval if function returns. Resolved at link time." },
+      { "op": "return", "code": 58, "stack": "[retval?] -> [...]",            "arg": null,         "note": "Return from function. If function returns a value, top of stack is the return value." }
+    ],
+    "float_arithmetic": [
+      { "op": "fadd", "code": 60, "stack": "[a, b] -> [a + b]", "arg": null, "note": "f32 add" },
+      { "op": "fsub", "code": 61, "stack": "[a, b] -> [a - b]", "arg": null, "note": "f32 subtract" },
+      { "op": "fmul", "code": 62, "stack": "[a, b] -> [a * b]", "arg": null, "note": "f32 multiply" },
+      { "op": "fdiv", "code": 63, "stack": "[a, b] -> [a / b]", "arg": null, "note": "f32 divide; division by zero gives ±inf or NaN per IEEE-754" },
+      { "op": "fneg", "code": 64, "stack": "[a] -> [-a]",       "arg": null, "note": "f32 negate" },
+      { "op": "i2f",  "code": 65, "stack": "[i] -> [f]",        "arg": null, "note": "convert i32 to f32 (signed)" },
+      { "op": "f2i",  "code": 66, "stack": "[f] -> [i]",        "arg": null, "note": "convert f32 to i32 (signed, truncate toward zero)" }
+    ],
+    "float_comparison": [
+      { "op": "feq", "code": 70, "stack": "[a, b] -> [1 if a == b else 0]", "arg": null, "note": "IEEE-754 equality (NaN never equal)" },
+      { "op": "fne", "code": 71, "stack": "[a, b] -> [1 if a != b else 0]", "arg": null, "note": "" },
+      { "op": "flt", "code": 72, "stack": "[a, b] -> [1 if a < b else 0]",  "arg": null, "note": "" },
+      { "op": "fgt", "code": 73, "stack": "[a, b] -> [1 if a > b else 0]",  "arg": null, "note": "" },
+      { "op": "fle", "code": 74, "stack": "[a, b] -> [1 if a <= b else 0]", "arg": null, "note": "" },
+      { "op": "fge", "code": 75, "stack": "[a, b] -> [1 if a >= b else 0]", "arg": null, "note": "" }
+    ]
+  },
+
+  "argument_encoding": {
+    "purpose": "Some opcodes take a 4-byte little-endian argument following the opcode byte. Most do not.",
+    "opcodes_with_arg": ["push", "pushf", "get", "set", "tee", "branch", "jump", "call"],
+    "encoding": "After the 1-byte opcode, write the 4-byte arg in little-endian order.",
+    "call_resolution": "For `call`, the arg is the function name in source. The assembler emits a placeholder 0; the linker patches the real entry-point offset at module-load time."
+  },
+
+  "calling_convention": {
+    "summary": "Caller pushes args left-to-right. call pops them. If callee returns a value, it leaves the value on the stack.",
+    "param_indices": "Indices count params first, then locals, in declaration order. So `param a` `param b` `local x` gives a=0, b=1, x=2.",
+    "host_externs": "Functions named host_* are kernel/host-provided. They follow the same calling convention. The kernel resolves them at module-load time.",
+    "cross_module_calls": "Use module_funcname (e.g. `call wm_open_window`). The linker resolves across modules.",
+    "verify_against_source": "Whether call by index vs by string is the on-the-wire format depends on nb2arm and the runtime's link table format."
+  },
+
+  "patterns": {
+    "if_then_else": {
+      "description": "Condition on stack; if true, run then-branch; otherwise else-branch.",
+      "example": "get a\nget b\ngt          // a > b ?\nif\n  get a\n  return\nelse\n  get b\n  return\nend"
+    },
+    "while_loop": {
+      "description": "while (i <= n) { body; i++ }",
+      "example": "push 1\nset i\nblock\nloop\n  get i\n  get n\n  le\n  eqz       // exit if NOT (i <= n)\n  branch 1  // exit outer block\n  // body\n  get s\n  get i\n  add\n  set s\n  // i++\n  get i\n  push 1\n  add\n  set i\n  jump 0    // continue\nend\nend"
+    },
+    "early_return": {
+      "description": "Just `return` with the value already on stack.",
+      "example": "get x\npush 0\neq\nif\n  push -1\n  return\nend\n// continue normally"
+    },
+    "function_call_with_args": {
+      "description": "Push args left-to-right, then call. If function returns a value, it ends up on the stack.",
+      "example": "get x\ncall inc       // takes 1 arg, returns 1 value\ncall dbl       // takes the inc result, returns its result\ncall inc\nreturn"
+    },
+    "float_arithmetic": {
+      "description": "Use pushf for literals, fadd/fsub/fmul/fdiv for ops. Mix with int via i2f/f2i.",
+      "example": "pushf 3.14\nget x\ni2f          // convert i32 x to f32\nfmul\nreturn"
+    },
+    "memory_access": {
+      "description": "Address on stack, then load. For store, address then value, then store.",
+      "example": "get addr\nload         // [addr] -> [value at addr]"
+    }
+  },
+
+  "gotchas": {
+    "branch_polarity": "branch fires on NON-zero condition. To exit when something is FALSE, use `<test> eqz branch N`.",
+    "missing_end": "Every if/block/loop/func needs a matching end. Missing ends produce errors that report at the wrong line (often 30+ lines later). Check prior structure when you see a parse error.",
+    "mixed_types": "i32 and f32 don't auto-promote. `push 5; pushf 3.14; fmul` is wrong. Convert with i2f first.",
+    "operand_order": "Binary ops pop right operand first. `push 5; push 3; sub` = 5 - 3 = 2, not 3 - 5.",
+    "load_store_memory": "load and store operate on the caller's memory by default in current implementation. Cross-module memory access requires a host function or memory-base trick. (verify_against_source)",
+    "block_indexing": "branch N counts from innermost (0). One enclosing block = branch 0; two enclosing = branch 1.",
+    "call_returns": "If the called function returns a value and you don't want it, use drop. Otherwise it accumulates on the stack.",
+    "tee_vs_set": "tee writes a value but leaves it on the stack. set pops. Use tee when you want to assign and keep using the value."
+  },
+
+  "minimum_module_template": {
+    "description": "Smallest valid module with one exported function.",
+    "code": "// name: hello\n// version: 1\n// category: app\n// description: minimal example\n// public: hello_init\n// memory: 1\n// requires:\n// init: hello_init\n// host: host_log_print\n\nexport func hello_init\n  push 42\n  call host_log_print\n  return\nend\n"
+  },
+
+  "what_translators_emit": {
+    "c2nb_pattern": "Generates extra locals (_addr, _val, _valf, _sw) as scratch. These are unused by simple functions but provide common scratch space for more complex translation patterns. Adds Cas9 comments like @hotpatch, @leaf, @branch, @loop, @call to mark structural points.",
+    "java2nb_pattern": "Similar to c2nb but with @lang java, @class, @method annotations.",
+    "py2nb_pattern": "Emits @lang python, @indent N. Indentation is preserved as a Cas9 annotation since Python is whitespace-sensitive.",
+    "wasm2c2nb_pattern": "Goes via wabt's wasm2c then c2nb. Adds @wasm-shape, @wasm-sig annotations describing the original WASM-level shape."
+  },
+
+  "verify_against_source": [
+    "shr arithmetic vs logical (likely arithmetic per signed-int convention)",
+    "Stack depth limit per function (kernel-defined)",
+    "Exact link-time call resolution (name string vs index)",
+    "load/store memory base (caller vs callee vs host) — current behavior may change with per-instance memory work",
+    "Whether i64/f64 ops have been added (see I64_NOTES.md)"
+  ]
+}

@@ -1,0 +1,746 @@
+// cas9: 1
+// name: sdinspect
+// version: 2
+// category: app
+// description: the SD card's files and folders, read only: tap a folder to go in, a file to see it (text, or bytes in hex)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: sdinspect_tick
+// key: sdinspect_key
+// click: sdinspect_click
+// public: sdinspect_tick sdinspect_key sdinspect_click
+// host:
+// extern i32 host_card_list(i32, i32, i32, i32)
+// extern i32 host_card_read(i32, i32, i32, i32, i32)
+// extern i32 host_card_volume(i32, i32, i32)
+// extern i32 host_card_status(i32, i32)
+// extern i32 host_load_failed(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 wrap_file(str, str)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 list_tap(i32, i32, i32)
+//
+// (The person, 2026-12-01: "an sd inspector, being able to look at the
+// files on the sd on watch and pi".) What is on the card itself, not
+// only the modules that are loaded: the top folder (on the Pi the
+// firmware, config.txt, MODULES, update ...), and one folder down. Read
+// only: host_card_list and host_card_read (the shell; the system's
+// modules only) never write. A file is shown 4 KB at a time: as text if
+// it is text, else 8 bytes a line in hex. On the watch the card is the
+// TF card, or the flash volume when no card is in.
+// (2026-12-02, the watch did not take its TF card and said nothing:) at
+// the top, what the device found when it looked for its card at boot
+// (host_card_status: "TF card: the card is exFAT: format it FAT32",
+// "in use", ...), then a button for each volume there is (the watch:
+// [ flash ] [ TF card ]), so a card boot did not take can still be
+// looked at and its files made modules (host_card_volume; a folder
+// "N:DIR" is DIR on volume N).
+//   Tap a folder: in. [ .. ]: back up. Tap a file: see it.
+//   In a file: [ Back ], [ Next 4 KB ] / [ Start ]. Esc or Backspace: back.
+//   Keys: Up/Down choose, Enter opens; in a file Enter or Down: next 4 KB.
+// (2026-12-03, the person read icon_show 1 in the flash's DESKTOP.NB
+// while the TF card's ran:) each volume button says whether it is the
+// one IN USE (the modules running were loaded from it) or not used,
+// and a file on a volume not in use says the running copy is elsewhere.
+// The flash keeps its own MODULES when a card is in use (it is what
+// runs when the card is out); NEos never writes it then, so the two
+// copies differ in what was changed while the card ran.
+// At the top, and in MODULES, the card files that did not become
+// modules, each with the reason (host_load_failed: no room, refused by
+// the checker, a parse error ...); sysinfo counts them ("not loaded").
+
+const S_MODE 8
+const S_N 12
+const S_OFF 16
+const S_GOT 20
+const S_SIZE 24
+const S_P 28
+// 1 once the folder has been listed
+const S_LD 32
+// the chosen entry (keys), -1 none
+const S_SEL 36
+// the volume shown (0 the card in use), how many there are
+const S_VOL 40
+const S_NV 44
+// the rows of the list: the volume buttons (-1 none), [ .. ], entry 0
+const S_RV 48
+const S_RU 52
+const S_RE 56
+// the folder ("" the top) and the file shown
+const DIRB 64
+const FILEB 96
+const LINEB 128
+// the folder as asked of the shell ("N:DIR"), a volume's name, the status
+const PATHB 192
+const VOLB 224
+const STB 256
+// a line of the not-loaded list
+const NLB 512
+// the entries: kind (1 folder) at +0, name at +1 (13), size at +16
+const ENT 1024
+const ENT_SZ 20
+const ENT_MAX 400
+// the file's bytes, and what is shown (all below 40960: a one-page
+// module's strings sit at 40960-49151, callers' strings above)
+const FB 9216
+const FB_MAX 4096
+const SCR 13312
+const SCR_END 40900
+
+string SELF "sdinspect"
+string F_WRAP "wrap_file"
+string BLOCK "~screen"
+string T_CARD "card"
+string T_ROOT ": /"
+string T_UP "[ .. ]"
+string T_AGAIN "[ Look again ]"
+string T_NONE "(nothing here, or no card)"
+string T_BACK "[ Back ]"
+string T_NEXT "  [ Next 4 KB ]"
+string T_START "  [ Start ]"
+string T_BYTES " bytes"
+string T_FROM ", from "
+string T_NOREAD "(could not be read)"
+string T_MORE "(more entries than shown)"
+string T_INUSE ": in use"
+string T_NOTUSED ": not used"
+string T_OTHER "Not in use: the modules running were loaded from the "
+string T_COPY "Not the copy that runs: that one is on the "
+string T_NL1 "Card files not loaded: "
+string T_MODS "MODULES"
+
+func putc
+  param c
+  push S_P  load  push SCR_END  ge
+  if
+    return
+  end
+  push S_P  load  get c  store8
+  push S_P  push S_P  load  push 1  add  store
+end
+
+func puts
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  call putc
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func putn
+  param n
+  local d
+  local on
+  push 1000000000  set d
+  block loop
+    get d  eqz  branch 1
+    get n  get d  div_u  push 10  rem_u  push 0  ne  get on  or  get d  push 1  eq  or
+    if
+      get n  get d  div_u  push 10  rem_u  push 48  add  call putc
+      push 1  set on
+    end
+    get d  push 10  div_u  set d
+    jump 0
+  end end
+end
+
+func hexd
+  param v
+  get v  push 10  lt
+  if
+    get v  push 48  add  call putc  return
+  end
+  get v  push 55  add  call putc
+end
+
+// a decimal number at p; the number
+func atoi -> i32
+  param p
+  local v
+  local c
+  block loop
+    get p  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get v  push 10  mul  get c  push 48  sub  add  set v
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get v
+end
+
+// PATHB: the folder as the shell takes it, "N:" first for volume N > 0
+func mkpath
+  local i
+  local p
+  push PATHB  set p
+  push S_VOL  load
+  if
+    get p  push S_VOL  load  push 48  add  store8
+    get p  push 1  add  push 58  store8
+    get p  push 2  add  set p
+  end
+  block loop
+    get p  push DIRB  get i  add  load8  store8
+    push DIRB  get i  add  load8  eqz  branch 1
+    get p  push 1  add  set p
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the folder's entries into ENT; how many volumes there are
+func list_load
+  local i
+  local e
+  local l
+  local k
+  block loop
+    get i  push 8  ge  branch 1
+    get i  push VOLB  push 16  call host_card_volume  push 0  lt  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_NV  get i  store
+  push S_VOL  load  get i  ge
+  if
+    push S_VOL  push 0  store
+  end
+  push 0  set i
+  call mkpath
+  block loop
+    get i  push ENT_MAX  ge  branch 1
+    push PATHB  get i  push LINEB  push 48  call host_card_list  set l
+    get l  push 0  lt  branch 1
+    push ENT  get i  push ENT_SZ  mul  add  set e
+    get e  push LINEB  load8  push 100  eq  store8
+    // the name: from 2 to the next space or the end
+    push 0  set k
+    block loop
+      get k  push 12  ge  branch 1
+      push LINEB  push 2  add  get k  add  load8  push 32  le  branch 1
+      get e  push 1  add  get k  add  push LINEB  push 2  add  get k  add  load8  store8
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get e  push 1  add  get k  add  push 0  store8
+    get e  push 16  add  push LINEB  push 3  add  get k  add  call atoi  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_N  get i  store
+  push S_LD  push 1  store
+  push S_SEL  push -1  store
+end
+
+// a volume's name into VOLB
+func volname
+  param v
+  get v  push VOLB  push 16  call host_card_volume  push 0  le
+  if
+    push VOLB  push T_CARD  call puts_to
+  end
+end
+
+func puts_to
+  param d
+  param s
+  block loop
+    get d  get s  load8  store8
+    get s  load8  eqz  branch 1
+    get d  push 1  add  set d
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func show_list
+  local i
+  local e
+  local r
+  // what the device found at boot, at the top
+  push STB  push 250  call host_card_status  push 0  gt
+  if
+    push STB  call puts  push 10  call putc
+    get r  push 1  add  set r
+  end
+  // a button for each volume, when there is more than one
+  push S_RV  push -1  store
+  push S_NV  load  push 1  gt
+  if
+    push S_RV  get r  store
+    block loop
+      get i  push S_NV  load  ge  branch 1
+      push 91  call putc
+      get i  push S_VOL  load  eq
+      if
+        push 62  call putc
+      end
+      push 32  call putc
+      get i  call volname  push VOLB  call puts
+      get i
+      if
+        push T_NOTUSED  call puts
+      else
+        push T_INUSE  call puts
+      end
+      push 32  call putc  push 93  call putc
+      // a row each: "in use" / "not used" makes them too wide to share
+      push 10  call putc
+      get r  push 1  add  set r
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push 0  set i
+  end
+  // a volume not in use: say where the running modules came from
+  push S_VOL  load
+  if
+    push T_OTHER  call puts  push 0  call volname  push VOLB  call puts
+    push 10  call putc
+    get r  push 1  add  set r
+  end
+  // the files that did not load (the volume in use: top, MODULES)
+  push S_VOL  load  eqz  push DIRB  load8  eqz  push DIRB  push T_MODS  call seq  or  and
+  if
+    get r  call not_loaded_lines  set r
+  end
+  push S_VOL  load  call volname  push VOLB  call puts
+  push T_ROOT  call puts  push DIRB  call puts
+  push 10  call putc
+  push S_RU  get r  push 1  add  store
+  push S_RE  get r  push 2  add  store
+  push DIRB  load8
+  if
+    push T_UP  call puts
+  else
+    push T_AGAIN  call puts
+  end
+  push S_N  load  eqz
+  if
+    push 10  call putc  push T_NONE  call puts
+  end
+  block loop
+    get i  push S_N  load  ge  branch 1
+    push ENT  get i  push ENT_SZ  mul  add  set e
+    push 10  call putc
+    push 91  call putc
+    get i  push S_SEL  load  eq
+    if
+      push 62  call putc
+    end
+    push 32  call putc
+    get e  push 1  add  call puts
+    get e  load8
+    if
+      push 47  call putc
+    else
+      push 32  call putc  push 32  call putc
+      get e  push 16  add  load  call putn
+    end
+    push 32  call putc  push 93  call putc
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_N  load  push ENT_MAX  ge
+  if
+    push 10  call putc  push T_MORE  call puts
+  end
+end
+
+// the card files that did not become modules, a line each (a space
+// first: never drawn as buttons); r: the row count, returned grown
+func not_loaded_lines -> i32
+  param r
+  local n
+  local i
+  push -1  push 0  push 0  call host_load_failed  set n
+  get n  push 0  le
+  if
+    get r  return
+  end
+  push T_NL1  call puts  get n  call putn  push 10  call putc
+  get r  push 1  add  set r
+  block loop
+    get i  get n  ge  branch 1
+    get i  push NLB  push 400  call host_load_failed  push 0  le  branch 1
+    push 32  call putc  push NLB  call puts  push 10  call putc
+    get r  push 1  add  set r
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// 1 if the bytes read look like text
+func is_text -> i32
+  local i
+  local c
+  local bad
+  block loop
+    get i  push S_GOT  load  ge  branch 1
+    push FB  get i  add  load8  set c
+    get c  push 9  lt  get c  push 13  gt  get c  push 32  lt  and  or
+    if
+      get bad  push 1  add  set bad
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get bad  push 16  mul  push S_GOT  load  le
+end
+
+func show_file
+  local i
+  local c
+  local j
+  push FILEB  call puts
+  push 32  call putc  push 32  call putc
+  push S_SIZE  load  call putn  push T_BYTES  call puts
+  push S_OFF  load
+  if
+    push T_FROM  call puts  push S_OFF  load  call putn
+  end
+  push 10  call putc
+  push T_BACK  call puts
+  push S_OFF  load  push S_GOT  load  add  push S_SIZE  load  lt
+  if
+    push T_NEXT  call puts
+  else
+    push S_OFF  load
+    if
+      push T_START  call puts
+    end
+  end
+  push 10  call putc
+  // a module file on a volume not in use: not the running copy
+  push S_VOL  load
+  if
+    push T_COPY  call puts  push 0  call volname  push VOLB  call puts
+    push 10  call putc
+  end
+  push S_GOT  load  push 0  lt
+  if
+    push T_NOREAD  call puts  return
+  end
+  call is_text
+  if
+    block loop
+      get i  push S_GOT  load  ge  branch 1
+      push FB  get i  add  load8  set c
+      // a line starting with [ would be drawn as buttons: a space first
+      get c  push 91  eq  get i  eqz  push FB  get i  add  push 1  sub  load8  push 10  eq  or  and
+      if
+        push 32  call putc
+      end
+      get c  push 10  eq  get c  push 9  eq  or  get c  push 32  ge  get c  push 127  lt  and  or
+      if
+        get c  call putc
+      else
+        get c  push 13  ne
+        if
+          push 46  call putc
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    return
+  end
+  // hex: 8 bytes a line (a watch's width), the offset first
+  block loop
+    get i  push S_GOT  load  ge  branch 1
+    push S_OFF  load  get i  add  push 12  shr_u  push 15  and  call hexd
+    push S_OFF  load  get i  add  push 8  shr_u  push 15  and  call hexd
+    push S_OFF  load  get i  add  push 4  shr_u  push 15  and  call hexd
+    push S_OFF  load  get i  add  push 15  and  call hexd
+    push 32  call putc
+    push 0  set j
+    block loop
+      get j  push 8  ge  branch 1
+      get i  get j  add  push S_GOT  load  ge  branch 1
+      push FB  get i  add  get j  add  load8  set c
+      get c  push 4  shr_u  call hexd  get c  push 15  and  call hexd
+      push 32  call putc
+      get j  push 1  add  set j
+      jump 0
+    end end
+    push 10  call putc
+    get i  push 8  add  set i
+    jump 0
+  end end
+end
+
+export func sdinspect_tick
+  push S_LD  load  eqz
+  if
+    call list_load
+  end
+  push S_P  push SCR  store
+  push S_MODE  load
+  if
+    call show_file
+  else
+    call show_list
+  end
+  push SELF  push BLOCK  push SCR  push S_P  load  push SCR  sub  call host_data_write  drop
+end
+
+func go_up
+  push S_MODE  load
+  if
+    push S_MODE  push 0  store
+    return
+  end
+  push DIRB  push 0  store8
+  call list_load
+end
+
+func open_entry
+  param k
+  local e
+  local i
+  get k  push 0  lt  get k  push S_N  load  ge  or
+  if
+    return
+  end
+  push ENT  get k  push ENT_SZ  mul  add  set e
+  get e  load8
+  if
+    // a folder: only one level down (the card's layout)
+    push DIRB  load8
+    if
+      return
+    end
+    block loop
+      get i  push 13  ge  branch 1
+      push DIRB  get i  add  get e  push 1  add  get i  add  load8  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    call list_load
+    return
+  end
+  block loop
+    get i  push 13  ge  branch 1
+    push FILEB  get i  add  get e  push 1  add  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // a type in filetypes' table (text, JPEG, PNG) becomes a module and
+  // opens (wrap.nb: every file is a module); any other file, and a module
+  // file (.NB), is shown here as text or bytes
+  push F_WRAP  call host_providers
+  if
+    call mkpath
+    push PATHB  push FILEB  call wrap_file  push 0  gt
+    if
+      return
+    end
+  end
+  push S_SIZE  get e  push 16  add  load  store
+  push S_OFF  push 0  store
+  call file_read
+  push S_MODE  push 1  store
+end
+
+func file_read
+  call mkpath
+  push S_GOT  push PATHB  push FILEB  push S_OFF  load  push FB  push FB_MAX  call host_card_read  store
+end
+
+export func sdinspect_click
+  param col
+  param row
+  local r
+  push S_MODE  load
+  if
+    get row  push 1  eq
+    if
+      get col  eqz
+      if
+        call go_up  return
+      end
+      // the second button: the next 4 KB, or back to the start
+      push S_OFF  load  push S_GOT  load  add  push S_SIZE  load  lt
+      if
+        push S_OFF  push S_OFF  load  push FB_MAX  add  store
+      else
+        push S_OFF  push 0  store
+      end
+      call file_read
+    end
+    return
+  end
+  // a volume button (a row each): that volume's top folder
+  get row  push S_RV  load  ge  push S_RV  load  push 0  ge  and
+  get row  push S_RV  load  push S_NV  load  add  lt  and
+  if
+    push S_VOL  get row  push S_RV  load  sub  store
+    push DIRB  push 0  store8
+    call list_load
+    return
+  end
+  get row  push S_RU  load  eq
+  if
+    push DIRB  load8
+    if
+      call go_up
+    else
+      call list_load
+    end
+    return
+  end
+  get row  push S_RE  load  push S_N  load  call list_tap  set r
+  get r  push 0  ge
+  if
+    get r  call open_entry
+  end
+end
+
+export func sdinspect_key -> i32
+  param k
+  local r
+  get k  push 27  eq  get k  push 8  eq  or  get k  push 127  eq  or
+  if
+    call go_up
+    push 1  return
+  end
+  push S_MODE  load
+  if
+    // in a file: Enter or Down the next 4 KB
+    get k  push 13  eq  get k  push 2  eq  or
+    if
+      push 1  push 1  call sdinspect_click
+      push 1  return
+    end
+    push 0  return
+  end
+  // the list's keys are the list module's (Up/Down, Home/End, pages)
+  push S_SEL  load  push 0  call imax  push S_N  load  get k  call list_key  set r
+  get r  push -2  eq
+  if
+    push S_SEL  load  call open_entry
+    push 1  return
+  end
+  get r  push 0  ge
+  if
+    push S_SEL  get r  store
+    push 1  return
+  end
+  push 0
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 360                               
+// h: 200                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 2                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 84 104 128               
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map: 00001FF01558155C155E1002100210021002100210021002100210021FFE0000
+// icon_map_color: 236 242 250          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

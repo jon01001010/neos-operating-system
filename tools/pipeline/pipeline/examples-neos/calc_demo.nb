@@ -1,0 +1,271 @@
+// name: calc_demo
+// version: 1
+// category: app
+// description: pipeline arrays + iteration
+// public: calc_sum_arr calc_max calc_squares_sum
+// memory: 1
+// requires: array
+// init:
+// host:
+//
+// extern i32 arr_get(i32,i32)
+// extern i32 arr_len(i32)
+// extern i32 arr_new(i32)
+// extern void arr_push(i32,i32)
+//
+// @source-lang js
+// @source-file /tmp/calc_demo.js
+// translated from JavaScript by pars2nb v0.6 (NEos-compatible)
+
+
+// @js-func calc_sum_arr exported
+export func calc_sum_arr -> i32
+  local arr
+  local total
+  local __forof_seq_4
+  local __forof_i_4
+  local x
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  // @js-construct — array-literal
+  // @source-line — 2
+  push 16
+  call arr_new
+  tee _t
+  drop
+  get _t
+  push 1
+  call arr_push
+  get _t
+  push 2
+  call arr_push
+  get _t
+  push 3
+  call arr_push
+  get _t
+  push 4
+  call arr_push
+  get _t
+  push 5
+  call arr_push
+  get _t
+  // @declaration — arr : arr
+  // @js-construct — declaration
+  set arr
+  push 0
+  // @declaration — total : i32
+  // @js-construct — declaration
+  set total
+  get arr
+  // @declaration — __forof_seq_4 : arr
+  // @js-construct — declaration
+  set __forof_seq_4
+  // @loop — for
+  // @js-construct — for
+  // @source-line — 4
+  push 0
+  // @declaration — __forof_i_4 : i32
+  // @js-construct — declaration
+  set __forof_i_4
+  block
+  loop
+  get __forof_i_4
+  get __forof_seq_4
+  call arr_len
+  // @js-construct — array-length
+  lt
+  eqz
+  branch 1
+  block
+  get __forof_seq_4
+  get __forof_i_4
+  call arr_get
+  // @js-construct — array-index
+  // @declaration — x : i32
+  // @js-construct — declaration
+  set x
+  get total
+  get x
+  add
+  // @assignment — total
+  set total
+  end
+  // @compound — __forof_i_4 +=
+  get __forof_i_4
+  push 1
+  add
+  tee __forof_i_4
+  drop
+  jump 0
+  end
+  end
+  get total
+  // @return
+  // @source-line — 7
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func calc_max exported
+export func calc_max -> i32
+  local arr
+  local m
+  local __forof_seq_13
+  local __forof_i_13
+  local x
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  // @js-construct — array-literal
+  // @source-line — 11
+  push 16
+  call arr_new
+  tee _t
+  drop
+  get _t
+  push 3
+  call arr_push
+  get _t
+  push 1
+  call arr_push
+  get _t
+  push 4
+  call arr_push
+  get _t
+  push 1
+  call arr_push
+  get _t
+  push 5
+  call arr_push
+  get _t
+  push 9
+  call arr_push
+  get _t
+  push 2
+  call arr_push
+  get _t
+  push 6
+  call arr_push
+  get _t
+  // @declaration — arr : arr
+  // @js-construct — declaration
+  set arr
+  get arr
+  push 0
+  call arr_get
+  // @js-construct — array-index
+  // @declaration — m : i32
+  // @js-construct — declaration
+  set m
+  get arr
+  // @declaration — __forof_seq_13 : arr
+  // @js-construct — declaration
+  set __forof_seq_13
+  // @loop — for
+  // @js-construct — for
+  // @source-line — 13
+  push 0
+  // @declaration — __forof_i_13 : i32
+  // @js-construct — declaration
+  set __forof_i_13
+  block
+  loop
+  get __forof_i_13
+  get __forof_seq_13
+  call arr_len
+  // @js-construct — array-length
+  lt
+  eqz
+  branch 1
+  block
+  get __forof_seq_13
+  get __forof_i_13
+  call arr_get
+  // @js-construct — array-index
+  // @declaration — x : i32
+  // @js-construct — declaration
+  set x
+  get x
+  get m
+  gt
+  // @branch — if
+  // @js-construct — if
+  // @source-line — 14
+  if
+  get x
+  // @assignment — m
+  set m
+  end
+  end
+  // @compound — __forof_i_13 +=
+  get __forof_i_13
+  push 1
+  add
+  tee __forof_i_13
+  drop
+  jump 0
+  end
+  end
+  get m
+  // @return
+  // @source-line — 16
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func calc_squares_sum exported
+export func calc_squares_sum -> i32
+  param n
+  local s
+  local i
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 0
+  // @declaration — s : i32
+  // @js-construct — declaration
+  set s
+  // @loop — for
+  // @js-construct — for
+  // @source-line — 21
+  push 0
+  // @declaration — i : i32
+  // @js-construct — declaration
+  set i
+  block
+  loop
+  get i
+  get n
+  lt
+  eqz
+  branch 1
+  block
+  get s
+  get i
+  get i
+  mul
+  add
+  // @assignment — s
+  set s
+  end
+  get i
+  push 1
+  add
+  tee i
+  drop
+  jump 0
+  end
+  end
+  get s
+  // @return
+  // @source-line — 24
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end

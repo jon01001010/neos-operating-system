@@ -1,0 +1,415 @@
+// name: flow_graph
+// version: 3
+// category: flow
+// description: dataflow graph — 3-input + 2-output nodes, edge with src output index
+// public: flow_graph_init flow_add_node flow_add_edge flow_add_edge_o flow_node_count flow_edge_count flow_get_op flow_get_in0 flow_get_in1 flow_get_in2 flow_get_out flow_get_out1 flow_set_in0 flow_set_in1 flow_set_in2 flow_set_out flow_set_out1 flow_get_edge_src flow_get_edge_src_oi flow_get_edge_dest_node flow_get_edge_dest_idx
+// memory: 1
+// requires:
+// init: flow_graph_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose Round 7/8 node + edge tables (3-in, 2-out per node) for dataflow
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_graph v3 — multi-output nodes
+// ══════════════════════════════════════════════════════════════════════
+//
+// v1: 2 inputs, 1 output per node
+// v2: 3 inputs, 1 output per node (SELECT)
+// v3: 3 inputs, 2 outputs per node (DIVMOD, future MINMAX/SPLIT/...)
+//
+// Architecturally: outputs are channels. A node has 1..N outputs. This
+// matches real silicon DSP blocks where one combinational unit produces
+// multiple results simultaneously. Single-output ops just leave out1 as
+// sentinel.
+//
+// Edge format extended: each edge specifies which output of the source
+// is connected. `flow_add_edge` (legacy, source_oi=0) and
+// `flow_add_edge_o` (specify source_oi) coexist.
+//
+// Sentinel 0x7FFFFFFF marks "no value" / "not fired".
+//
+// Layout:
+//   [0..3]    node_count
+//   [4..7]    edge_count
+//   [16..]    node table: 24 bytes each, max 32 = 768 bytes
+//             [0..3]   op_type
+//             [4..7]   in0
+//             [8..11]  in1
+//             [12..15] in2
+//             [16..19] out0
+//             [20..23] out1
+//   [784..]   edge table: 12 bytes each, max 32 = 384 bytes
+//             [0..3]   src_node_id
+//             [4..7]   src_output_idx (0 or 1)
+//             [8..11]  packed: dest_node*16 + dest_input_idx
+//
+// Total: ~1168 bytes. Well under 4 KB.
+
+const NODE_COUNT_ADDR  0
+const EDGE_COUNT_ADDR  4
+const NODE_BASE       16
+const NODE_STRIDE     24
+const MAX_NODES       32
+const EDGE_BASE      784
+const EDGE_STRIDE     12
+const MAX_EDGES       32
+const SENTINEL  0x7FFFFFFF
+
+export func flow_graph_init
+  push NODE_COUNT_ADDR
+  push 0
+  store
+  push EDGE_COUNT_ADDR
+  push 0
+  store
+end
+
+// Add a node. Returns new id.
+//   op_type=0 (CONST): in0 = const_val, rest = sentinel
+//   others: all inputs and outputs = sentinel
+export func flow_add_node -> i32
+  param op_type
+  param const_val
+  local id
+  local addr
+  push NODE_COUNT_ADDR
+  load
+  set id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  set addr
+  // op_type
+  get addr
+  get op_type
+  store
+  // CONST: in0 = const_val; others sentinel
+  get op_type
+  eqz
+  if
+    get addr
+    push 4
+    add
+    get const_val
+    store
+    get addr
+    push 8
+    add
+    push SENTINEL
+    store
+    get addr
+    push 12
+    add
+    push SENTINEL
+    store
+  else
+    get addr
+    push 4
+    add
+    push SENTINEL
+    store
+    get addr
+    push 8
+    add
+    push SENTINEL
+    store
+    get addr
+    push 12
+    add
+    push SENTINEL
+    store
+  end
+  // Both outputs sentinel (default).
+  get addr
+  push 16
+  add
+  push SENTINEL
+  store
+  get addr
+  push 20
+  add
+  push SENTINEL
+  store
+  // REG (op_type == 20): const_val is the INITIAL STATE, not an input.
+  // Place it into out0 so it's immediately visible to downstream nodes
+  // on tick 0. The engine's tick logic samples in0 → out0 at tick end.
+  get op_type
+  push 20
+  eq
+  if
+    get addr
+    push 16
+    add
+    get const_val
+    store
+  end
+  push NODE_COUNT_ADDR
+  get id
+  push 1
+  add
+  store
+  get id
+end
+
+// Add an edge using src output 0 (back-compat with v1/v2 demos).
+export func flow_add_edge
+  param src_node
+  param dest_node
+  param dest_idx
+  get src_node
+  push 0
+  get dest_node
+  get dest_idx
+  call flow_add_edge_o
+end
+
+// Add an edge specifying which output of the source is connected.
+//   src_oi: 0 = primary output (out0), 1 = secondary (out1)
+export func flow_add_edge_o
+  param src_node
+  param src_oi
+  param dest_node
+  param dest_idx
+  local eid
+  local addr
+  push EDGE_COUNT_ADDR
+  load
+  set eid
+  push EDGE_BASE
+  get eid
+  push EDGE_STRIDE
+  mul
+  add
+  set addr
+  // src_node
+  get addr
+  get src_node
+  store
+  // src_oi
+  get addr
+  push 4
+  add
+  get src_oi
+  store
+  // dest packed
+  get addr
+  push 8
+  add
+  get dest_node
+  push 16
+  mul
+  get dest_idx
+  add
+  store
+  push EDGE_COUNT_ADDR
+  get eid
+  push 1
+  add
+  store
+end
+
+export func flow_node_count -> i32
+  push NODE_COUNT_ADDR
+  load
+end
+
+export func flow_edge_count -> i32
+  push EDGE_COUNT_ADDR
+  load
+end
+
+export func flow_get_op -> i32
+  param id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  load
+end
+
+export func flow_get_in0 -> i32
+  param id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 4
+  add
+  load
+end
+
+export func flow_get_in1 -> i32
+  param id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 8
+  add
+  load
+end
+
+export func flow_get_in2 -> i32
+  param id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 12
+  add
+  load
+end
+
+export func flow_get_out -> i32
+  param id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 16
+  add
+  load
+end
+
+export func flow_get_out1 -> i32
+  param id
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 20
+  add
+  load
+end
+
+export func flow_set_in0
+  param id
+  param v
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 4
+  add
+  get v
+  store
+end
+
+export func flow_set_in1
+  param id
+  param v
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 8
+  add
+  get v
+  store
+end
+
+export func flow_set_in2
+  param id
+  param v
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 12
+  add
+  get v
+  store
+end
+
+export func flow_set_out
+  param id
+  param v
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 16
+  add
+  get v
+  store
+end
+
+export func flow_set_out1
+  param id
+  param v
+  push NODE_BASE
+  get id
+  push NODE_STRIDE
+  mul
+  add
+  push 20
+  add
+  get v
+  store
+end
+
+export func flow_get_edge_src -> i32
+  param eid
+  push EDGE_BASE
+  get eid
+  push EDGE_STRIDE
+  mul
+  add
+  load
+end
+
+export func flow_get_edge_src_oi -> i32
+  param eid
+  push EDGE_BASE
+  get eid
+  push EDGE_STRIDE
+  mul
+  add
+  push 4
+  add
+  load
+end
+
+export func flow_get_edge_dest_node -> i32
+  param eid
+  push EDGE_BASE
+  get eid
+  push EDGE_STRIDE
+  mul
+  add
+  push 8
+  add
+  load
+  push 16
+  div
+end
+
+export func flow_get_edge_dest_idx -> i32
+  param eid
+  push EDGE_BASE
+  get eid
+  push EDGE_STRIDE
+  mul
+  add
+  push 8
+  add
+  load
+  push 15
+  and
+end

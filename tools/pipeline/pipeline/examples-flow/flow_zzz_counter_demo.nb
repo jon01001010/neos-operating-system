@@ -1,0 +1,155 @@
+// name: flow_zzz_counter_demo
+// version: 1
+// category: flow
+// description: dataflow demo — clocked counter via REG feedback
+// public: flow_zzz_counter_demo_init
+// memory: 1
+// requires: flow_graph flow_ops flow_engine
+// init: flow_zzz_counter_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose dataflow demo — clocked counter via REG feedback
+//
+// extern void flow_graph_init()
+// extern i32  flow_add_node(i32, i32)
+// extern void flow_add_edge(i32, i32, i32)
+// extern i32  flow_engine_tick()
+// extern i32  flow_engine_run_n(i32)
+// extern i32  flow_get_out(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_zzz_counter_demo — Round 8: cycles via clocked REG feedback
+// ══════════════════════════════════════════════════════════════════════
+//
+// Graph:
+//   [CONST 1] ──┐
+//                ├── [ADD] ── [REG, init=0] ── (output)
+//                │              │
+//                └──────────────┘
+//                (feedback: REG.out → ADD.in1)
+//
+// Each tick:
+//   - REG outputs its current state (visible to downstream)
+//   - ADD computes 1 + REG.state
+//   - REG samples ADD's output for next state
+//   - On clock edge, REG state ← sampled value
+//
+// After 10 ticks, REG = 10.
+// After 100 ticks, REG = 100.
+//
+// This is the silicon-shape of a counter. In Verilog terms:
+//   reg [31:0] state;
+//   always @(posedge clk) state <= state + 1;
+//
+// Dataflow expresses it without a clock primitive — just the REG node.
+// The engine drives ticks externally.
+
+const OP_CONST  0
+const OP_ADD    1
+const OP_REG   20
+
+export func flow_zzz_counter_demo_init
+  local n_one
+  local n_add
+  local n_reg
+  local fires
+
+  push 80808
+  call host_print
+
+  call flow_graph_init
+
+  // CONST 1
+  push OP_CONST
+  push 1
+  call flow_add_node
+  set n_one
+
+  // ADD (in0 = CONST 1, in1 = REG.out)
+  push OP_ADD
+  push 0
+  call flow_add_node
+  set n_add
+
+  // REG (initial state = 0)
+  push OP_REG
+  push 0
+  call flow_add_node
+  set n_reg
+
+  // Edges
+  // CONST 1 → ADD.in0
+  get n_one
+  get n_add
+  push 0
+  call flow_add_edge
+  // REG.out → ADD.in1 (the feedback)
+  get n_reg
+  get n_add
+  push 1
+  call flow_add_edge
+  // ADD.out → REG.in0 (sample target)
+  get n_add
+  get n_reg
+  push 0
+  call flow_add_edge
+
+  // Tick 10 times, print REG.out after each multiple
+  push 10
+  call flow_engine_run_n
+  set fires
+  get n_reg
+  call flow_get_out
+  call host_print
+  // Should print: 10
+
+  // Tick 90 more times — total 100
+  push 90
+  call flow_engine_run_n
+  drop
+  get n_reg
+  call flow_get_out
+  call host_print
+  // Should print: 100
+
+  // Reset graph, run a fresh counter for 5 ticks
+  call flow_graph_init
+  push OP_CONST
+  push 1
+  call flow_add_node
+  set n_one
+  push OP_ADD
+  push 0
+  call flow_add_node
+  set n_add
+  push OP_REG
+  push 0
+  call flow_add_node
+  set n_reg
+  get n_one
+  get n_add
+  push 0
+  call flow_add_edge
+  get n_reg
+  get n_add
+  push 1
+  call flow_add_edge
+  get n_add
+  get n_reg
+  push 0
+  call flow_add_edge
+  push 5
+  call flow_engine_run_n
+  drop
+  get n_reg
+  call flow_get_out
+  call host_print
+  // Should print: 5
+
+  push 90808
+  call host_print
+end

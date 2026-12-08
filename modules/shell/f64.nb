@@ -1,0 +1,2870 @@
+// cas9: 1
+// name: f64
+// version: 1
+// category: library
+// description: IEEE 754 double precision in software, on pairs of 32-bit halves: + - * / sqrt fmod, compares, conversions, rounding, text
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 2000000000
+// init:
+// public: f64_hi f64_add f64_sub f64_mul f64_div f64_sqrt f64_rem f64_neg f64_abs f64_min f64_max f64_eq f64_lt f64_le f64_gt f64_ge f64_isnan f64_isinf f64_isfinite f64_from_s32 f64_from_u32 f64_from_i64 f64_from_u64 f64_to_s32_trunc f64_to_u32_trunc f64_to_i64_trunc f64_to_u64_trunc f64_toint32 f64_from_f32bits f64_to_f32bits f64_floor f64_ceil f64_trunc f64_round f64_nearest f64_round_away f64_str f64_parse
+// host:
+//
+// DOUBLES WITHOUT A DOUBLE UNIT. NB has 32-bit integers and 32-bit
+// floats only; a JavaScript engine (every number a double) and C code
+// brought in through the pipeline need IEEE 754 double precision. This
+// module does it in software on the double's bit pattern, held as two
+// 32-bit halves:
+//     low word    the low 32 bits of the fraction
+//     high word   sign (bit 31), exponent (11 bits), top 20 fraction bits
+//
+// CALLING RULE (the same as i64.nb's): a 64-bit argument is two i32
+// arguments, LOW half first, then HIGH half. A function whose result is
+// a double returns the LOW half; f64_hi() then gives the HIGH half of
+// that last result. Comparisons and tests return a plain 0 or 1.
+//
+//   f64_add f64_sub f64_mul f64_div (al, ah, bl, bh)  correctly rounded
+//   f64_sqrt (l, h)                                  correctly rounded
+//   f64_rem (al, ah, bl, bh)    C fmod: exact, the sign of a
+//   f64_neg f64_abs (l, h)      the sign bit only (a NaN stays a NaN)
+//   f64_min f64_max             JavaScript Math.min/max: a NaN wins,
+//                               -0 is less than +0
+//   f64_eq f64_lt f64_le f64_gt f64_ge   false when either is a NaN;
+//                               -0 equals +0
+//   f64_isnan f64_isinf f64_isfinite (l, h)
+//   f64_from_s32 (x)  f64_from_u32 (x)          exact
+//   f64_from_i64 (lo, hi)  f64_from_u64 (lo, hi) correctly rounded
+//   f64_to_s32_trunc (l, h)  toward zero; NaN gives 0; out of range
+//                     saturates: 2147483647 or -2147483648 (infinities too)
+//   f64_to_i64_trunc (l, h)  the same in 64 bits (low half returned,
+//                     f64_hi() the high half): NaN 0, out of range
+//                     9223372036854775807 or -9223372036854775808
+//   f64_to_u32_trunc (l, h)  f64_to_u64_trunc (l, h)  unsigned, toward
+//                     zero; NaN and below 0 give 0, too large the top
+//                     (4294967295, 18446744073709551615)
+//   f64_toint32 (l, h)   JavaScript ToInt32: truncated, modulo 2^32;
+//                     NaN and the infinities give 0
+//   f64_from_f32bits (bits)   an f32's bit pattern to a double (exact)
+//   f64_to_f32bits (l, h)     a double to the nearest f32's bit pattern
+//                     (ties to even, overflow to infinity, subnormals)
+//     NB's own f32 values: fstore one to memory and load it back as i32
+//     to get its bits, and the other way round.
+//   f64_floor f64_ceil f64_trunc (l, h)
+//   f64_round (l, h)  JavaScript Math.round: halves go up, toward +inf
+//                     (-2.5 gives -2, 2.5 gives 3, -0.5 gives -0)
+//   f64_nearest (l, h)  C rint, WebAssembly nearest: halves to the even
+//                     one (2.5 gives 2, 3.5 gives 4, -0.5 gives -0)
+//   f64_round_away (l, h)  C round: halves away from zero (2.5 gives 3,
+//                     -2.5 gives -3)
+//   f64_str (l, h, out, max) -> length   the shortest text that reads
+//                     back as the same double, in JavaScript's form
+//                     (see TEXT below)
+//   f64_parse (str, n) -> low half       a double from decimal text,
+//                     correctly rounded (see TEXT below)
+//
+// ROUNDING is to nearest, ties to even, everywhere (no other modes, no
+// exception flags). A NaN result is always the default quiet NaN
+// 0x7FF80000 00000000 (positive, no payload kept), as ARM's "default
+// NaN" mode gives; compare NaN-ness (f64_isnan), not NaN bits.
+//
+// HOW: the algorithms of Berkeley SoftFloat 3 (John Hauser, BSD
+// licence) written again in NB: unpack sign, exponent and significand;
+// align; add or multiply the significands keeping extra low bits (a
+// "sticky" bit for everything shifted out); normalize; round to nearest
+// even; pack. The significand of a result is carried as 64 bits (two
+// words) with its leading 1 at bit 62 and 10 bits below the last bit
+// kept, as SoftFloat's softfloat_roundPackToF64 takes it.
+//   add, sub   SoftFloat's addMagsF64 / subMagsF64.
+//   mul        the 53 x 53 bit product in 15-bit pieces: every piece
+//              product and every column sum fits in 32 bits.
+//   div        long division by 32-bit digits (Knuth's algorithm D:
+//              a guessed digit is at most 2 too big and is corrected),
+//              each digit guessed with Hacker's Delight's 64/32 divlu.
+//   sqrt       a first guess from NB's f32 square root, one Newton step
+//              to 31 bits, one more for 55 bits, then made exact by
+//              checking the remainder (so the f32 guess only has to be
+//              near: any rounding of the f32 unit is fine).
+//   rem        bit by bit (as musl's fmod): exact, but slow when the
+//              exponents are far apart (a step of about 25 NB
+//              instructions per bit of difference, up to about 2000).
+//
+// TEXT. f64_str writes JavaScript's Number-to-String form: "NaN",
+// "Infinity", "-Infinity", "0", "-0" (JavaScript itself writes -0 as
+// "0": a caller that wants that checks the sign), integers below 1e21
+// in full ("123", "100000000000000000000"), decimals ("0.1", "1.5",
+// "0.000001"), else exponent form ("1e+21", "1.5e-7", "5e-324"). The
+// digits are the SHORTEST that read back as the same double, the
+// nearest of them when there are several (JavaScript's rule): the exact
+// decimal value of the double is worked out (a big number in base
+// 10000), rounded to 15 digits, then 16, then 17, and the first that
+// f64_parse reads back exactly is used. Fewer than 15 are never needed
+// first: a text of 15 or fewer digits that reads back is always what
+// rounding to 15 digits gives, with zeros after it, and the zeros are
+// dropped. A subnormal has fewer bits, b, and starts at (b-1)*log10(2)
+// digits. At a power of two the gap below is half the gap above, so the
+// nearest text can be just out below while the next one up reads back:
+// that one is tried too. The cost is in the big numbers: about 5000 NB
+// instructions for 0.1 or 3.14159, up to about 1.5 million near the
+// ends of the range (exponents of +-300, subnormals).
+// f64_parse takes [spaces][+|-](digits[.digits] | .digits)[(e|E)[+|-]
+// digits][spaces], or "Infinity" / "NaN" with a sign; anything else is
+// NaN. It is CORRECTLY ROUNDED: short numbers (15 digits or fewer, a
+// power of ten up to 22) by one exact division or multiplication;
+// others exactly with big numbers (base 2^16) and long division. Digits
+// past the 800th only count as "something more" (correct, as no tie
+// can then be exact). About 1000 NB instructions for "0.1" or
+// "3.14159"; slow cases (hundreds of digits, exponents near the ends of
+// the range) up to about 1.7 million.
+//
+// SPEED (NB instructions, interpreted or native, both operands normal):
+// add about 180, mul 290, div 520, sqrt 500; a compare about 45. The
+// common paths make no calls inside the module (an interpreted call
+// allocates its locals); specials, subnormals and overflow go the long
+// way. Measured by tests/test_f64.c, which prints them.
+//
+// Memory: the big numbers and the digits below 16 KB; strings above.
+// The module is parked until its first call (footer park: 1) and keeps
+// nothing between calls but the last high half: ask f64_hi() at once.
+
+const QNAN 0x7FF80000
+const INF 0x7FF00000
+const MANT 0xFFFFF
+const HID 0x100000
+const SIGN 0x80000000
+
+// memory
+const P10 1024
+const CAND 1280
+const OUTB 1344
+const DIG 1536
+const B10 3072
+const XB 4096
+const YB 6144
+
+string S_NAN "NaN"
+string S_INF "Infinity"
+
+global G_HI 0
+global G_OL 0
+global G_DN 0
+global G_T 0
+global G_R0 0
+global G_R1 0
+global G_BT 0
+global G_BB 0
+global G_V1 0
+global G_V0 0
+global G_B1 0
+global G_B0 0
+global G_P10 0
+global G_XN 0
+global G_YN 0
+
+export func f64_hi -> i32
+  global_get G_HI
+end
+
+// ── helpers on 64-bit pairs ───────────────────────────────────────────
+// Each returns the low word and leaves the high word in G_T.
+
+// leading zero bits of a 32-bit word (32 for 0)
+func clz -> i32
+  param x
+  local n
+  get x  eqz
+  if
+    push 32  return
+  end
+  get x  push 0x10000  lt_u
+  if
+    push 16  set n  get x  push 16  shl  set x
+  end
+  get x  push 0x1000000  lt_u
+  if
+    get n  push 8  add  set n  get x  push 8  shl  set x
+  end
+  get x  push 0x10000000  lt_u
+  if
+    get n  push 4  add  set n  get x  push 4  shl  set x
+  end
+  get x  push 0x40000000  lt_u
+  if
+    get n  push 2  add  set n  get x  push 2  shl  set x
+  end
+  get n  get x  push 0  ge  add
+end
+
+// leading zero bits of a pair (64 for 0)
+func clz64 -> i32
+  param l
+  param h
+  get h
+  if
+    get h  call clz  return
+  end
+  get l  call clz  push 32  add
+end
+
+// (l, h) << n, n 0..63
+func shl64 -> i32
+  param l
+  param h
+  param n
+  get n  eqz
+  if
+    get h  global_set G_T  get l  return
+  end
+  get n  push 32  lt_u
+  if
+    get h  get n  shl  get l  push 32  get n  sub  shr_u  or  global_set G_T
+    get l  get n  shl  return
+  end
+  get l  get n  push 32  sub  shl  global_set G_T
+  push 0
+end
+
+// (l, h) >> n, n 1..: the bits shifted out are "jammed" into bit 0 (it
+// is set if any of them was 1): SoftFloat's shiftRightJam64
+func jam -> i32
+  param l
+  param h
+  param d
+  get d  push 32  lt_u
+  if
+    get h  get d  shr_u  global_set G_T
+    get l  get d  shr_u  get h  push 32  get d  sub  shl  or
+    get l  push 32  get d  sub  shl  push 0  ne  or
+    return
+  end
+  push 0  global_set G_T
+  get d  push 64  lt_u
+  if
+    get d  push 32  sub  set d
+    get d  eqz
+    if
+      get h  get l  push 0  ne  or  return
+    end
+    get h  get d  shr_u
+    get h  push 32  get d  sub  shl  get l  or  push 0  ne  or
+    return
+  end
+  get l  get h  or  push 0  ne
+end
+
+// x * y: the low word, and the high word in G_T (32 x 32 -> 64 bits
+// from 16-bit halves)
+func mulw -> i32
+  param x
+  param y
+  local t
+  local m
+  local k
+  get x  push 0xFFFF  and  get y  push 0xFFFF  and  mul  set t
+  get x  push 16  shr_u  get y  push 0xFFFF  and  mul  get t  push 16  shr_u  add  set m
+  get x  push 0xFFFF  and  get y  push 16  shr_u  mul  get m  push 0xFFFF  and  add  set k
+  get x  push 16  shr_u  get y  push 16  shr_u  mul  get m  push 16  shr_u  add  get k  push 16  shr_u  add  global_set G_T
+  get x  get y  mul
+end
+
+// (u1:u0) / v for v with its top bit set and u1 < v: the 32-bit
+// quotient (Hacker's Delight, divlu: two 16-bit digits, each guessed
+// from v's top half and corrected)
+func divlu -> i32
+  param u1
+  param u0
+  param v
+  local vn1
+  local vn0
+  local un1
+  local un0
+  local q1
+  local q0
+  local rh
+  local un21
+  get v  push 16  shr_u  set vn1
+  get v  push 0xFFFF  and  set vn0
+  get u0  push 16  shr_u  set un1
+  get u0  push 0xFFFF  and  set un0
+  get u1  get vn1  div_u  set q1
+  get u1  get q1  get vn1  mul  sub  set rh
+  block loop
+    get q1  push 0x10000  ge_u
+    get q1  get vn0  mul  get rh  push 16  shl  get un1  add  gt_u  or  eqz  branch 1
+    get q1  push 1  sub  set q1
+    get rh  get vn1  add  set rh
+    get rh  push 0x10000  lt_u  branch 0
+  end end
+  get u1  push 16  shl  get un1  add  get q1  get v  mul  sub  set un21
+  get un21  get vn1  div_u  set q0
+  get un21  get q0  get vn1  mul  sub  set rh
+  block loop
+    get q0  push 0x10000  ge_u
+    get q0  get vn0  mul  get rh  push 16  shl  get un0  add  gt_u  or  eqz  branch 1
+    get q0  push 1  sub  set q0
+    get rh  get vn1  add  set rh
+    get rh  push 0x10000  lt_u  branch 0
+  end end
+  get q1  push 16  shl  get q0  add
+end
+
+// ── round and pack (SoftFloat's softfloat_roundPackToF64) ────────────
+// sgn: 0 or 0x80000000. The significand (sl, sh) has its leading 1 at
+// bit 62 (or is smaller when e is 0); the result is the significand
+// times 2^(e - 1084) rounded to 53 bits: e is the biased exponent less
+// one (the leading 1 adds the one when packed).
+func rpack -> i32
+  param sgn
+  param e
+  param sl
+  param sh
+  local rb
+  local lo
+  local hi
+  get e  push 0x7FD  ge_u
+  if
+    get e  push 0  lt
+    if
+      // below the normal range: shift into a subnormal, then round
+      get sl  get sh  push 0  get e  sub  call jam  set sl
+      global_get G_T  set sh
+      push 0  set e
+    else
+      get e  push 0x7FD  gt
+      get sh  push 0x7FFFFFFF  eq  get sl  push 0xFFFFFE00  ge_u  and  or
+      if
+        get sgn  push INF  or  global_set G_HI  push 0  return
+      end
+    end
+  end
+  get sl  push 0x3FF  and  set rb
+  get sl  push 0x200  add  set lo
+  get sh  get lo  get sl  lt_u  add  set hi
+  get hi  push 22  shl  get lo  push 10  shr_u  or  set lo
+  get hi  push 10  shr_u  set hi
+  get rb  push 0x200  eq
+  if
+    get lo  push -2  and  set lo
+  end
+  get hi  get e  push 20  shl  add  get sgn  or  global_set G_HI
+  get lo
+end
+
+// SoftFloat's softfloat_normRoundPackToF64: as rpack, for a significand
+// whose leading 1 may be anywhere (or 0); e as for a leading 1 at 62
+func nrpack -> i32
+  param sgn
+  param e
+  param sl
+  param sh
+  local n
+  get sl  get sh  call clz64  push 1  sub  set n
+  get e  get n  sub  set e
+  get n  push 10  ge  get e  push 0x7FD  lt_u  and
+  if
+    get sl  get sh  or  eqz
+    if
+      get sgn  global_set G_HI  push 0  return
+    end
+    get sl  get sh  get n  push 10  sub  call shl64  set sl
+    global_get G_T  get e  push 20  shl  add  get sgn  or  global_set G_HI
+    get sl  return
+  end
+  get sgn  get e  get sl  get sh  get n  call shl64  global_get G_T  call rpack
+end
+
+// ── add, subtract ─────────────────────────────────────────────────────
+export func f64_sub -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get al  get ah  get bl  get bh  push SIGN  xor  call f64_add
+end
+
+export func f64_add -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  local ea
+  local eb
+  local sz
+  local d
+  local t
+  local sl
+  local sh
+  local fl
+  local fh
+  get ah  push 20  shr_u  push 0x7FF  and  set ea
+  get bh  push 20  shr_u  push 0x7FF  and  set eb
+  get ah  push SIGN  and  set sz
+  get ea  get eb  sub  set d
+  get ah  get bh  xor  push 0  lt
+  if
+    // ── signs differ: subtract the magnitudes (subMagsF64) ──
+    get d  eqz
+    if
+      get ea  push 0x7FF  eq
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get al  get bl  sub  set sl
+      get ah  push MANT  and  get bh  push MANT  and  sub  get al  get bl  lt_u  sub  set sh
+      get sl  get sh  or  eqz
+      if
+        push 0  global_set G_HI  push 0  return
+      end
+      get ea
+      if
+        get ea  push 1  sub  set ea
+      end
+      get sh  push 0  lt
+      if
+        get sz  push SIGN  xor  set sz
+        push 0  get sh  sub  get sl  push 0  ne  sub  set sh
+        push 0  get sl  sub  set sl
+      end
+      get sl  get sh  call clz64  push 11  sub  set d
+      get ea  get d  sub  set t
+      get t  push 0  lt
+      if
+        get ea  set d  push 0  set t
+      end
+      get sl  get sh  get d  call shl64  set sl
+      global_get G_T  get t  push 20  shl  add  get sz  or  global_set G_HI
+      get sl  return
+    end
+    get d  push 0  lt
+    if
+      get al  get bl  set al  set bl
+      get ah  get bh  set ah  set bh
+      get ea  get eb  set ea  set eb
+      push 0  get d  sub  set d
+      get sz  push SIGN  xor  set sz
+    end
+    get ea  push 0x7FF  eq
+    if
+      get ah  push MANT  and  get al  or
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get sz  push INF  or  global_set G_HI  push 0  return
+    end
+    // A = (1.fa) << 10, leading 1 at bit 62
+    get ah  push MANT  and  push 10  shl  get al  push 22  shr_u  or  push 0x40000000  or  set sh
+    get al  push 10  shl  set sl
+    // B the same (or << 11 for a subnormal), shifted right by d
+    get eb
+    if
+      get bh  push MANT  and  push 10  shl  get bl  push 22  shr_u  or  push 0x40000000  or  set fh
+      get bl  push 10  shl  set fl
+    else
+      get bh  push MANT  and  push 11  shl  get bl  push 21  shr_u  or  set fh
+      get bl  push 11  shl  set fl
+    end
+    get d  push 32  lt_u
+    if
+      get fl  get d  shr_u  get fh  push 32  get d  sub  shl  or
+      get fl  push 32  get d  sub  shl  push 0  ne  or  set fl
+      get fh  get d  shr_u  set fh
+    else
+      get fl  get fh  get d  call jam  set fl
+      global_get G_T  set fh
+    end
+    // Z = A - B, at least 2^61
+    get sl  get fl  sub  set t
+    get sh  get fh  sub  get sl  get fl  lt_u  sub  set sh
+    get t  set sl
+    get sh  push 0x20000000  lt_u
+    if
+      get sz  get ea  push 1  sub  get sl  get sh  call nrpack  return
+    end
+    get ea  push 1  sub  set ea
+    get sh  push 0x40000000  lt_u
+    if
+      get ea  push 1  sub  set ea
+      get sh  push 1  shl  get sl  push 31  shr_u  or  set sh
+      get sl  push 1  shl  set sl
+    end
+    // round and pack here when the exponent is in range (rpack's common path)
+    get ea  push 0x7FD  lt_u
+    if
+      get sl  push 0x3FF  and  push 0x200  eq  push -1  xor  set fl
+      get sl  push 0x200  add  set t
+      get sh  get t  get sl  lt_u  add  set sh
+      get sh  push 10  shr_u  get ea  push 20  shl  add  get sz  or  global_set G_HI
+      get sh  push 22  shl  get t  push 10  shr_u  or  get fl  and  return
+    end
+    get sz  get ea  get sl  get sh  call rpack
+    return
+  end
+  // ── same sign: add the magnitudes (addMagsF64) ──
+  get d  eqz
+  if
+    get ea  eqz
+    if
+      // both subnormal (or zero): the fractions add, a carry makes it normal
+      get al  get bl  add  set t
+      get ah  push MANT  and  get bh  push MANT  and  add  get t  get al  lt_u  add  get sz  or  global_set G_HI
+      get t  return
+    end
+    get ea  push 0x7FF  eq
+    if
+      get ah  get bh  or  push MANT  and  get al  or  get bl  or
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get ah  global_set G_HI  push 0  return
+    end
+    // (2^53 + fa + fb) << 9
+    get al  get bl  add  set sl
+    get ah  push MANT  and  get bh  push MANT  and  add  get sl  get al  lt_u  add  push 0x200000  add  set sh
+    get sh  push 9  shl  get sl  push 23  shr_u  or  set sh
+    get sl  push 9  shl  set sl
+    // round and pack here when the exponent is in range (rpack's common path)
+    get ea  push 0x7FD  lt_u
+    if
+      get sl  push 0x3FF  and  push 0x200  eq  push -1  xor  set fl
+      get sl  push 0x200  add  set t
+      get sh  get t  get sl  lt_u  add  set sh
+      get sh  push 10  shr_u  get ea  push 20  shl  add  get sz  or  global_set G_HI
+      get sh  push 22  shl  get t  push 10  shr_u  or  get fl  and  return
+    end
+    get sz  get ea  get sl  get sh  call rpack
+    return
+  end
+  get d  push 0  lt
+  if
+    get al  get bl  set al  set bl
+    get ah  get bh  set ah  set bh
+    get ea  get eb  set ea  set eb
+    push 0  get d  sub  set d
+  end
+  get ea  push 0x7FF  eq
+  if
+    get ah  push MANT  and  get al  or
+    if
+      push QNAN  global_set G_HI  push 0  return
+    end
+    get ah  global_set G_HI  push 0  return
+  end
+  // A = (1.fa) << 9, leading 1 at bit 61
+  get ah  push MANT  and  push 9  shl  get al  push 23  shr_u  or  push 0x20000000  or  set sh
+  get al  push 9  shl  set sl
+  get eb
+  if
+    get bh  push MANT  and  push 9  shl  get bl  push 23  shr_u  or  push 0x20000000  or  set fh
+    get bl  push 9  shl  set fl
+  else
+    get bh  push MANT  and  push 10  shl  get bl  push 22  shr_u  or  set fh
+    get bl  push 10  shl  set fl
+  end
+  get d  push 32  lt_u
+  if
+    get fl  get d  shr_u  get fh  push 32  get d  sub  shl  or
+    get fl  push 32  get d  sub  shl  push 0  ne  or  set fl
+    get fh  get d  shr_u  set fh
+  else
+    get fl  get fh  get d  call jam  set fl
+    global_get G_T  set fh
+  end
+  get sl  get fl  add  set t
+  get sh  get fh  add  get t  get sl  lt_u  add  set sh
+  get t  set sl
+  get sh  push 0x40000000  lt_u
+  if
+    get ea  push 1  sub  set ea
+    get sh  push 1  shl  get sl  push 31  shr_u  or  set sh
+    get sl  push 1  shl  set sl
+  end
+  // round and pack here when the exponent is in range (rpack's common path)
+  get ea  push 0x7FD  lt_u
+  if
+    get sl  push 0x3FF  and  push 0x200  eq  push -1  xor  set fl
+    get sl  push 0x200  add  set t
+    get sh  get t  get sl  lt_u  add  set sh
+    get sh  push 10  shr_u  get ea  push 20  shl  add  get sz  or  global_set G_HI
+    get sh  push 22  shl  get t  push 10  shr_u  or  get fl  and  return
+  end
+  get sz  get ea  get sl  get sh  call rpack
+end
+
+// ── multiply ──────────────────────────────────────────────────────────
+// a subnormal's fraction (l, h), not 0, made normal: the fraction
+// shifted so its leading 1 is at bit 52 (returns low, G_T high), and
+// G_R0 = its exponent (1 - shift)
+func norm_sub -> i32
+  param l
+  param h
+  local n
+  get l  get h  call clz64  push 11  sub  set n
+  push 1  get n  sub  global_set G_R0
+  get l  get h  get n  call shl64
+end
+
+export func f64_mul -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  local ea
+  local eb
+  local sz
+  local a0
+  local a1
+  local a2
+  local a3
+  local b0
+  local b1
+  local b2
+  local b3
+  local t
+  local x
+  local d3
+  local d4
+  local d5
+  get ah  push 20  shr_u  push 0x7FF  and  set ea
+  get bh  push 20  shr_u  push 0x7FF  and  set eb
+  get ah  get bh  xor  push SIGN  and  set sz
+  get ea  push 1  sub  push 0x7FE  lt_u  get eb  push 1  sub  push 0x7FE  lt_u  and  eqz
+  if
+    // an infinity, a NaN, a zero or a subnormal
+    get ea  push 0x7FF  eq
+    if
+      get ah  push MANT  and  get al  or
+      get eb  push 0x7FF  eq  get bh  push MANT  and  get bl  or  push 0  ne  and  or
+      get eb  get bh  push MANT  and  or  get bl  or  eqz  or
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get sz  push INF  or  global_set G_HI  push 0  return
+    end
+    get eb  push 0x7FF  eq
+    if
+      get bh  push MANT  and  get bl  or
+      get ea  get ah  push MANT  and  or  get al  or  eqz  or
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get sz  push INF  or  global_set G_HI  push 0  return
+    end
+    get ea  eqz
+    if
+      get ah  push MANT  and  get al  or  eqz
+      if
+        get sz  global_set G_HI  push 0  return
+      end
+      get al  get ah  push MANT  and  call norm_sub  set al
+      global_get G_T  set ah  global_get G_R0  set ea
+    end
+    get eb  eqz
+    if
+      get bh  push MANT  and  get bl  or  eqz
+      if
+        get sz  global_set G_HI  push 0  return
+      end
+      get bl  get bh  push MANT  and  call norm_sub  set bl
+      global_get G_T  set bh  global_get G_R0  set eb
+    end
+  end
+  // A = 1.fa << 2 and B = 1.fb in 15-bit pieces
+  get ah  push MANT  and  push HID  or  set ah
+  get bh  push MANT  and  push HID  or  set bh
+  get al  push 2  shl  push 0x7FFF  and  set a0
+  get al  push 13  shr_u  push 0x7FFF  and  set a1
+  get al  push 28  shr_u  get ah  push 4  shl  or  push 0x7FFF  and  set a2
+  get ah  push 11  shr_u  set a3
+  get bl  push 0x7FFF  and  set b0
+  get bl  push 15  shr_u  push 0x7FFF  and  set b1
+  get bl  push 30  shr_u  get bh  push 2  shl  or  push 0x7FFF  and  set b2
+  get bh  push 13  shr_u  set b3
+  // the product's columns, carried along; x gathers the low 45 bits
+  get a0  get b0  mul  set t
+  get t  push 0x7FFF  and  set x
+  get t  push 15  shr_u  get a0  get b1  mul  add  get a1  get b0  mul  add  set t
+  get x  get t  push 0x7FFF  and  or  set x
+  get t  push 15  shr_u  get a0  get b2  mul  add  get a1  get b1  mul  add  get a2  get b0  mul  add  set t
+  get x  get t  push 0x7FFF  and  or  set x
+  get t  push 15  shr_u  get a0  get b3  mul  add  get a1  get b2  mul  add  get a2  get b1  mul  add  get a3  get b0  mul  add  set t
+  get t  push 0x7FFF  and  set d3
+  get t  push 15  shr_u  get a1  get b3  mul  add  get a2  get b2  mul  add  get a3  get b1  mul  add  set t
+  get t  push 0x7FFF  and  set d4
+  get t  push 15  shr_u  get a2  get b3  mul  add  get a3  get b2  mul  add  set t
+  get t  push 0x7FFF  and  set d5
+  get t  push 15  shr_u  get a3  get b3  mul  add  set t
+  // the product >> 45: leading 1 at bit 61 or 62
+  get d3  get d4  push 15  shl  or  get d5  push 30  shl  or  get x  push 0  ne  or  set al
+  get d5  push 2  shr_u  get t  push 13  shl  or  set ah
+  get ea  get eb  add  push 1023  sub  set ea
+  get ah  push 0x40000000  lt_u
+  if
+    get ea  push 1  sub  set ea
+    get ah  push 1  shl  get al  push 31  shr_u  or  set ah
+    get al  push 1  shl  set al
+  end
+  // round and pack here when the exponent is in range (rpack's common path)
+  get ea  push 0x7FD  lt_u
+  if
+    get al  push 0x3FF  and  push 0x200  eq  push -1  xor  set x
+    get al  push 0x200  add  set t
+    get ah  get t  get al  lt_u  add  set ah
+    get ah  push 10  shr_u  get ea  push 20  shl  add  get sz  or  global_set G_HI
+    get ah  push 22  shl  get t  push 10  shr_u  or  get x  and  return
+  end
+  get sz  get ea  get al  get ah  call rpack
+end
+
+// ── divide ────────────────────────────────────────────────────────────
+// One 32-bit digit of the long division: floor((rh:rl) * 2^32 / B) for
+// a remainder below B = (G_BT:G_BB) (G_BT's top bit set; G_V1, G_V0 its
+// 16-bit halves, G_B1, G_B0 those of G_BB). Returns the digit; the new
+// remainder in G_R1:G_R0. divlu and mulw written out here: this is
+// the inner step of every division.
+// last = 1: the digit is the quotient's last, with the "something left"
+// bit in bit 0. The guess is at most 2 too big, so unless its last 9
+// bits are below 4 (close to where rounding changes) every candidate
+// rounds the same, and the remainder is not worked out (SoftFloat's
+// f64_div does the same).
+func div_digit -> i32
+  param rh
+  param rl
+  param last
+  local q
+  local q1
+  local q0
+  local rhat
+  local m
+  local k
+  local p1l
+  local p1h
+  local p2l
+  local p2h
+  local w1
+  local r0
+  local r1
+  local r2
+  local t
+  local c
+  get rh  global_get G_BT  lt_u
+  if
+    // (rh:rl) / G_BT as divlu does it
+    get rh  global_get G_V1  div_u  set q1
+    get rh  get q1  global_get G_V1  mul  sub  set rhat
+    block loop
+      get q1  push 0x10000  ge_u
+      get q1  global_get G_V0  mul  get rhat  push 16  shl  get rl  push 16  shr_u  add  gt_u  or  eqz  branch 1
+      get q1  push 1  sub  set q1
+      get rhat  global_get G_V1  add  set rhat
+      get rhat  push 0x10000  lt_u  branch 0
+    end end
+    get rh  push 16  shl  get rl  push 16  shr_u  add  get q1  global_get G_BT  mul  sub  set t
+    get t  global_get G_V1  div_u  set q0
+    get t  get q0  global_get G_V1  mul  sub  set rhat
+    block loop
+      get q0  push 0x10000  ge_u
+      get q0  global_get G_V0  mul  get rhat  push 16  shl  get rl  push 0xFFFF  and  add  gt_u  or  eqz  branch 1
+      get q0  push 1  sub  set q0
+      get rhat  global_get G_V1  add  set rhat
+      get rhat  push 0x10000  lt_u  branch 0
+    end end
+    get q1  push 16  shl  get q0  add  set q
+  else
+    push -1  set q
+  end
+  get last  get q  push 0x1FF  and  push 4  ge_u  and
+  if
+    get q  push 1  or  return
+  end
+  // q * G_BB and q * G_BT, 64 bits each, from 16-bit halves (as mulw)
+  get q  push 16  shr_u  set q1
+  get q  push 0xFFFF  and  set q0
+  get q0  global_get G_B0  mul  set t
+  get q1  global_get G_B0  mul  get t  push 16  shr_u  add  set m
+  get q0  global_get G_B1  mul  get m  push 0xFFFF  and  add  set k
+  get q1  global_get G_B1  mul  get m  push 16  shr_u  add  get k  push 16  shr_u  add  set p1h
+  get k  push 16  shl  get t  push 0xFFFF  and  or  set p1l
+  get q0  global_get G_V0  mul  set t
+  get q1  global_get G_V0  mul  get t  push 16  shr_u  add  set m
+  get q0  global_get G_V1  mul  get m  push 0xFFFF  and  add  set k
+  get q1  global_get G_V1  mul  get m  push 16  shr_u  add  get k  push 16  shr_u  add  set p2h
+  get k  push 16  shl  get t  push 0xFFFF  and  or  set p2l
+  // R * 2^32 - q * B, three words (r2 signed)
+  get p1h  get p2l  add  set w1
+  get p2h  get w1  get p1h  lt_u  add  set p2h
+  push 0  get p1l  sub  set r0
+  get p1l  push 0  ne  set c
+  get rl  get w1  sub  set t
+  get t  get c  sub  set r1
+  get rl  get w1  lt_u  get t  get c  lt_u  or  set c
+  get rh  get p2h  sub  get c  sub  set r2
+  // the guess is at most 2 too big: add B back while negative
+  block loop
+    get r2  push 0  ge  branch 1
+    get q  push 1  sub  set q
+    get r0  global_get G_BB  add  set t
+    get t  get r0  lt_u  set c
+    get t  set r0
+    get r1  global_get G_BT  add  set t
+    get t  get r1  lt_u  set p1l
+    get t  get c  add  set r1
+    get r1  get c  lt_u  get p1l  or  set c
+    get r2  get c  add  set r2
+    jump 0
+  end end
+  get r0  global_set G_R0
+  get r1  global_set G_R1
+  get last
+  if
+    get q  get r0  get r1  or  push 0  ne  or  return
+  end
+  get q
+end
+
+export func f64_div -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  local ea
+  local eb
+  local sz
+  local q1
+  local q2
+  get ah  push 20  shr_u  push 0x7FF  and  set ea
+  get bh  push 20  shr_u  push 0x7FF  and  set eb
+  get ah  get bh  xor  push SIGN  and  set sz
+  get ea  push 1  sub  push 0x7FE  lt_u  get eb  push 1  sub  push 0x7FE  lt_u  and  eqz
+  if
+    get ea  push 0x7FF  eq
+    if
+      get ah  push MANT  and  get al  or  get eb  push 0x7FF  eq  or
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get sz  push INF  or  global_set G_HI  push 0  return
+    end
+    get eb  push 0x7FF  eq
+    if
+      get bh  push MANT  and  get bl  or
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get sz  global_set G_HI  push 0  return
+    end
+    get eb  eqz
+    if
+      get bh  push MANT  and  get bl  or  eqz
+      if
+        // by zero: 0/0 is NaN, else infinity
+        get ea  get ah  push MANT  and  or  get al  or  eqz
+        if
+          push QNAN  global_set G_HI  push 0  return
+        end
+        get sz  push INF  or  global_set G_HI  push 0  return
+      end
+      get bl  get bh  push MANT  and  call norm_sub  set bl
+      global_get G_T  set bh  global_get G_R0  set eb
+    end
+    get ea  eqz
+    if
+      get ah  push MANT  and  get al  or  eqz
+      if
+        get sz  global_set G_HI  push 0  return
+      end
+      get al  get ah  push MANT  and  call norm_sub  set al
+      global_get G_T  set ah  global_get G_R0  set ea
+    end
+  end
+  get ah  push MANT  and  push HID  or  set ah
+  get bh  push MANT  and  push HID  or  set bh
+  // B = 1.fb << 11 (top bit set); A = 1.fa << 10 or << 9, so A/B is in [1/4, 1/2)
+  get bh  push 11  shl  get bl  push 21  shr_u  or  global_set G_BT
+  get bl  push 11  shl  global_set G_BB
+  global_get G_BT  push 16  shr_u  global_set G_V1
+  global_get G_BT  push 0xFFFF  and  global_set G_V0
+  global_get G_BB  push 16  shr_u  global_set G_B1
+  global_get G_BB  push 0xFFFF  and  global_set G_B0
+  get ea  get eb  sub  push 1021  add  set ea
+  get ah  get bh  lt_u  get ah  get bh  eq  get al  get bl  lt_u  and  or
+  if
+    get ah  push 10  shl  get al  push 22  shr_u  or  set ah
+    get al  push 10  shl  set al
+  else
+    get ea  push 1  add  set ea
+    get ah  push 9  shl  get al  push 23  shr_u  or  set ah
+    get al  push 9  shl  set al
+  end
+  // Q = floor(A * 2^64 / B) in two digits: leading 1 at bit 62
+  get ah  get al  push 0  call div_digit  set q1
+  global_get G_R1  global_get G_R0  push 1  call div_digit  set q2
+  // round and pack here when the exponent is in range (rpack's common path)
+  get ea  push 0x7FD  lt_u
+  if
+    get q2  push 0x3FF  and  push 0x200  eq  push -1  xor  set al
+    get q2  push 0x200  add  set bl
+    get q1  get bl  get q2  lt_u  add  set q1
+    get q1  push 10  shr_u  get ea  push 20  shl  add  get sz  or  global_set G_HI
+    get q1  push 22  shl  get bl  push 10  shr_u  or  get al  and  return
+  end
+  get sz  get ea  get q2  get q1  call rpack
+end
+
+// ── square root ───────────────────────────────────────────────────────
+export func f64_sqrt -> i32
+  param al
+  param ah
+  local ea
+  local xl
+  local xh
+  local s
+  local q
+  local t
+  local rl
+  local rh
+  local sl
+  local sh
+  local pl
+  local ph
+  get ah  push 20  shr_u  push 0x7FF  and  set ea
+  get ah  push 0  lt  get ea  push 1  sub  push 0x7FE  ge_u  or
+  if
+    get ea  push 0x7FF  eq  get ah  push MANT  and  get al  or  and
+    if
+      push QNAN  global_set G_HI  push 0  return
+    end
+    get ah  push 0x7FFFFFFF  and  get al  or  eqz
+    if
+      // +0 and -0 stay
+      get ah  global_set G_HI  get al  return
+    end
+    get ah  push 0  lt
+    if
+      push QNAN  global_set G_HI  push 0  return
+    end
+    get ea  push 0x7FF  eq
+    if
+      get ah  global_set G_HI  get al  return
+    end
+    get al  get ah  push MANT  and  call norm_sub  set al
+    global_get G_T  set ah  global_get G_R0  set ea
+  end
+  get ah  push MANT  and  push HID  or  set ah
+  // X = sig << 8 or << 9 (in [2^60, 2^62)), so that the exponent left is even
+  get ea  push 1  and
+  if
+    get ah  push 8  shl  get al  push 24  shr_u  or  set xh
+    get al  push 8  shl  set xl
+  else
+    get ah  push 9  shl  get al  push 23  shr_u  or  set xh
+    get al  push 9  shl  set xl
+  end
+  // s: a guess at sqrt(X) from above (f32's square root, plus a margin)
+  get xh  i2f  fsqrt  pushf 32768.0  fmul  f2i  push 1  shl  push 1024  add  set s
+  get s  push 0x7FFFFFFF  gt_u
+  if
+    push 0x7FFFFFFF  set s
+  end
+  // one Newton step: s = (s + X / s) / 2, then down to floor(sqrt(X))
+  get xh  push 1  shl  get xl  push 31  shr_u  or  get xl  push 1  shl  get s  push 1  shl  call divlu  set q
+  get s  push 1  shr_u  get q  push 1  shr_u  add  get s  get q  and  push 1  and  add  set s
+  // p = s * s (as mulw), then while p > X: p - (2s - 1), s one less
+  get s  push 0xFFFF  and  set rl
+  get s  push 16  shr_u  set rh
+  get rl  get rl  mul  set t
+  get rh  get rl  mul  get t  push 16  shr_u  add  set q
+  get rl  get rh  mul  get q  push 0xFFFF  and  add  set sl
+  get rh  get rh  mul  get q  push 16  shr_u  add  get sl  push 16  shr_u  add  set ph
+  get s  get s  mul  set pl
+  block loop
+    get ph  get xh  lt_u  get ph  get xh  eq  get pl  get xl  le_u  and  or  branch 1
+    get s  push 1  shl  push 1  sub  set t
+    get ph  get pl  get t  lt_u  sub  set ph
+    get pl  get t  sub  set pl
+    get s  push 1  sub  set s
+    jump 0
+  end end
+  // r = X - s*s, at most 2s (fits 32 bits)
+  get xl  get pl  sub  set t
+  // S = s * 2^24 + floor(r * 2^23 / s): sqrt(X * 2^48) or one more
+  get t  push 8  shr_u  get t  push 24  shl  get s  push 1  shl  call divlu  set q
+  get s  push 24  shl  get q  add  set sl
+  get s  push 8  shr_u  get sl  get q  lt_u  add  set sh
+  // exact: rem = X*2^48 - S*S modulo 2^64 (it is small)
+  get sl  push 0xFFFF  and  set rl
+  get sl  push 16  shr_u  set rh
+  get rl  get rl  mul  set t
+  get rh  get rl  mul  get t  push 16  shr_u  add  set q
+  get rl  get rh  mul  get q  push 0xFFFF  and  add  set s
+  get rh  get rh  mul  get q  push 16  shr_u  add  get s  push 16  shr_u  add  set ph
+  get sl  get sl  mul  set pl
+  push 0  get pl  sub  set rl
+  get xl  push 16  shl  get ph  sub  get sh  get sl  mul  push 1  shl  sub  get pl  push 0  ne  sub  set rh
+  block loop
+    get rh  push 0  ge  branch 1
+    // S one less, rem + 2S + 1
+    get sh  get sl  eqz  sub  set sh
+    get sl  push 1  sub  set sl
+    get rl  get sl  push 1  shl  push 1  or  add  set t
+    get rh  get sh  push 1  shl  get sl  push 31  shr_u  or  add  get t  get rl  lt_u  add  set rh
+    get t  set rl
+    jump 0
+  end end
+  get ea  push 1023  sub  push 1  shr  push 1022  add  set ea
+  get sh  push 8  shl  get sl  push 24  shr_u  or  set sh
+  get sl  push 8  shl  get rl  get rh  or  push 0  ne  or  set sl
+  // always in range: round and pack here
+  get sl  push 0x3FF  and  push 0x200  eq  push -1  xor  set q
+  get sl  push 0x200  add  set t
+  get sh  get t  get sl  lt_u  add  set sh
+  get sh  push 10  shr_u  get ea  push 20  shl  add  global_set G_HI
+  get sh  push 22  shl  get t  push 10  shr_u  or  get q  and
+end
+
+// ── remainder (C fmod; musl's way: shift and subtract, bit by bit) ────
+export func f64_rem -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  local ex
+  local ey
+  local sx
+  local xm
+  local ym
+  local tl
+  local th
+  local n
+  get ah  push 20  shr_u  push 0x7FF  and  set ex
+  get bh  push 20  shr_u  push 0x7FF  and  set ey
+  get ah  push SIGN  and  set sx
+  get ah  push 0x7FFFFFFF  and  set xm
+  get bh  push 0x7FFFFFFF  and  set ym
+  // y zero, y NaN, x infinite or NaN: NaN
+  get ym  get bl  or  eqz
+  get ym  get bl  push 0  ne  add  push INF  gt_u  or
+  get ex  push 0x7FF  eq  or
+  if
+    push QNAN  global_set G_HI  push 0  return
+  end
+  // |x| <= |y|: x itself, or a zero when equal
+  get xm  get ym  lt_u  get xm  get ym  eq  get al  get bl  le_u  and  or
+  if
+    get xm  get ym  eq  get al  get bl  eq  and
+    if
+      get sx  global_set G_HI  push 0  return
+    end
+    get ah  global_set G_HI  get al  return
+  end
+  get ex
+  if
+    get ah  push MANT  and  push HID  or  set ah
+  else
+    get al  get ah  push MANT  and  call norm_sub  set al
+    global_get G_T  set ah  global_get G_R0  set ex
+  end
+  get ey
+  if
+    get bh  push MANT  and  push HID  or  set bh
+  else
+    get bl  get bh  push MANT  and  call norm_sub  set bl
+    global_get G_T  set bh  global_get G_R0  set ey
+  end
+  block loop
+    get ex  get ey  le  branch 1
+    get al  get bl  sub  set tl
+    get ah  get bh  sub  get al  get bl  lt_u  sub  set th
+    get th  push 0  ge
+    if
+      get tl  get th  or  eqz
+      if
+        get sx  global_set G_HI  push 0  return
+      end
+      get tl  set al  get th  set ah
+    end
+    get ah  push 1  shl  get al  push 31  shr_u  or  set ah
+    get al  push 1  shl  set al
+    get ex  push 1  sub  set ex
+    jump 0
+  end end
+  get al  get bl  sub  set tl
+  get ah  get bh  sub  get al  get bl  lt_u  sub  set th
+  get th  push 0  ge
+  if
+    get tl  get th  or  eqz
+    if
+      get sx  global_set G_HI  push 0  return
+    end
+    get tl  set al  get th  set ah
+  end
+  get al  get ah  call clz64  push 11  sub  set n
+  get al  get ah  get n  call shl64  set al  global_get G_T  set ah
+  get ex  get n  sub  set ex
+  get ex  push 0  gt
+  if
+    get ah  push MANT  and  get ex  push 20  shl  or  get sx  or  global_set G_HI
+    get al  return
+  end
+  get al  get ah  push 1  get ex  sub  call jam  set al
+  global_get G_T  get sx  or  global_set G_HI
+  get al
+end
+
+// ── sign, compare, test ───────────────────────────────────────────────
+export func f64_neg -> i32
+  param l
+  param h
+  get h  push SIGN  xor  global_set G_HI
+  get l
+end
+
+export func f64_abs -> i32
+  param l
+  param h
+  get h  push 0x7FFFFFFF  and  global_set G_HI
+  get l
+end
+
+export func f64_isnan -> i32
+  param l
+  param h
+  get h  push 0x7FFFFFFF  and  get l  push 0  ne  add  push INF  gt_u
+end
+
+export func f64_isinf -> i32
+  param l
+  param h
+  get h  push 0x7FFFFFFF  and  push INF  eq  get l  eqz  and
+end
+
+export func f64_isfinite -> i32
+  param l
+  param h
+  get h  push INF  and  push INF  ne
+end
+
+// a < b, neither a NaN (SoftFloat's f64_lt)
+func ltc -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  get bh  xor  push 0  lt
+  if
+    get ah  push 0  lt  get ah  get bh  or  push 0x7FFFFFFF  and  get al  or  get bl  or  push 0  ne  and
+    return
+  end
+  get al  get bl  eq  get ah  get bh  eq  and
+  if
+    push 0  return
+  end
+  get ah  get bh  lt_u  get ah  get bh  eq  get al  get bl  lt_u  and  or  get ah  push 31  shr_u  xor
+end
+
+// either a NaN
+func nan2 -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  push 0x7FFFFFFF  and  get al  push 0  ne  add  push INF  gt_u
+  get bh  push 0x7FFFFFFF  and  get bl  push 0  ne  add  push INF  gt_u  or
+end
+
+export func f64_eq -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  push 0x7FFFFFFF  and  get al  push 0  ne  add  push INF  gt_u
+  get bh  push 0x7FFFFFFF  and  get bl  push 0  ne  add  push INF  gt_u  or
+  if
+    push 0  return
+  end
+  get al  get bl  eq  get ah  get bh  eq  and
+  get ah  get bh  or  push 0x7FFFFFFF  and  get al  or  get bl  or  eqz  or
+end
+
+export func f64_lt -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  push 0x7FFFFFFF  and  get al  push 0  ne  add  push INF  gt_u
+  get bh  push 0x7FFFFFFF  and  get bl  push 0  ne  add  push INF  gt_u  or
+  if
+    push 0  return
+  end
+  get ah  get bh  xor  push 0  lt
+  if
+    get ah  push 0  lt  get ah  get bh  or  push 0x7FFFFFFF  and  get al  or  get bl  or  push 0  ne  and  return
+  end
+  get ah  get bh  lt_u  get ah  get bh  eq  get al  get bl  lt_u  and  or  get ah  push 31  shr_u  xor
+  get al  get bl  ne  get ah  get bh  ne  or  and
+end
+
+export func f64_le -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  push 0x7FFFFFFF  and  get al  push 0  ne  add  push INF  gt_u
+  get bh  push 0x7FFFFFFF  and  get bl  push 0  ne  add  push INF  gt_u  or
+  if
+    push 0  return
+  end
+  get ah  get bh  xor  push 0  lt
+  if
+    get ah  push 0  lt  get ah  get bh  or  push 0x7FFFFFFF  and  get al  or  get bl  or  eqz  or  return
+  end
+  get ah  get bh  lt_u  get ah  get bh  eq  get al  get bl  lt_u  and  or  get ah  push 31  shr_u  xor
+  get al  get bl  eq  get ah  get bh  eq  and  or
+end
+
+export func f64_gt -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  push 0x7FFFFFFF  and  get al  push 0  ne  add  push INF  gt_u
+  get bh  push 0x7FFFFFFF  and  get bl  push 0  ne  add  push INF  gt_u  or
+  if
+    push 0  return
+  end
+  get bh  get ah  xor  push 0  lt
+  if
+    get bh  push 0  lt  get bh  get ah  or  push 0x7FFFFFFF  and  get bl  or  get al  or  push 0  ne  and  return
+  end
+  get bh  get ah  lt_u  get bh  get ah  eq  get bl  get al  lt_u  and  or  get bh  push 31  shr_u  xor
+  get bl  get al  ne  get bh  get ah  ne  or  and
+end
+
+export func f64_ge -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get ah  push 0x7FFFFFFF  and  get al  push 0  ne  add  push INF  gt_u
+  get bh  push 0x7FFFFFFF  and  get bl  push 0  ne  add  push INF  gt_u  or
+  if
+    push 0  return
+  end
+  get bh  get ah  xor  push 0  lt
+  if
+    get bh  push 0  lt  get bh  get ah  or  push 0x7FFFFFFF  and  get bl  or  get al  or  eqz  or  return
+  end
+  get bh  get ah  lt_u  get bh  get ah  eq  get bl  get al  lt_u  and  or  get bh  push 31  shr_u  xor
+  get bl  get al  eq  get bh  get ah  eq  and  or
+end
+
+// JavaScript Math.min / Math.max: a NaN wins, -0 < +0
+export func f64_min -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get al  get ah  get bl  get bh  call nan2
+  if
+    push QNAN  global_set G_HI  push 0  return
+  end
+  get al  get ah  get bl  get bh  call ltc
+  if
+    get ah  global_set G_HI  get al  return
+  end
+  get bl  get bh  get al  get ah  call ltc
+  if
+    get bh  global_set G_HI  get bl  return
+  end
+  // equal: of two zeros the negative one
+  get ah  get bh  or  global_set G_HI  get al
+end
+
+export func f64_max -> i32
+  param al
+  param ah
+  param bl
+  param bh
+  get al  get ah  get bl  get bh  call nan2
+  if
+    push QNAN  global_set G_HI  push 0  return
+  end
+  get al  get ah  get bl  get bh  call ltc
+  if
+    get bh  global_set G_HI  get bl  return
+  end
+  get bl  get bh  get al  get ah  call ltc
+  if
+    get ah  global_set G_HI  get al  return
+  end
+  get ah  get bh  and  global_set G_HI  get al
+end
+
+// ── from integers ─────────────────────────────────────────────────────
+// x (unsigned) with the sign bit sgn, exact
+func from_u32s -> i32
+  param x
+  param sgn
+  local n
+  get x  eqz
+  if
+    get sgn  global_set G_HI  push 0  return
+  end
+  // n = leading zero bits, and x shifted up by them (as clz)
+  get x  push 0x10000  lt_u
+  if
+    push 16  set n  get x  push 16  shl  set x
+  end
+  get x  push 0x1000000  lt_u
+  if
+    get n  push 8  add  set n  get x  push 8  shl  set x
+  end
+  get x  push 0x10000000  lt_u
+  if
+    get n  push 4  add  set n  get x  push 4  shl  set x
+  end
+  get x  push 0x40000000  lt_u
+  if
+    get n  push 2  add  set n  get x  push 2  shl  set x
+  end
+  get x  push 0  ge
+  if
+    get n  push 1  add  set n  get x  push 1  shl  set x
+  end
+  // drop the leading 1; the rest goes to the top of the fraction
+  get x  push 1  shl  set x
+  push 1054  get n  sub  push 20  shl  get x  push 12  shr_u  or  get sgn  or  global_set G_HI
+  get x  push 20  shl
+end
+
+export func f64_from_u32 -> i32
+  param x
+  get x  push 0  call from_u32s
+end
+
+export func f64_from_s32 -> i32
+  param x
+  get x  push 0  lt
+  if
+    push 0  get x  sub  push SIGN  call from_u32s  return
+  end
+  get x  push 0  call from_u32s
+end
+
+// a 64-bit magnitude (l, h) with sign sgn, correctly rounded
+// (SoftFloat's ui64_to_f64)
+func from_mag -> i32
+  param sgn
+  param l
+  param h
+  get h  push 0  lt
+  if
+    get sgn  push 0x43D  get l  get h  push 1  call jam  global_get G_T  call rpack  return
+  end
+  get sgn  push 0x43C  get l  get h  call nrpack
+end
+
+export func f64_from_u64 -> i32
+  param l
+  param h
+  push 0  get l  get h  call from_mag
+end
+
+export func f64_from_i64 -> i32
+  param l
+  param h
+  get h  push 0  lt
+  if
+    push SIGN  push 0  get l  sub  push 0  get h  sub  get l  push 0  ne  sub  call from_mag  return
+  end
+  push 0  get l  get h  call from_mag
+end
+
+// ── to integers ───────────────────────────────────────────────────────
+// toward zero; NaN 0; beyond the range the nearest end
+export func f64_to_s32_trunc -> i32
+  param l
+  param h
+  local e
+  local v
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  get e  push 0x3FF  lt
+  if
+    push 0  return
+  end
+  get e  push 0x41E  ge
+  if
+    get h  push 0x7FFFFFFF  and  get l  push 0  ne  add  push INF  gt_u
+    if
+      push 0  return
+    end
+    get h  push 0  lt
+    if
+      push 0x80000000  return
+    end
+    push 0x7FFFFFFF  return
+  end
+  // 1 <= |x| < 2^31: the significand >> (0x433 - e), 22..52
+  get h  push MANT  and  push HID  or  set v
+  get e  push 0x413  le
+  if
+    get v  push 0x413  get e  sub  shr_u  set v
+  else
+    get v  get e  push 0x413  sub  shl  get l  push 0x433  get e  sub  shr_u  or  set v
+  end
+  get h  push 0  lt
+  if
+    push 0  get v  sub  return
+  end
+  get v
+end
+
+export func f64_to_i64_trunc -> i32
+  param l
+  param h
+  local e
+  local sl
+  local sh
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  push 0  global_set G_HI
+  get e  push 0x3FF  lt
+  if
+    push 0  return
+  end
+  get e  push 0x43E  ge
+  if
+    get h  push 0x7FFFFFFF  and  get l  push 0  ne  add  push INF  gt_u
+    if
+      push 0  return
+    end
+    get h  push 0  lt
+    if
+      push 0x80000000  global_set G_HI  push 0  return
+    end
+    push 0x7FFFFFFF  global_set G_HI  push -1  return
+  end
+  get h  push MANT  and  push HID  or  set sh
+  get l  set sl
+  get e  push 0x433  ge
+  if
+    get sl  get sh  get e  push 0x433  sub  call shl64  set sl
+    global_get G_T  set sh
+  else
+    // >> (0x433 - e): the bits shifted out are the fraction, dropped
+    get sl  get sh  push 0x433  get e  sub  call shr64  set sl
+    global_get G_T  set sh
+  end
+  get h  push 0  lt
+  if
+    push 0  get sh  sub  get sl  push 0  ne  sub  global_set G_HI
+    push 0  get sl  sub  return
+  end
+  get sh  global_set G_HI
+  get sl
+end
+
+// to an unsigned 32-bit number, toward zero (C's (unsigned)x, WebAssembly's
+// i32.trunc_sat_f64_u): NaN and anything below 0 give 0 (-0.5 too: it
+// truncates to 0), 2^32 and above 4294967295
+export func f64_to_u32_trunc -> i32
+  param l
+  param h
+  local e
+  local v
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  get e  push 0x3FF  lt
+  if
+    push 0  return
+  end
+  get h  push 0x7FFFFFFF  and  get l  push 0  ne  add  push INF  gt_u  get h  push 0  lt  or
+  if
+    push 0  return
+  end
+  get e  push 0x41F  ge
+  if
+    push -1  return
+  end
+  // 1 <= x < 2^32: the significand >> (0x433 - e), 21..52
+  get h  push MANT  and  push HID  or  set v
+  get e  push 0x413  le
+  if
+    get v  push 0x413  get e  sub  shr_u  return
+  end
+  get v  get e  push 0x413  sub  shl  get l  push 0x433  get e  sub  shr_u  or
+end
+
+// to an unsigned 64-bit number, toward zero (low half returned, f64_hi()
+// the high half): NaN and anything below 0 give 0, 2^64 and above
+// 18446744073709551615
+export func f64_to_u64_trunc -> i32
+  param l
+  param h
+  local e
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  push 0  global_set G_HI
+  get e  push 0x3FF  lt
+  if
+    push 0  return
+  end
+  get h  push 0x7FFFFFFF  and  get l  push 0  ne  add  push INF  gt_u  get h  push 0  lt  or
+  if
+    push 0  return
+  end
+  get e  push 0x43F  ge
+  if
+    push -1  global_set G_HI  push -1  return
+  end
+  get e  push 0x433  ge
+  if
+    get l  get h  push MANT  and  push HID  or  get e  push 0x433  sub  call shl64
+    global_get G_T  global_set G_HI  return
+  end
+  get l  get h  push MANT  and  push HID  or  push 0x433  get e  sub  call shr64
+  global_get G_T  global_set G_HI
+end
+
+// (l, h) >> n, n 0..63, nothing kept of the bits shifted out
+func shr64 -> i32
+  param l
+  param h
+  param n
+  get n  eqz
+  if
+    get h  global_set G_T  get l  return
+  end
+  get n  push 32  lt_u
+  if
+    get h  get n  shr_u  global_set G_T
+    get l  get n  shr_u  get h  push 32  get n  sub  shl  or  return
+  end
+  push 0  global_set G_T
+  get h  get n  push 32  sub  shr_u
+end
+
+// JavaScript ToInt32: toward zero, modulo 2^32; NaN and infinities 0
+export func f64_toint32 -> i32
+  param l
+  param h
+  local e
+  local v
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  get e  push 0x3FF  lt  get e  push 0x453  ge  or
+  if
+    push 0  return
+  end
+  get h  push MANT  and  push HID  or  set v
+  get e  push 0x433  ge
+  if
+    get l  get e  push 0x433  sub  shl  set v
+  else
+    get l  get v  push 0x433  get e  sub  call shr64  set v
+  end
+  get h  push 0  lt
+  if
+    push 0  get v  sub  return
+  end
+  get v
+end
+
+// ── f32 ───────────────────────────────────────────────────────────────
+export func f64_from_f32bits -> i32
+  param b
+  local e
+  local f
+  local s
+  get b  push SIGN  and  set s
+  get b  push 23  shr_u  push 0xFF  and  set e
+  get b  push 0x7FFFFF  and  set f
+  get e  push 0xFF  eq
+  if
+    get f
+    if
+      push QNAN  global_set G_HI  push 0  return
+    end
+    get s  push INF  or  global_set G_HI  push 0  return
+  end
+  get e  eqz
+  if
+    get f  eqz
+    if
+      get s  global_set G_HI  push 0  return
+    end
+    // subnormal f32: normal as a double
+    get f  call clz  push 8  sub  set e
+    get f  get e  shl  push 0x7FFFFF  and  set f
+    push 1  get e  sub  set e
+  end
+  get s  get e  push 896  add  push 20  shl  or  get f  push 3  shr_u  or  global_set G_HI
+  get f  push 29  shl
+end
+
+// to the nearest f32 (SoftFloat's f64_to_f32 and roundPackToF32)
+export func f64_to_f32bits -> i32
+  param l
+  param h
+  local e
+  local s
+  local sig
+  local rb
+  get h  push SIGN  and  set s
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  get e  push 0x7FF  eq
+  if
+    get h  push MANT  and  get l  or
+    if
+      push 0x7FC00000  return
+    end
+    get s  push 0x7F800000  or  return
+  end
+  // the fraction's top 30 bits, the rest jammed into bit 0
+  get h  push MANT  and  push 10  shl  get l  push 22  shr_u  or
+  get l  push 0x3FFFFF  and  push 0  ne  or  set sig
+  get e  get sig  or  eqz
+  if
+    get s  return
+  end
+  get sig  push 0x40000000  or  set sig
+  get e  push 0x381  sub  set e
+  get e  push 0xFD  ge_u
+  if
+    get e  push 0  lt
+    if
+      get sig  push 0  get e  sub  call jam32  set sig
+      push 0  set e
+    else
+      get e  push 0xFD  gt  get sig  push 0x40  add  push 0  lt  or
+      if
+        get s  push 0x7F800000  or  return
+      end
+    end
+  end
+  get sig  push 0x7F  and  set rb
+  get sig  push 0x40  add  push 7  shr_u  set sig
+  get rb  push 0x40  eq
+  if
+    get sig  push -2  and  set sig
+  end
+  get sig  eqz
+  if
+    push 0  set e
+  end
+  get s  get e  push 23  shl  add  get sig  add
+end
+
+// x >> d with the bits shifted out jammed into bit 0 (d >= 1)
+func jam32 -> i32
+  param x
+  param d
+  get d  push 31  lt_u
+  if
+    get x  get d  shr_u  get x  push 32  get d  sub  shl  push 0  ne  or  return
+  end
+  get x  push 0  ne
+end
+
+// ── floor, ceil, trunc, round ─────────────────────────────────────────
+// mode 0 trunc, 1 floor, 2 ceil, 3 JavaScript round (halves up),
+// 4 nearest with ties to even (C rint / nearbyint, WebAssembly nearest),
+// 5 C round (halves away from zero)
+func rint -> i32
+  param l
+  param h
+  param mode
+  local e
+  local p
+  local ml
+  local mh
+  local ul
+  local uh
+  local neg
+  local t
+  local hl
+  local hh
+  local fl
+  local fh
+  get h  push 20  shr_u  push 0x7FF  and  set e
+  get h  push 31  shr_u  set neg
+  get e  push 0x433  ge
+  if
+    // already whole, or infinite, or NaN
+    get e  push 0x7FF  eq  get h  push MANT  and  get l  or  and
+    if
+      push QNAN  global_set G_HI  push 0  return
+    end
+    get h  global_set G_HI  get l  return
+  end
+  get e  push 0x3FF  lt
+  if
+    // |x| < 1
+    get h  push 0x7FFFFFFF  and  get l  or  eqz
+    if
+      get h  global_set G_HI  get l  return
+    end
+    get h  push SIGN  and  global_set G_HI
+    get mode  push 1  eq  get neg  and
+    get mode  push 2  eq  get neg  eqz  and  or
+    get mode  push 3  eq  get neg  eqz  and  get e  push 0x3FE  eq  and  or
+    get mode  push 3  eq  get neg  and  get e  push 0x3FE  eq  and  get h  push MANT  and  get l  or  push 0  ne  and  or
+    get mode  push 4  eq  get e  push 0x3FE  eq  and  get h  push MANT  and  get l  or  push 0  ne  and  or
+    get mode  push 5  eq  get e  push 0x3FE  eq  and  or
+    if
+      // a whole one away from zero: 1 or -1
+      global_get G_HI  push 0x3FF00000  or  global_set G_HI
+    end
+    push 0  return
+  end
+  // p fraction bits (1..52); m their mask, u the unit above them
+  push 0x433  get e  sub  set p
+  get p  push 32  ge_u
+  if
+    push -1  set ml
+    push 1  get p  push 32  sub  shl  set uh
+    get uh  push 1  sub  set mh
+    push 0  set ul
+  else
+    push 1  get p  shl  set ul
+    get ul  push 1  sub  set ml
+    push 0  set mh
+    push 0  set uh
+  end
+  get mode  push 4  eq
+  if
+    // ties to even: past a half, or exactly a half with the unit bit
+    // odd, goes one unit up in size; then cut
+    get ul  push 1  shr_u  get uh  push 31  shl  or  set hl
+    get uh  push 1  shr_u  set hh
+    get l  get ml  and  set fl
+    get h  get mh  and  set fh
+    get fh  get hh  gt_u
+    get fh  get hh  eq  get fl  get hl  gt_u  and  or
+    get fh  get hh  eq  get fl  get hl  eq  and  get l  get ul  and  get h  get uh  and  or  push 0  ne  and  or
+    if
+      get l  get ul  add  set t
+      get h  get uh  add  get t  get l  lt_u  add  set h
+      get t  set l
+    end
+    get h  get mh  push -1  xor  and  global_set G_HI
+    get l  get ml  push -1  xor  and  return
+  end
+  get mode  push 3  ge
+  if
+    // add a half (JavaScript's round: a half less the last bit when
+    // negative, so halves go up; C's round: a half, away from zero),
+    // then cut
+    get ul  push 1  shr_u  get uh  push 31  shl  or  get uh  push 1  shr_u  set uh  set ul
+    get neg  get mode  push 3  eq  and
+    if
+      get uh  get ul  eqz  sub  set uh
+      get ul  push 1  sub  set ul
+    end
+    get l  get ul  add  set t
+    get h  get uh  add  get t  get l  lt_u  add  set h
+    get t  set l
+  else
+    get mode  push 1  eq  get neg  and
+    get mode  push 2  eq  get neg  eqz  and  or
+    get l  get ml  and  get h  get mh  and  or  push 0  ne  and
+    if
+      get l  get ul  add  set t
+      get h  get uh  add  get t  get l  lt_u  add  set h
+      get t  set l
+    end
+  end
+  get h  get mh  push -1  xor  and  global_set G_HI
+  get l  get ml  push -1  xor  and
+end
+
+export func f64_trunc -> i32
+  param l
+  param h
+  get l  get h  push 0  call rint
+end
+
+export func f64_floor -> i32
+  param l
+  param h
+  get l  get h  push 1  call rint
+end
+
+export func f64_ceil -> i32
+  param l
+  param h
+  get l  get h  push 2  call rint
+end
+
+export func f64_round -> i32
+  param l
+  param h
+  get l  get h  push 3  call rint
+end
+
+// C rint / nearbyint, WebAssembly f64.nearest: halves to the even one
+// (2.5 gives 2, 3.5 gives 4, -0.5 gives -0)
+export func f64_nearest -> i32
+  param l
+  param h
+  get l  get h  push 4  call rint
+end
+
+// C round: halves away from zero (2.5 gives 3, -2.5 gives -3, -0.4
+// gives -0)
+export func f64_round_away -> i32
+  param l
+  param h
+  get l  get h  push 5  call rint
+end
+
+// ── big numbers in base 2^16 (for reading text exactly) ───────────────
+// A number is its 16-bit pieces, low first, one to a word, at an
+// address, with a length (no zero pieces on top).
+
+// a piece, 0 past the length
+func b16_get -> i32
+  param a
+  param n
+  param i
+  get i  get n  lt_u
+  if
+    get a  get i  push 2  shl  add  load  return
+  end
+  push 0
+end
+
+// a = a * f + c (f at most 65536, c at most 65535): the new length
+func b16_mul -> i32
+  param a
+  param n
+  param f
+  param c
+  local i
+  local p
+  local v
+  block loop
+    get i  get n  ge  branch 1
+    get a  get i  push 2  shl  add  set p
+    get p  load  get f  mul  get c  add  set v
+    get p  get v  push 0xFFFF  and  store
+    get v  push 16  shr_u  set c
+    get i  push 1  add  set i
+    jump 0
+  end end
+  block loop
+    get c  eqz  branch 1
+    get a  get n  push 2  shl  add  get c  push 0xFFFF  and  store
+    get n  push 1  add  set n
+    get c  push 16  shr_u  set c
+    jump 0
+  end end
+  get n
+end
+
+// a << s bits: the new length
+func b16_shl -> i32
+  param a
+  param n
+  param s
+  local w
+  local b
+  local i
+  local v
+  local c
+  get n  eqz
+  if
+    push 0  return
+  end
+  get s  push 4  shr_u  set w
+  get s  push 15  and  set b
+  get b
+  if
+    block loop
+      get i  get n  ge  branch 1
+      get a  get i  push 2  shl  add  load  set v
+      get a  get i  push 2  shl  add  get v  get b  shl  get c  or  push 0xFFFF  and  store
+      get v  push 16  get b  sub  shr_u  set c
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get c
+    if
+      get a  get n  push 2  shl  add  get c  store
+      get n  push 1  add  set n
+    end
+  end
+  get w
+  if
+    get n  set i
+    block loop
+      get i  eqz  branch 1
+      get i  push 1  sub  set i
+      get a  get i  get w  add  push 2  shl  add  get a  get i  push 2  shl  add  load  store
+      jump 0
+    end end
+    block loop
+      get i  get w  ge  branch 1
+      get a  get i  push 2  shl  add  push 0  store
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get n  get w  add  set n
+  end
+  get n
+end
+
+func b16_bits -> i32
+  param a
+  param n
+  get n  eqz
+  if
+    push 0  return
+  end
+  get n  push 4  shl  push 16  add  get a  get n  push 1  sub  push 2  shl  add  load  call clz  sub
+end
+
+// 1 if a >= b
+func b16_ge -> i32
+  param a
+  param an
+  param b
+  param bn
+  local i
+  local x
+  local y
+  get an  get bn  ne
+  if
+    get an  get bn  gt  return
+  end
+  get an  set i
+  block loop
+    get i  eqz  branch 1
+    get i  push 1  sub  set i
+    get a  get i  push 2  shl  add  load  set x
+    get b  get i  push 2  shl  add  load  set y
+    get x  get y  ne
+    if
+      get x  get y  gt  return
+    end
+    jump 0
+  end end
+  push 1
+end
+
+// a = a - b (a >= b): the new length
+func b16_sub -> i32
+  param a
+  param an
+  param b
+  param bn
+  local i
+  local c
+  local v
+  block loop
+    get i  get an  ge  branch 1
+    get a  get i  push 2  shl  add  load  get b  get bn  get i  call b16_get  sub  get c  sub  set v
+    get a  get i  push 2  shl  add  get v  push 0xFFFF  and  store
+    get v  push 0  lt  set c
+    get i  push 1  add  set i
+    jump 0
+  end end
+  block loop
+    get an  eqz  branch 1
+    get a  get an  push 1  sub  push 2  shl  add  load  branch 1
+    get an  push 1  sub  set an
+    jump 0
+  end end
+  get an
+end
+
+// the top 63 bits of XB (bit length L) with the rest jammed into bit 0:
+// low returned, high in G_T
+func b16_top -> i32
+  param L
+  local s
+  local i
+  local off
+  local lo
+  local hi
+  local x
+  local st
+  get L  push 63  le
+  if
+    push XB  global_get G_XN  push 0  call b16_get  push XB  global_get G_XN  push 1  call b16_get  push 16  shl  or
+    push XB  global_get G_XN  push 2  call b16_get  push XB  global_get G_XN  push 3  call b16_get  push 16  shl  or
+    push 63  get L  sub  call shl64  return
+  end
+  get L  push 63  sub  set s
+  get s  push 4  shr_u  set i
+  get s  push 15  and  set off
+  push XB  global_get G_XN  get i  call b16_get  push XB  global_get G_XN  get i  push 1  add  call b16_get  push 16  shl  or  set lo
+  push XB  global_get G_XN  get i  push 2  add  call b16_get  push XB  global_get G_XN  get i  push 3  add  call b16_get  push 16  shl  or  set hi
+  push XB  global_get G_XN  get i  push 4  add  call b16_get  set x
+  get lo  push 1  get off  shl  push 1  sub  and  set st
+  get off
+  if
+    get lo  get off  shr_u  get hi  push 32  get off  sub  shl  or  set lo
+    get hi  get off  shr_u  get x  push 32  get off  sub  shl  or  set hi
+  end
+  block loop
+    get i  eqz  branch 1
+    get i  push 1  sub  set i
+    get st  push XB  get i  push 2  shl  add  load  or  set st
+    jump 0
+  end end
+  get hi  global_set G_T
+  get lo  get st  push 0  ne  or
+end
+
+// b^k (small)
+func powi -> i32
+  param b
+  param k
+  local v
+  push 1  set v
+  block loop
+    get k  eqz  branch 1
+    get v  get b  mul  set v
+    get k  push 1  sub  set k
+    jump 0
+  end end
+  get v
+end
+
+// the powers of ten 10^0 .. 10^22 as doubles (all exact), made once
+func p10_make
+  local k
+  local lo
+  local hi
+  global_get G_P10
+  if
+    return
+  end
+  push 0x3FF00000  set hi
+  block loop
+    push P10  get k  push 3  shl  add  get lo  store
+    push P10  get k  push 3  shl  add  push 4  add  get hi  store
+    get k  push 22  ge  branch 1
+    get lo  get hi  push 0  push 0x40240000  call f64_mul  set lo
+    global_get G_HI  set hi
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push 1  global_set G_P10
+end
+
+// a whole number from n ASCII digits at p (n at most 9)
+func digits_int -> i32
+  param p
+  param n
+  local v
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get v  push 10  mul  get p  get i  add  load8  push 48  sub  add  set v
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get v
+end
+
+// The double nearest to (n digits at p) * 10^q, n >= 1, positive:
+// low returned, high in G_HI.
+func pdec -> i32
+  param p
+  param n
+  param q
+  local a
+  local lo
+  local hi
+  local i
+  local t
+  local s
+  local L
+  local ql
+  local qh
+  local q2
+  local st
+  local j
+  // a whole number below 2^53 times an exact power of ten: one
+  // rounding only (Clinger's fast path)
+  get n  push 15  le  get q  push -22  ge  and  get q  push 37  get n  sub  le  and
+  if
+    call p10_make
+    get n  push 9  le
+    if
+      get p  get n  call digits_int  set lo
+      push 0  set hi
+    else
+      get p  push 9  call digits_int  push 10  get n  push 9  sub  call powi  call mulw  set lo
+      global_get G_T  set hi
+      get p  push 9  add  get n  push 9  sub  call digits_int  set a
+      get lo  get a  add  set t
+      get hi  get t  get lo  lt_u  add  set hi
+      get t  set lo
+    end
+    push 0  get lo  get hi  call from_mag  set lo
+    global_get G_HI  set hi
+    get q  push 22  gt
+    if
+      // still a whole number below 10^15: exact
+      get lo  get hi  push P10  get q  push 22  sub  push 3  shl  add  load
+      push P10  get q  push 22  sub  push 3  shl  add  push 4  add  load  call f64_mul  set lo
+      global_get G_HI  set hi
+      push 22  set q
+    end
+    get q  push 0  gt
+    if
+      get lo  get hi  push P10  get q  push 3  shl  add  load  push P10  get q  push 3  shl  add  push 4  add  load
+      call f64_mul  return
+    end
+    get q  push 0  lt
+    if
+      get lo  get hi  push P10  push 0  get q  sub  push 3  shl  add  load  push P10  push 0  get q  sub  push 3  shl  add  push 4  add  load
+      call f64_div  return
+    end
+    get hi  global_set G_HI  get lo  return
+  end
+  // too big or too small for any double
+  get n  get q  add  push 309  gt
+  if
+    push INF  global_set G_HI  push 0  return
+  end
+  get n  get q  add  push -324  le
+  if
+    push 0  global_set G_HI  push 0  return
+  end
+  // exactly: the digits as a big number X
+  push 0  global_set G_XN
+  block loop
+    get i  get n  ge  branch 1
+    get n  get i  sub  set t
+    get t  push 4  gt
+    if
+      push 4  set t
+    end
+    push XB  global_get G_XN  push 10  get t  call powi  get p  get i  add  get t  call digits_int  call b16_mul  global_set G_XN
+    get i  get t  add  set i
+    jump 0
+  end end
+  get q  push 0  ge
+  if
+    // X * 10^q, its top bits rounded
+    block loop
+      get q  eqz  branch 1
+      get q  set t
+      get t  push 4  gt
+      if
+        push 4  set t
+      end
+      push XB  global_get G_XN  push 10  get t  call powi  push 0  call b16_mul  global_set G_XN
+      get q  get t  sub  set q
+      jump 0
+    end end
+    push XB  global_get G_XN  call b16_bits  set L
+    get L  call b16_top  set lo
+    push 0  get L  push 1021  add  get lo  global_get G_T  call rpack  return
+  end
+  // X / 10^t = X / 5^t / 2^t: Y = 5^t, then 65 bits of X * 2^s / Y
+  push 0  get q  sub  set t
+  push YB  push 1  store
+  push 1  global_set G_YN
+  get t  set i
+  block loop
+    get i  eqz  branch 1
+    get i  set a
+    get a  push 6  gt
+    if
+      push 6  set a
+    end
+    push YB  global_get G_YN  push 5  get a  call powi  push 0  call b16_mul  global_set G_YN
+    get i  get a  sub  set i
+    jump 0
+  end end
+  push YB  global_get G_YN  call b16_bits  push 64  add  push XB  global_get G_XN  call b16_bits  sub  set s
+  get s  push 0  gt
+  if
+    push XB  global_get G_XN  get s  call b16_shl  global_set G_XN
+  else
+    push YB  global_get G_YN  push 0  get s  sub  call b16_shl  global_set G_YN
+  end
+  push YB  global_get G_YN  push 64  call b16_shl  global_set G_YN
+  push 0  set i
+  block loop
+    get i  push 65  ge  branch 1
+    get q2  push 1  shl  get qh  push 31  shr_u  or  set q2
+    get qh  push 1  shl  get ql  push 31  shr_u  or  set qh
+    get ql  push 1  shl  set ql
+    push XB  global_get G_XN  push YB  global_get G_YN  call b16_ge
+    if
+      push XB  global_get G_XN  push YB  global_get G_YN  call b16_sub  global_set G_XN
+      get ql  push 1  or  set ql
+    end
+    push XB  global_get G_XN  push 1  call b16_shl  global_set G_XN
+    get i  push 1  add  set i
+    jump 0
+  end end
+  global_get G_XN  push 0  ne  set st
+  get q2
+  if
+    get ql  push 2  shr_u  get qh  push 30  shl  or  set lo
+    get qh  push 2  shr_u  get q2  push 30  shl  or  set hi
+    get ql  push 3  and  get st  or  set st
+    push 2  set j
+  else
+    get ql  push 1  shr_u  get qh  push 31  shl  or  set lo
+    get qh  push 1  shr_u  set hi
+    get ql  push 1  and  get st  or  set st
+    push 1  set j
+  end
+  push 0  push 1084  get j  add  get t  sub  get s  sub  get lo  get st  push 0  ne  or  get hi  call rpack
+end
+
+// ── text to a double ──────────────────────────────────────────────────
+func is_space -> i32
+  param c
+  get c  push 32  eq  get c  push 9  eq  or  get c  push 10  eq  or  get c  push 13  eq  or
+end
+
+// 1 if the n bytes at p from i start with the text at w (NUL-ended)
+func starts -> i32
+  param p
+  param n
+  param i
+  param w
+  local c
+  block loop
+    get w  load8  set c
+    get c  eqz  branch 1
+    get i  get n  ge
+    if
+      push 0  return
+    end
+    get p  get i  add  load8  get c  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    get w  push 1  add  set w
+    jump 0
+  end end
+  push 1
+end
+
+export func f64_parse -> i32
+  param str
+  param n
+  local i
+  local c
+  local sg
+  local nd
+  local q
+  local seen
+  local nz
+  local dot
+  local st
+  local ex
+  local es
+  local lo
+  // spaces, a sign
+  block loop
+    get i  get n  ge  branch 1
+    get str  get i  add  load8  call is_space  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  get n  lt
+  if
+    get str  get i  add  load8  set c
+    get c  push 45  eq
+    if
+      push SIGN  set sg
+    end
+    get c  push 45  eq  get c  push 43  eq  or
+    if
+      get i  push 1  add  set i
+    end
+  end
+  get str  get n  get i  push S_INF  call starts
+  if
+    get i  push 8  add  set i
+    push INF  set ex
+  else
+    get str  get n  get i  push S_NAN  call starts
+    if
+      get i  push 3  add  set i
+      push QNAN  set ex
+      push 0  set sg
+    end
+  end
+  get ex
+  if
+    block loop
+      get i  get n  ge  branch 1
+      get str  get i  add  load8  call is_space  eqz  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get i  get n  lt
+    if
+      push QNAN  global_set G_HI  push 0  return
+    end
+    get ex  get sg  or  global_set G_HI  push 0  return
+  end
+  // the digits: the first 800 significant ones kept at DIG
+  block loop
+    get i  get n  ge  branch 1
+    get str  get i  add  load8  set c
+    get c  push 46  eq  get dot  eqz  and
+    if
+      push 1  set dot
+      get i  push 1  add  set i
+      jump 1
+    end
+    get c  push 48  sub  push 10  ge_u  branch 1
+    push 1  set seen
+    get c  push 48  ne  get nz  or
+    if
+      push 1  set nz
+      get nd  push 800  lt
+      if
+        push DIG  get nd  add  get c  store8
+        get nd  push 1  add  set nd
+        get dot
+        if
+          get q  push 1  sub  set q
+        end
+      else
+        get st  get c  push 48  ne  or  set st
+        get dot  eqz
+        if
+          get q  push 1  add  set q
+        end
+      end
+    else
+      // a leading zero: only counts after the point
+      get dot
+      if
+        get q  push 1  sub  set q
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get seen  eqz
+  if
+    push QNAN  global_set G_HI  push 0  return
+  end
+  // an exponent
+  get i  get n  lt
+  if
+    get str  get i  add  load8  push 32  or  push 101  eq
+    if
+      get i  push 1  add  set i
+      push 1  set es
+      get i  get n  lt
+      if
+        get str  get i  add  load8  set c
+        get c  push 45  eq
+        if
+          push -1  set es
+        end
+        get c  push 45  eq  get c  push 43  eq  or
+        if
+          get i  push 1  add  set i
+        end
+      end
+      push 0  set seen
+      block loop
+        get i  get n  ge  branch 1
+        get str  get i  add  load8  push 48  sub  set c
+        get c  push 10  ge_u  branch 1
+        push 1  set seen
+        get ex  push 100000  lt
+        if
+          get ex  push 10  mul  get c  add  set ex
+        end
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get seen  eqz
+      if
+        push QNAN  global_set G_HI  push 0  return
+      end
+      get q  get ex  get es  mul  add  set q
+    end
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get str  get i  add  load8  call is_space  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  get n  lt
+  if
+    push QNAN  global_set G_HI  push 0  return
+  end
+  get st
+  if
+    // digits past the 800th that were not all 0: "a little more"
+    push DIG  get nd  add  push 49  store8
+    get nd  push 1  add  set nd
+    get q  push 1  sub  set q
+  else
+    // zeros at the end go into the exponent
+    block loop
+      get nd  eqz  branch 1
+      push DIG  get nd  add  push 1  sub  load8  push 48  ne  branch 1
+      get nd  push 1  sub  set nd
+      get q  push 1  add  set q
+      jump 0
+    end end
+  end
+  get nd  eqz
+  if
+    get sg  global_set G_HI  push 0  return
+  end
+  push DIG  get nd  get q  call pdec  set lo
+  global_get G_HI  get sg  or  global_set G_HI
+  get lo
+end
+
+// ── a double to text ──────────────────────────────────────────────────
+// The exact value as a big number in base 10000 at B10 (G_DN pieces,
+// low first): B = B * f + c (f at most 400000)
+func b10_mul
+  param f
+  param c
+  local i
+  local a
+  local v
+  block loop
+    get i  global_get G_DN  ge  branch 1
+    push B10  get i  push 2  shl  add  set a
+    get a  load  get f  mul  get c  add  set v
+    get a  get v  push 10000  rem_u  store
+    get v  push 10000  div_u  set c
+    get i  push 1  add  set i
+    jump 0
+  end end
+  block loop
+    get c  eqz  branch 1
+    push B10  global_get G_DN  push 2  shl  add  get c  push 10000  rem_u  store
+    global_get G_DN  push 1  add  global_set G_DN
+    get c  push 10000  div_u  set c
+    jump 0
+  end end
+end
+
+// the last k decimal digits of v at p
+func put_digits
+  param p
+  param v
+  param k
+  block loop
+    get k  eqz  branch 1
+    get k  push 1  sub  set k
+    get p  get k  add  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    jump 0
+  end end
+end
+
+// B's digits at DIG, the first not 0: their number
+func b10_digits -> i32
+  local i
+  local v
+  local k
+  local nd
+  push B10  global_get G_DN  push 1  sub  push 2  shl  add  load  set v
+  push 1  set k
+  get v  push 9  gt
+  if
+    push 2  set k
+  end
+  get v  push 99  gt
+  if
+    push 3  set k
+  end
+  get v  push 999  gt
+  if
+    push 4  set k
+  end
+  push DIG  get v  get k  call put_digits
+  get k  set nd
+  global_get G_DN  push 1  sub  set i
+  block loop
+    get i  eqz  branch 1
+    get i  push 1  sub  set i
+    push DIG  get nd  add  push B10  get i  push 2  shl  add  load  push 4  call put_digits
+    get nd  push 4  add  set nd
+    jump 0
+  end end
+  get nd
+end
+
+// text being made at OUTB, G_OL long
+func oput
+  param c
+  push OUTB  global_get G_OL  add  get c  store8
+  global_get G_OL  push 1  add  global_set G_OL
+end
+
+func ostr
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call oput
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+// n digits from p
+func odigits
+  param p
+  param n
+  block loop
+    get n  eqz  branch 1
+    get p  load8  call oput
+    get p  push 1  add  set p
+    get n  push 1  sub  set n
+    jump 0
+  end end
+end
+
+// as JavaScript writes it, with the shortest digits that read back
+export func f64_str -> i32
+  param l
+  param h
+  param out
+  param max
+  local e
+  local ml
+  local mh
+  local nd
+  local dp
+  local pe
+  local k
+  local i
+  local c
+  local up
+  local t
+  local d0
+  push 0  global_set G_OL
+  block
+  get h  push 0x7FFFFFFF  and  get l  push 0  ne  add  push INF  gt_u
+  if
+    push S_NAN  call ostr
+    jump 1
+  end
+  get h  push 0  lt
+  if
+    push 45  call oput
+  end
+  get h  push 0x7FFFFFFF  and  push INF  eq
+  if
+    push S_INF  call ostr
+  else
+    get h  push 0x7FFFFFFF  and  get l  or  eqz
+    if
+      push 48  call oput
+    else
+      // the value is m * 2^e exactly
+      get h  push 20  shr_u  push 0x7FF  and  set e
+      get h  push MANT  and  set mh
+      get l  set ml
+      get e
+      if
+        get mh  push HID  or  set mh
+        get e  push 1075  sub  set e
+      else
+        push -1074  set e
+      end
+      block loop
+        get e  push 0  ge  branch 1
+        get ml  push 1  and  branch 1
+        get ml  push 1  shr_u  get mh  push 31  shl  or  set ml
+        get mh  push 1  shr_u  set mh
+        get e  push 1  add  set e
+        jump 0
+      end end
+      // B = m * 2^e (e >= 0) or m * 5^-e (then the value is B * 10^e)
+      push 0  global_set G_DN
+      push 65536  get mh  push 16  shr_u  call b10_mul
+      push 65536  get mh  push 0xFFFF  and  call b10_mul
+      push 65536  get ml  push 16  shr_u  call b10_mul
+      push 65536  get ml  push 0xFFFF  and  call b10_mul
+      get e  push 0  lt
+      if
+        get e  set pe
+        push 0  get e  sub  set t
+        block loop
+          get t  push 8  lt  branch 1
+          push 390625  push 0  call b10_mul
+          get t  push 8  sub  set t
+          jump 0
+        end end
+        push 5  get t  call powi  push 0  call b10_mul
+      else
+        block loop
+          get e  push 16  lt  branch 1
+          push 65536  push 0  call b10_mul
+          get e  push 16  sub  set e
+          jump 0
+        end end
+        push 1  get e  shl  push 0  call b10_mul
+      end
+      call b10_digits  set nd
+      get nd  get pe  add  set d0
+      // 15, 16 then 17 digits, rounded to nearest (ties to even), the
+      // first that reads back as this double. A subnormal has fewer
+      // bits (b): from (b - 1) * log10(2) digits up.
+      push 15  set k
+      get h  push INF  and  eqz
+      if
+        push 64  get l  get h  push MANT  and  call clz64  sub  push 1  sub  push 77  mul  push 8  shr_u  set k
+        get k  eqz
+        if
+          push 1  set k
+        end
+      end
+      block loop
+        get d0  set dp
+        get nd  get k  le
+        if
+          get nd  set k
+          push CAND  push DIG  get k  call copy
+          jump 2
+        end
+        push CAND  push DIG  get k  call copy
+        push DIG  get k  add  load8  set c
+        get c  push 53  gt  set up
+        get c  push 53  eq
+        if
+          push CAND  get k  add  push 1  sub  load8  push 1  and  set up
+          get k  push 1  add  set i
+          block loop
+            get i  get nd  ge  branch 1
+            push DIG  get i  add  load8  push 48  ne
+            if
+              push 1  set up
+              jump 2
+            end
+            get i  push 1  add  set i
+            jump 0
+          end end
+        end
+        get up
+        if
+          get k  call cand_up  get dp  add  set dp
+        end
+        get k  push 17  ge  branch 1
+        get k  get dp  get l  get h  call cand_is
+        branch 1
+        // a power of two: the gap below it is half the gap above, so the
+        // nearest text may be below and out while the next one up is in
+        get up  eqz  get l  eqz  and  get h  push MANT  and  eqz  and
+        if
+          get k  call cand_up  get dp  add  set dp
+          get k  get dp  get l  get h  call cand_is
+          branch 2
+        end
+        get k  push 1  add  set k
+        jump 0
+      end end
+      // no zeros at the end
+      block loop
+        get k  push 1  le  branch 1
+        push CAND  get k  add  push 1  sub  load8  push 48  ne  branch 1
+        get k  push 1  sub  set k
+        jump 0
+      end end
+      // JavaScript's Number::toString: k digits, the point after dp of them
+      get k  get dp  le  get dp  push 21  le  and
+      if
+        push CAND  get k  call odigits
+        get dp  get k  sub  set i
+        block loop
+          get i  eqz  branch 1
+          push 48  call oput
+          get i  push 1  sub  set i
+          jump 0
+        end end
+      else
+        get dp  push 0  gt  get dp  push 21  le  and
+        if
+          push CAND  get dp  call odigits
+          push 46  call oput
+          push CAND  get dp  add  get k  get dp  sub  call odigits
+        else
+          get dp  push -6  gt  get dp  push 0  le  and
+          if
+            push 48  call oput  push 46  call oput
+            push 0  get dp  sub  set i
+            block loop
+              get i  eqz  branch 1
+              push 48  call oput
+              get i  push 1  sub  set i
+              jump 0
+            end end
+            push CAND  get k  call odigits
+          else
+            push CAND  push 1  call odigits
+            get k  push 1  gt
+            if
+              push 46  call oput
+              push CAND  push 1  add  get k  push 1  sub  call odigits
+            end
+            push 101  call oput
+            get dp  push 1  sub  set t
+            get t  push 0  lt
+            if
+              push 45  call oput
+              push 0  get t  sub  set t
+            else
+              push 43  call oput
+            end
+            push 1  set i
+            get t  push 9  gt
+            if
+              push 2  set i
+            end
+            get t  push 99  gt
+            if
+              push 3  set i
+            end
+            push OUTB  global_get G_OL  add  get t  get i  call put_digits
+            global_get G_OL  get i  add  global_set G_OL
+          end
+        end
+      end
+    end
+  end
+  end
+  // out: at most max bytes, a 0 after them when there is room
+  get max  push 0  lt
+  if
+    push 0  set max
+  end
+  global_get G_OL  set k
+  get k  get max  gt
+  if
+    get max  set k
+  end
+  get out  push OUTB  get k  call copy
+  get k  get max  lt
+  if
+    get out  get k  add  push 0  store8
+  end
+  get k
+end
+
+// adds one to the k digits at CAND: 1 when they were all 9 (then they
+// are 1 and zeros, worth ten times more)
+func cand_up -> i32
+  param k
+  block loop
+    get k  eqz
+    if
+      push CAND  push 49  store8
+      push 1  return
+    end
+    get k  push 1  sub  set k
+    push CAND  get k  add  load8  push 57  eq
+    if
+      push CAND  get k  add  push 48  store8
+      jump 1
+    end
+    push CAND  get k  add  push CAND  get k  add  load8  push 1  add  store8
+  end end
+  push 0
+end
+
+// 1 if the k digits at CAND, the point after dp of them, read back as
+// the double (l, h) (its sign aside)
+func cand_is -> i32
+  param k
+  param dp
+  param l
+  param h
+  push CAND  get k  get dp  get k  sub  call pdec
+  get l  eq  global_get G_HI  get h  push 0x7FFFFFFF  and  eq  and
+end
+
+// n bytes from s to d
+func copy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

@@ -1,0 +1,299 @@
+
+================================================
+  NEos full desktop on bare-metal Pi 3B
+================================================
+
+[probe] mailbox: ok 
+[fb] HDMI 640x400 at 0x3c100000
+[emmc] CMD0 failed
+[emmc] no card / init failed (expected in QEMU)
+[ramdisk] 128 blocks (64 KB) for persist BLOCK backend
+[persist] BLOCK backend: 128 blocks reserved for log
+[fb] using blit-to-HDMI strategy (preserves text rendering)
+[shell] up
+------------------------------------------------
+  load wm        ... ok
+  load registry  ... ok
+  load taskbar   ... ok
+  load monitor   ... ok
+  load help      ... ok
+  load ide       ... ok
+  load terminal  ... ok
+  load desktop   ... ok
+  load winedit   ... ok
+  load clock     ... ok
+  load calc      ... ok
+  load bargraph  ... ok
+  load sysinfo   ... ok
+  load paint     ... ok
+  load repl      ... ok
+  load memdump   ... ok
+  load string    ... ok
+  load fmt       ... ok
+  load array     ... ok
+  load hash      ... ok
+  load text      ... ok
+  load cursor    ... ok
+  load scroll    ... ok
+  load alloc     ... ok
+  load watchdog  ... ok
+  load cron      ... ok
+  load checksum  ... ok
+  load canary    ... ok
+  load runner    ... ok
+  load launcher  ... ok
+  load bitset    ... ok
+  load deque     ... ok
+  load graph     ... ok
+  load grid      ... ok
+  load heap      ... ok
+  load hset      ... ok
+  load json      ... ok
+  load ini       ... ok
+  load path      ... ok
+  load acl       ... ok
+  load math      ... ok
+  load rand      ... ok
+  load env       ... ok
+  load epoch     ... ok
+  load event     ... ok
+  load lock      ... ok
+  load debug     ... ok
+  load matrix    ... ok
+  load bitmap    ... ok
+  load fetch     ... ok
+  load anim      ... ok
+  load canvas    ... ok
+  load compress  ... ok
+  load dns       ... ok
+  load ecs       ... ok
+  load fence     ... ok
+  load font      ... ok
+  load fs        ... ok
+  load gfx       ... ok
+  load http      ... ok
+  load io        ... ok
+  load layout    ... ok
+  load memcpy    ... ok
+  load mixer     ... ok
+  load modal     ... ok
+  load msgbus    ... ok
+  load net       ... ok
+  load pipe      ... ok
+  load pool      ... ok
+  load queue     ... ok
+  load regex     ... ok
+  load ring      ... ok
+  load rng       ... ok
+  load sched     ... ok
+  load seq       ... ok
+  load armop     ... ok
+  load camera    ... ok
+  load cap       ... ok
+  load classhdr  ... ok
+  load clip      ... ok
+  load compat    ... ok
+  load dalvop    ... ok
+  load dartshim  ... ok
+  load detect    ... ok
+  load device    ... ok
+  load dexcode   ... ok
+  load dexhdr    ... ok
+  load elfhdr    ... ok
+  load elfsec    ... ok
+  load fsys      ... ok
+  load gpu       ... ok
+  load jvmnb     ... ok
+  load log       ... ok
+  load mqtt      ... ok
+  load nbemit    ... ok
+  load nblink    ... ok
+  load nbload    ... ok
+  load overflow  ... ok
+  load peer      ... ok
+  load pehdr     ... ok
+  load persist   ... ok
+  load pesec     ... ok
+  load phys      ... ok
+  load proc      ... ok
+  load quota     ... ok
+  load retry     ... ok
+  load rich      ... ok
+  load scene     ... ok
+  load serial    ... ok
+  load shell     ... ok
+  load signal    ... ok
+  load sort      ... ok
+  load sound     ... ok
+  load spatial   ... ok
+  load state     ... ok
+  load stream    ... ok
+  load struct    ... ok
+  load table     ... ok
+  load task      ... ok
+  load theme     ... ok
+  load timer     ... ok
+  load tombstone ... ok
+  load treefs    ... ok
+  load trig      ... ok
+  load tween     ... ok
+  load utf8      ... ok
+  load wasmhdr   ... ok
+  load wasmop    ... ok
+  load websock   ... ok
+  load win       ... ok
+  load worker    ... ok
+  load x86pfx    ... ok
+  load tensor    ... ok
+  load mathshim  ... ok
+  load vec       ... fail rc=-1 (pass 0)
+  load menu      ... ok
+  load ui        ... ok
+  load jrtshim   ... ok
+  load libcshim  ... ok
+  load syscshim  ... ok
+  load winshim   ... ok
+  load x86op     ... ok
+  load cortex    ... ok
+  load grad      ... ok
+  load loss      ... ok
+  load train     ... ok
+  load vec       ... fail rc=-1 (pass 1)
+  load vec       ... FAIL
+[NEos] 145/146 apps loaded
+------------------------------------------------
+init:
+[cron] heartbeat job id=0, every 5000ms
+[canary] placed id=0 at addr=1024
+[registry] 10 apps registered:
+  app=0  geom=(10,10,300,60) shortcut=0x01
+  app=1  geom=(110,75,90,40) shortcut=0x02
+  app=2  geom=(10,180,250,80) shortcut=0x0e
+  app=3  geom=(200,100,240,160) shortcut=0x08
+  app=4  geom=(400,10,230,360) shortcut=0x04
+  app=5  geom=(10,120,110,40) shortcut=0x00
+  app=6  geom=(10,75,300,40) shortcut=0x06
+  app=7  geom=(10,330,250,40) shortcut=0x00
+  app=8  geom=(260,120,130,60) shortcut=0x00
+  app=10 geom=(10,260,300,70) shortcut=0x12
+[watchdog] short=0 (100ms) long=1 (30000ms)
+[persist] ramdisk LBA 0 (first 64 bytes):
+  01070000 00626f6f 745f6964 09000000
+  6e656f73 2d726576 31010800 00007573
+  65726e61 6d650600 0000636c 61756465
+  01080000 006c6173 745f6170 70030000
+  
+[persist] entry 0: op=PUT key="boot_id" vlen=9
+[persist] entry 1: op=PUT key="username" vlen=6
+[persist] entry 2: op=PUT key="last_app" vlen=3
+[persist] entry 3: op=PUT key="scratch_pad" vlen=8
+[persist] entry 4: op=DEL key="scratch_pad" vlen=0
+taskbar placed: y=376 width=640
+------------------------------------------------
+wm_open(term)    -> slot 0
+wm_open(calc)    -> slot 1
+wm_open(clock)   -> slot 2
+wm_open(monitor) -> slot 3
+wm_open(sysinfo) -> slot 4
+wm_open(ide)     -> slot 5
+wm_open(repl)    -> slot 6
+wm_open(bargraph)-> slot 7
+wm_open(winedit) -> slot 8
+wm_open(memdump) -> slot 9
+desktop slots: term=0 calc=1 clk=2 mon=3 si=4 ide=5 repl=6 bg=7 we=8
+------------------------------------------------
+interactive (desktop-driven):
+  Tab            : cycle focus
+  ^A/^B/^N       : jump to terminal/monitor/ide
+  ^D/^F/^R       : jump to winedit/calc/repl
+  ^H             : focus help (then arrows scroll)
+  ^L             : launcher — open a new window
+  ^G             : compile-and-load IDE buffer as module
+  ^T             : run current IDE line ("<mod> <fn> [args]")
+  ^K             : clear IDE buffer
+  ^E             : toggle window-edit on focused window
+  arrows         : (in edit mode) move focused window
+  -/+            : (in edit mode) shrink/grow width
+  [/]            : (in edit mode) shrink/grow height
+  Esc            : leave edit mode
+running interactively (forever) ...
+[watchdog] wd_short id=0 fired (100ms timeout) — wiring works
+>>FRAME_READY<<
+[health] frame=21 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=48 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=79 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=104 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=129 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=153 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=186 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=218 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=250 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=279 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=315 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=345 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=376 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=403 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=429 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=456 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=477 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=509 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ide] buffer cleared
+[health] frame=525 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=557 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=589 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ide] buffer cleared
+[health] frame=598 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=608 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='tensor tensor_create 4 4'
+[ctrlt] ret=1032 ok=1
+[ide] buffer cleared
+[health] frame=614 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=625 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=638 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='cortex cortex_run_file 0 64'
+[ctrlt] ret=0 ok=1
+[ide] buffer cleared
+[health] frame=643 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='camera cam_x'
+[ctrlt] ret=0 ok=1
+[ide] buffer cleared
+[health] frame=654 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=668 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='detect detect_format 0 16'
+[ctrlt] ret=0 ok=1
+[ide] buffer cleared
+[health] frame=679 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=691 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='device dev_read 0 0'
+[ctrlt] ret=-1 ok=1
+[ide] buffer cleared
+[health] frame=698 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=710 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='clip clip_copy 0 0 16'
+[ctrlt] ret=-1 ok=1
+[ide] buffer cleared
+[health] frame=720 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=732 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='x86pfx x86_prefix 0'
+[ctrlt] ret=0 ok=1
+[ide] buffer cleared
+[health] frame=739 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=752 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='x86op read_le32 0'
+[ctrlt] ret=0 ok=1
+[ide] buffer cleared
+[health] frame=757 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=771 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='grad grad_mse 0 0 0'
+[ctrlt] ret=-1 ok=1
+[ide] buffer cleared
+[health] frame=776 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=788 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[ctrlt] line='loss loss_compare 0 0'
+[ctrlt] ret=-1 ok=1
+[health] frame=801 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=828 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=862 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=888 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=922 crc32(persist[0..64])=0x54ec0f1e canary_violations=0
+[health] frame=947 crc32(persist[0..64])=0x54ec0f1e canary_violations=0

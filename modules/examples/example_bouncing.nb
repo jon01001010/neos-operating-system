@@ -1,0 +1,520 @@
+// cas9: 1
+// name: example_bouncing
+// version: 1
+// category: example
+// description: Bouncing Balls - const, pick, put+=
+// format: nb
+// decoder: kernel
+// init: example_bouncing__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named bouncing.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global COUNT f32 0
+global GRAVITY f32 0
+global BOUNCE f32 0
+global FRICTION f32 0
+
+global example_bouncing__ran 0
+export func example_bouncing__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 30 global_set COUNT pushf 0.3 global_set GRAVITY pushf -0.8 global_set BOUNCE pushf 0.99 global_set FRICTION
+end
+
+export func example_bouncing_init
+ push 0 global_get COUNT call _an
+local i f32
+ pushf 0 set i block loop get i global_get COUNT flt eqz branch 1
+local b f32
+ push 0 push 8 call _nw set b get b f2i call _rn call _gw i2f fmul fstore 0 get b f2i call _rn call _gh i2f fmul pushf 0.5 fmul fstore 4 get b f2i call _rn pushf 0.5
+ fsub pushf 8 fmul fstore 8 get b f2i pushf 0 fstore 12 get b f2i call _rn pushf 15 fmul pushf 5 fadd fstore 16 get b f2i call _rn pushf 200 fmul pushf 55 fadd fstore 20 get b
+ f2i call _rn pushf 200 fmul pushf 55 fadd fstore 24 get b f2i call _rn pushf 200 fmul pushf 55 fadd fstore 28 push 0 get i get b call _as get i pushf 1 fadd set i jump 0
+ end end
+end
+
+export func example_bouncing_tick
+  global_get example_bouncing__ran
+  eqz
+  if
+  push 1
+  global_set example_bouncing__ran
+  call example_bouncing_init
+  end
+ call _tb
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H pushf 15 pushf 15 pushf 25 call _fi pushf 0 pushf 0 get W get H call _rc
+local i f32
+ pushf 0 set i block loop get i global_get COUNT flt eqz branch 1
+local b f32
+ push 0 get i call _ag set b get b f2i dup fload 12 global_get GRAVITY fadd fstore 12 get b f2i dup fload 0 get b f2i fload 8 fadd fstore 0 get b f2i dup fload 4 get b
+ f2i fload 12 fadd fstore 4 get b f2i fload 4 get H get b f2i fload 16 fsub fgt if get b f2i get H get b f2i fload 16 fsub fstore 4 get b f2i dup fload 12
+ global_get BOUNCE fmul fstore 12 get b f2i dup fload 8 global_get FRICTION fmul fstore 8 end
+local x f32
+ get b f2i fload 0 set x
+local s f32
+ get b f2i fload 16 set s get x get s flt if get b f2i get s fstore 0 get b f2i dup fload 8 pushf -1 fmul fstore 8 end get x get W get s fsub
+ fgt if get b f2i get W get s fsub fstore 0 get b f2i dup fload 8 pushf -1 fmul fstore 8 end get b f2i fload 4 get s flt if get b f2i get s
+ fstore 4 get b f2i dup fload 12 pushf -1 fmul fstore 12 end
+local speed f32
+ get b f2i fload 8 get b f2i fload 8 fmul get b f2i fload 12 get b f2i fload 12 fmul fadd set speed
+local glow f32
+ get speed pushf 20 fgt if pushf 255 else get b f2i fload 24 end set glow get b f2i fload 20 get glow get b f2i fload 28 call _fi get b f2i fload 0 get b f2i
+ fload 4 get b f2i fload 16 call _ci get i pushf 1 fadd set i jump 0 end end call _te
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nw -> f32
+param s
+param n
+local p
+push 3072 get s push 2 shl add load set p
+get p
+if
+push 3072 get s push 2 shl add  get p load  store
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p get n push 2 shl add push 0 store
+jump 0
+end end
+else
+get n push 2 shl push 4 add call _al set p
+get p get s store
+get p push 4 add set p
+end
+get p i2f
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_bouncing_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: bouncing
+//| // Bouncing Balls - const, pick, put+=
+//| struct ball x y vx vy size r g b
+//| 
+//| const COUNT = 30
+//| const GRAVITY = 0.3
+//| const BOUNCE = -0.8
+//| const FRICTION = 0.99
+//| 
+//| func init,
+//|   array balls COUNT
+//|   let i = 0
+//|   loop i < COUNT,
+//|     let b = new ball
+//|     put b x = rand * width
+//|     put b y = rand * height * 0.5
+//|     put b vx = (rand - 0.5) * 8
+//|     put b vy = 0
+//|     put b size = rand * 15 + 5
+//|     put b r = rand * 200 + 55
+//|     put b g = rand * 200 + 55
+//|     put b b = rand * 200 + 55
+//|     set balls i = b
+//|     i = i + 1
+//|   .
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//| 
+//|   // Clear
+//|   fill 15 15 25
+//|   rect 0 0 W H
+//| 
+//|   let i = 0
+//|   loop i < COUNT,
+//|     let b = get balls i
+//| 
+//|     // Physics with put+=
+//|     put b vy += GRAVITY
+//|     put b x += (of b vx)
+//|     put b y += (of b vy)
+//| 
+//|     // Bounce off floor
+//|     if (of b y) > H - (of b size),
+//|       put b y = H - (of b size)
+//|       put b vy *= BOUNCE
+//|       put b vx *= FRICTION
+//|     .
+//| 
+//|     // Bounce off walls
+//|     let x = of b x
+//|     let s = of b size
+//|     if x < s,
+//|       put b x = s
+//|       put b vx *= -1
+//|     .
+//|     if x > W - s,
+//|       put b x = W - s
+//|       put b vx *= -1
+//|     .
+//| 
+//|     // Bounce off ceiling
+//|     if (of b y) < s,
+//|       put b y = s
+//|       put b vy *= -1
+//|     .
+//| 
+//|     // Color shifts based on speed
+//|     let speed = (of b vx) * (of b vx) + (of b vy) * (of b vy)
+//|     let glow = pick (speed > 20) 255 (of b g)
+//| 
+//|     // Draw
+//|     fill (of b r) glow (of b b)
+//|     circle (of b x) (of b y) (of b size)
+//|     i = i + 1
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

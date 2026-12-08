@@ -1,0 +1,148 @@
+// name: flow_zzz_max_demo
+// version: 1
+// category: flow
+// description: dataflow demo — compute max(a, b) via SELECT
+// public: flow_zzz_max_demo_init
+// memory: 1
+// requires: flow_graph flow_ops flow_engine
+// init: flow_zzz_max_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose dataflow demo — compute max(a, b) via SELECT
+//
+// extern void flow_graph_init()
+// extern i32  flow_add_node(i32, i32)
+// extern void flow_add_edge(i32, i32, i32)
+// extern i32  flow_engine_run()
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_zzz_max_demo — conditional via dataflow
+// ══════════════════════════════════════════════════════════════════════
+//
+// Dataflow has no branches. To compute max(a, b) you build a graph
+// that computes BOTH the comparison and BOTH candidate values, then
+// uses SELECT to pick one based on the comparison result:
+//
+//   [CONST a]──┬─────────[GT]──┐ cond
+//              │          │     │
+//              │          │     v
+//              │          │   [SELECT]──→ [PRINT]
+//              │     ┌────┘     ^  ^
+//              │     │          │  │
+//              └─────┼──────────┘  │  (then-value: a)
+//                    │             │
+//   [CONST b]────────┴─────────────┘  (else-value: b)
+//
+// Run twice: max(3, 7) should print 7, max(7, 3) should also print 7.
+// Each run rebuilds the graph (resetting the node table).
+//
+// This is the SHAPE that makes dataflow universal — anything you'd do
+// with branches becomes "compute both, pick one." Wasteful for sequential
+// machines, but the natural fit when computation is parallel by default.
+
+const OP_CONST  0
+const OP_PRINT  4
+const OP_GT    15
+const OP_SELECT 18
+
+// Build max graph for a given pair, run it, expect host_print to fire.
+func run_max
+  param a
+  param b
+  local n_a
+  local n_b
+  local n_gt
+  local n_sel
+  local n_print
+  // Fresh graph
+  call flow_graph_init
+  // CONST a
+  push OP_CONST
+  get a
+  call flow_add_node
+  set n_a
+  // CONST b
+  push OP_CONST
+  get b
+  call flow_add_node
+  set n_b
+  // GT (in0=a, in1=b)
+  push OP_GT
+  push 0
+  call flow_add_node
+  set n_gt
+  // SELECT (cond=gt, then=a, else=b)
+  push OP_SELECT
+  push 0
+  call flow_add_node
+  set n_sel
+  // PRINT
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set n_print
+  // Wire it up:
+  // a → gt.in0
+  get n_a
+  get n_gt
+  push 0
+  call flow_add_edge
+  // b → gt.in1
+  get n_b
+  get n_gt
+  push 1
+  call flow_add_edge
+  // gt → sel.in0 (cond)
+  get n_gt
+  get n_sel
+  push 0
+  call flow_add_edge
+  // a → sel.in1 (then)
+  get n_a
+  get n_sel
+  push 1
+  call flow_add_edge
+  // b → sel.in2 (else)
+  get n_b
+  get n_sel
+  push 2
+  call flow_add_edge
+  // sel → print
+  get n_sel
+  get n_print
+  push 0
+  call flow_add_edge
+  // Fire
+  call flow_engine_run
+  drop
+end
+
+export func flow_zzz_max_demo_init
+  local neg5
+  // Demo start marker (so we don't confuse it with the v1 demo)
+  push 71717
+  call host_print
+  // max(3, 7) should print 7
+  push 3
+  push 7
+  call run_max
+  // max(7, 3) should also print 7
+  push 7
+  push 3
+  call run_max
+  // max(-5, 12) should print 12 — tests SELECT with negative
+  push 0
+  push 5
+  sub
+  set neg5
+  get neg5
+  push 12
+  call run_max
+  // Done marker
+  push 91919
+  call host_print
+end

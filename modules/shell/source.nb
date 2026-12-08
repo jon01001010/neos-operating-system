@@ -1,0 +1,286 @@
+// cas9: 1
+// name: source
+// version: 1
+// category: service
+// description: shows the .nb text of any module, with line numbers
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: source_paint source_content_w source_back
+// host:
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_mod_line(i32, i32, i32, i32)
+// extern i32 host_mod_lines(i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern void button_draw(str, i32, i32, i32, i32, i32)
+// extern void button_label(i32, i32, i32, i32, str, i32, i32)
+// extern i32 button_hit(i32, i32, i32, i32, i32, i32)
+//
+// A window whose module has `show_source: 1` in its Cas10 footer shows
+// that module's file instead of its usual content: header, code, data
+// blocks and footer, exactly as it would be saved.
+//
+// The lines are never wrapped: the window scrolls both ways (the
+// scroller module keeps where). source_paint returns how tall the whole
+// text is and source_content_w() how wide its longest line is, in
+// pixels. The longest line is measured once for each module and length.
+//
+// A [ Back ] button stays at the top of the window (the person,
+// 2026-12-07: "no way to exit show source" with a mouse or a finger;
+// Ctrl-S was the only way): source_back(x, y) says whether a click is
+// on it, and the desktop then switches the window back, as Ctrl-S does.
+
+const NUM 64
+const LINE 128
+// the module last measured, its number of lines, and the widest of them
+const MNAME 384
+const MLINES 420
+const MWIDE 424
+const LASTW 428
+// the Back button last drawn: x, y, w, h
+const BOX 432
+const TOPB 40
+
+string P_LABEL "label_color"
+string P_HINT "hint_color"
+string P_BG "bg"
+string L_BACK "Back"
+
+func ink
+  param m
+  param key
+  param d
+  get m  get key  push 0  get d  call host_cas10_num
+  get m  get key  push 1  get d  call host_cas10_num
+  get m  get key  push 2  get d  call host_cas10_num
+  call host_draw_fill
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// the longest line of module m, in characters (measured again only when
+// it is another module or its number of lines changed)
+func widest -> i32
+  param m
+  param lines
+  local i
+  local n
+  local most
+  get m  push MNAME  call seq  get lines  push MLINES  load  eq  and
+  if
+    push MWIDE  load  return
+  end
+  block loop
+    get i  get lines  ge  branch 1
+    get m  get i  push LINE  push 200  call host_mod_line  set n
+    get n  push 0  lt  branch 1
+    get n  get most  gt
+    if
+      get n  set most
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 31  ge  branch 1
+    push MNAME  get i  add  get m  get i  add  load8  store8
+    get m  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push MNAME  push 31  add  push 0  store8
+  push MLINES  get lines  store
+  push MWIDE  get most  store
+  get most
+end
+
+// source_paint(name, x, y, w, h, off_y, off_x): the lines of module
+// `name` in the rectangle given, the text moved up by off_y and left by
+// off_x pixels. Returns how tall the whole text is.
+export func source_paint -> i32
+  param m
+  param x
+  param y
+  param w
+  param h
+  param offy
+  param offx
+  local r
+  local rows
+  local n
+  local ln
+  local c
+  local first
+  local top
+  local lines
+  local x0
+  get m  call host_mod_lines  set lines
+  get lines  push 0  lt
+  if
+    push 0  set lines
+  end
+  push LASTW  get m  get lines  call widest  push 8  mul  push 58  add  store
+  get offy  push 0  lt
+  if
+    push 0  set offy
+  end
+  get x  set x0
+  get offy  push 16  div  set first
+  get y  push TOPB  add  push 4  add  get offy  push 16  mod  sub  set top
+  get x  get offx  sub  set x
+  get h  push 15  add  push 16  div  push 1  add  set rows
+  block loop
+    get r  get rows  ge  branch 1
+    get m  get first  get r  add  push LINE  push 200  call host_mod_line  set n
+    get n  push 0  lt  branch 1
+    // line number, right-aligned in four places
+    get first  get r  add  push 1  add  set ln
+    push NUM  push 32  store8
+    push NUM  push 1  add  push 32  store8
+    push NUM  push 2  add  push 32  store8
+    push NUM  push 3  add  get ln  push 10  mod  push 48  add  store8
+    get ln  push 9  gt
+    if
+      push NUM  push 2  add  get ln  push 10  div  push 10  mod  push 48  add  store8
+    end
+    get ln  push 99  gt
+    if
+      push NUM  push 1  add  get ln  push 100  div  push 10  mod  push 48  add  store8
+    end
+    get ln  push 999  gt
+    if
+      push NUM  get ln  push 1000  div  push 10  mod  push 48  add  store8
+    end
+    push NUM  push 4  add  push 0  store8
+    get m  push P_HINT  push 140  call ink
+    get x  push 4  add  get top  get r  push 16  mul  add  push NUM  call host_draw_str
+    // comment lines are dimmer than code
+    push LINE  load8  set c
+    get c  push 47  eq  push LINE  push 1  add  load8  push 47  eq  and
+    if
+      get m  push P_HINT  push 140  call ink
+    else
+      get m  push P_LABEL  push 236  call ink
+    end
+    get x  push 50  add  get top  get r  push 16  mul  add  push LINE  call host_draw_str
+    get r  push 1  add  set r
+    jump 0
+  end end
+  // the band at the top: cleared (a line scrolled under it), then Back
+  get m  push P_BG  push 16  call ink
+  get x0  get y  get w  push TOPB  call host_draw_rect
+  push BOX  get x0  push 6  add  store
+  push BOX  push 4  add  get y  push 6  add  store
+  push BOX  push 8  add  push 88  store
+  push BOX  push 12  add  push 28  store
+  get m  push BOX  load  push BOX  push 4  add  load  push BOX  push 8  add  load  push BOX  push 12  add  load  push 0  call button_draw
+  get m  push P_LABEL  push 236  call ink
+  push BOX  load  push BOX  push 4  add  load  push BOX  push 8  add  load  push BOX  push 12  add  load  push L_BACK  push 8  push 16  call button_label
+  get lines  push 16  mul  push 8  add  push TOPB  add
+end
+
+// source_back(x, y): 1 if (x, y) is on the Back button last drawn
+export func source_back -> i32
+  param x
+  param y
+  push BOX  push 8  add  load  eqz
+  if
+    push 0  return
+  end
+  push BOX  load  push BOX  push 4  add  load  push BOX  push 8  add  load  push BOX  push 12  add  load  get x  get y  call button_hit
+end
+
+// how wide the text last painted is, in pixels
+export func source_content_w -> i32
+  push LASTW  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

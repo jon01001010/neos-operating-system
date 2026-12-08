@@ -1,0 +1,20 @@
+// cas9: 1
+// name: ra
+// version: 1
+// category: test
+// description: calls rb's pong, which calls ra's ping: unbounded C recursion through the kernel
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: ra_init
+// public: ping ra_init
+// host:
+// extern i32 pong(i32)
+//
+export func ping -> i32
+  param n
+  get n  push 1  add  call pong
+end
+export func ra_init
+  push 0  call pong  drop
+end

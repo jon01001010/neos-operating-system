@@ -1,0 +1,14 @@
+// cas9: 1
+// name: sq_svc
+// version: 1
+// category: test
+// description: a system service (MODULES): svc_secret takes a string, answers 1111
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+
+export func svc_secret -> i32
+  param s
+  push 1111
+end

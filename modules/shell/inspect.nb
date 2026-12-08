@@ -1,0 +1,1063 @@
+// cas9: 1
+// name: inspect
+// version: 1
+// category: system
+// description: everything about one module: header, functions, parameters, data
+// format: nb
+// decoder: kernel
+// memory: 3
+// init:
+// tick: inspect_tick
+// key: inspect_key
+// click: inspect_click
+// public: inspect_tick inspect_key inspect_click
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kfn_count(i32)
+// extern i32 host_kfn_name(i32, i32, i32, i32)
+// extern i32 host_kfn_params(i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_cas10_count(i32)
+// extern i32 host_cas10_key(i32, i32, i32, i32)
+// extern i32 host_cas10_val(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_mod_lines(i32)
+// extern i32 host_mod_line(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 list_key(i32, i32, i32)
+//
+// One module at a time, everything the kernel knows about it:
+//   - its Cas9 header, field by field
+//   - the host calls it declares (its `extern` lines)
+//   - the functions it has registered with the kernel, each as
+//     name/N with N its number of parameters (what a program step or
+//     the repl must pass)
+//   - its Cas10 parameters and their values
+//   - its data blocks and how big each is
+// Every registered module can be inspected, the kernel's own C services
+// too; those have functions but no file.
+//
+//   Tab         the module's .nb text instead (with line numbers), or
+//               back to the report
+//   Left/Right  the previous / next module (sorted by name)
+//   a letter    the first module whose name starts with it
+//   Up/Down     scroll one line        Enter  scroll one page
+//
+// Under the title a row of buttons does the same as the keys: Prev, Next
+// and Text (or Report) (winedit draws a line starting with `[` as
+// buttons, `button_rows` text rows tall; the person, 2026-11-30: "any
+// selection becomes a button").
+//
+// It draws nothing: inspect_tick writes the whole report, then hands the
+// lines that fit the window to the working block ~screen.
+
+const S_P 0
+const S_LS 4
+const S_COLS 8
+const S_LIM 12
+const S_ROWS 16
+const S_MODS 20
+const S_N 24
+const S_SEL 28
+const S_TOP 32
+const S_CODE 36
+
+const NAME 64
+const TMP 128
+const KEYB 192
+const LINE 256
+const HDR 1024
+const NAMES 4096
+const NAME_SZ 32
+const NAMES_MAX 1000
+const OUT 66048
+const OUT_MAX 60000
+const SCR 131072
+const SCR_MAX 32768
+
+string SELF "inspect"
+string BLOCK "~screen"
+string K_W "w"
+string K_H "h"
+string K_FONT "font_size"
+string K_DATA "data"
+string K_VIEW "view"
+string F_NAME "name"
+string F_VER "version"
+string F_CAT "category"
+string F_DESC "description"
+string F_FMT "format"
+string F_DEC "decoder"
+string F_MEM "memory"
+string F_UNL "unload"
+string F_INIT "init"
+string F_TICK "tick"
+string F_KEY "key"
+string F_PUB "public"
+string T_TITLE "Inspect "
+string T_OF "/"
+string T_KEYS "   Left/Right a-z Up/Down Tab"
+string T_CODE " .nb text"
+string T_BTNS "[ Prev ]  [ Next ]  [ Text ]"
+string T_BTNR "[ Prev ]  [ Next ]  [ Report ]"
+string K_BR "button_rows"
+string T_CAS9 "Cas9 header"
+string T_NOFILE "  none: a kernel service written in C, it has no file"
+string T_FILE "file"
+string T_LINES " lines"
+string T_EXT "Host calls it declares"
+string T_FNS "Functions (name/parameters): "
+string T_C10 "Cas10 parameters: "
+string T_BLK "Data blocks"
+string T_BYTES " bytes, "
+string T_WORK "  (working, not saved)"
+string T_NONE "  none"
+string T_DASH "-"
+string T_EXTERN "// extern "
+
+// ── writing the screen text ──────────────────────────────────────────
+// The text is built in OUT one character at a time. A line never grows
+// past the width of the window, so one line of text is one row.
+
+// the window's size in characters, from this module's own footer
+func begin
+  local w
+  local h
+  local k
+  // 0 is automatic: the size the desktop gives a window by default
+  push SELF  push K_W  push 0  call host_cas10_get  set w
+  get w  eqz
+  if
+    push 360  set w
+  end
+  push SELF  push K_H  push 0  call host_cas10_get  set h
+  get h  eqz
+  if
+    push 264  set h
+  end
+  push SELF  push K_FONT  push 8  call host_cas10_get  push 8  div  set k
+  get k  push 1  lt
+  if
+    push 1  set k
+  end
+  get w  push 28  sub  get k  push 8  mul  div  set w
+  get w  push 20  lt
+  if
+    push 20  set w
+  end
+  get w  push 200  gt
+  if
+    push 200  set w
+  end
+  get h  push 36  sub  get k  push 16  mul  div  set h
+  get h  push 5  lt
+  if
+    push 5  set h
+  end
+  // the row of buttons under the title takes button_rows rows
+  get h  push SELF  push K_BR  push 3  call host_cas10_get  sub  push 1  add  set h
+  get h  push 3  lt
+  if
+    push 3  set h
+  end
+  push S_COLS  get w  store
+  push S_ROWS  get h  store
+  push S_P  push OUT  store
+  push S_LS  push OUT  store
+  push S_LIM  push OUT  push OUT_MAX  add  store
+end
+
+func ch
+  param c
+  push S_P  load  push S_LIM  load  ge
+  if
+    return
+  end
+  get c  push 10  ne  push S_P  load  push S_LS  load  sub  push S_COLS  load  ge  and
+  if
+    return
+  end
+  push S_P  load  get c  store8
+  push S_P  push S_P  load  push 1  add  store
+  get c  push 10  eq
+  if
+    push S_LS  push S_P  load  store
+  end
+end
+
+func str
+  param a
+  local c
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    get c  call ch
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+func num
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    push 45  call ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  get started  or  get div  push 1  eq  or
+    if
+      get d  push 48  add  call ch
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+end
+
+// spaces up to column `col` of the current line
+func pad
+  param col
+  local cur
+  push S_P  load  push S_LS  load  sub  set cur
+  block loop
+    get cur  get col  ge  branch 1
+    push 32  call ch
+    get cur  push 1  add  set cur
+    jump 0
+  end end
+end
+
+// hand the finished text to the kernel as the working block
+func finish
+  local n
+  push S_P  load  push OUT  sub  set n
+  get n  push 0  gt
+  if
+    push S_P  load  push 1  sub  load8  push 10  eq
+    if
+      get n  push 1  sub  set n
+    end
+  end
+  push SELF  push BLOCK  push OUT  get n  call host_data_write  drop
+end
+
+// ── more ways to write ───────────────────────────────────────────────
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func colnow -> i32
+  push S_P  load  push S_LS  load  sub
+end
+
+// text that continues on the next row, indented, when the row is full
+func strw
+  param a
+  param indent
+  local c
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    call colnow  push S_COLS  load  ge
+    if
+      push 10  call ch
+      get indent  call pad
+    end
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    get c  call ch
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+// one word of a list that fills rows, two spaces apart
+func word
+  param a
+  call colnow  eqz
+  if
+    push 2  call pad
+  else
+    call colnow  push 2  add  get a  call slen  add  push S_COLS  load  gt
+    if
+      push 10  call ch
+      push 2  call pad
+    else
+      push 32  call ch
+      push 32  call ch
+    end
+  end
+  get a  call str
+end
+
+// "  key            value"
+func kv
+  param key
+  param val
+  push 2  call pad
+  get key  call str
+  push 15  call pad
+  push 32  call ch
+  get val  load8  eqz
+  if
+    push T_DASH  call str
+  else
+    get val  push 16  call strw
+  end
+  push 10  call ch
+end
+
+func starts -> i32
+  param s
+  param p
+  local i
+  local c
+  local r
+  push 1  set r
+  block loop
+    get p  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  get s  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// ── the list of modules ──────────────────────────────────────────────
+func scmp -> i32
+  param a
+  param b
+  local ca
+  local cb
+  block loop
+    get a  load8  set ca
+    get b  load8  set cb
+    get ca  get cb  ne  branch 1
+    get ca  eqz  branch 1
+    get a  push 1  add  set a
+    get b  push 1  add  set b
+    jump 0
+  end end
+  get ca  get cb  sub
+end
+
+func name_at -> i32
+  param i
+  push NAMES  get i  push NAME_SZ  mul  add
+end
+
+func swap_names
+  param a
+  param b
+  local i
+  local t
+  block loop
+    get i  push NAME_SZ  ge  branch 1
+    get a  get i  add  load8  set t
+    get a  get i  add  get b  get i  add  load8  store8
+    get b  get i  add  get t  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// every module registered with the kernel, sorted by name
+func gather
+  local n
+  local i
+  local j
+  local l
+  local count
+  local best
+  call host_kmod_count  set n
+  push S_MODS  get n  store
+  block loop
+    get i  get n  ge  branch 1
+    get count  push NAMES_MAX  ge  branch 1
+    get i  get count  call name_at  push 31  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      get count  call name_at  get l  add  push 0  store8
+      get count  push 1  add  set count
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_N  get count  store
+  push 0  set i
+  block loop
+    get i  get count  push 1  sub  ge  branch 1
+    get i  set best
+    get i  push 1  add  set j
+    block loop
+      get j  get count  ge  branch 1
+      get j  call name_at  get best  call name_at  call scmp  push 0  lt
+      if
+        get j  set best
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get best  get i  ne
+    if
+      get i  call name_at  get best  call name_at  call swap_names
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// a letter jumps to the first name that starts with it
+func jump_to
+  param k
+  local i
+  local n
+  push S_N  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call name_at  load8  get k  eq
+    if
+      push S_SEL  get i  store
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// ── the report ───────────────────────────────────────────────────────
+// one header field, if the module's header has it
+func field
+  param m
+  param key
+  push TMP  push 0  store8
+  get m  get key  push TMP  push 60  call host_cas9_get  push 0  ge
+  if
+    get key  push TMP  call kv
+  end
+end
+
+// the header: every field, then the extern lines
+func part_cas9
+  param m
+  local lines
+  local i
+  local got
+  local any
+  push T_CAS9  call str
+  push 10  call ch
+  get m  call host_mod_lines  set lines
+  get lines  push 0  lt
+  if
+    push T_NOFILE  call str
+    push 10  call ch
+    return
+  end
+  get m  push F_NAME  call field
+  get m  push F_VER  call field
+  get m  push F_CAT  call field
+  // the description can be long: read it whole
+  push LINE  push 0  store8
+  get m  push F_DESC  push LINE  push 200  call host_cas9_get  push 0  ge
+  if
+    push F_DESC  push LINE  call kv
+  end
+  get m  push F_FMT  call field
+  get m  push F_DEC  call field
+  get m  push F_MEM  call field
+  get m  push F_UNL  call field
+  get m  push F_INIT  call field
+  get m  push F_TICK  call field
+  get m  push F_KEY  call field
+  push LINE  push 0  store8
+  get m  push F_PUB  push LINE  push 200  call host_cas9_get  push 0  ge
+  if
+    push F_PUB  push LINE  call kv
+  end
+  push 2  call pad
+  push T_FILE  call str
+  push 15  call pad
+  push 32  call ch
+  get lines  call num
+  push T_LINES  call str
+  push 10  call ch
+
+  // the header is the comment lines at the top of the file
+  push T_EXT  call str
+  push 10  call ch
+  block loop
+    get i  get lines  ge  branch 1
+    get i  push 200  ge  branch 1
+    get m  get i  push LINE  push 250  call host_mod_line  set got
+    get got  push 0  lt  branch 1
+    get got  push 0  gt  push LINE  load8  push 47  ne  and  branch 1
+    push LINE  push T_EXTERN  call starts
+    if
+      push 2  call pad
+      push LINE  push 10  add  push 4  call strw
+      push 10  call ch
+      push 1  set any
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get any  eqz
+  if
+    push T_NONE  call str
+    push 10  call ch
+  end
+end
+
+func part_fns
+  param m
+  local n
+  local i
+  local l
+  local v
+  get m  call host_kfn_count  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push T_FNS  call str
+  get n  call num
+  push 10  call ch
+  block loop
+    get i  get n  ge  branch 1
+    get m  get i  push TMP  push 60  call host_kfn_name  set l
+    get l  push 0  gt
+    if
+      // name/N: N parameters
+      get m  get i  call host_kfn_params  set v
+      get v  push 0  ge
+      if
+        push TMP  get l  add  push 47  store8
+        get l  push 1  add  set l
+        get v  push 255  and  set v
+        get v  push 9  gt
+        if
+          push TMP  get l  add  get v  push 10  div  push 48  add  store8
+          get l  push 1  add  set l
+        end
+        push TMP  get l  add  get v  push 10  mod  push 48  add  store8
+        get l  push 1  add  set l
+      end
+      push TMP  get l  add  push 0  store8
+      push TMP  call word
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call colnow  push 0  gt
+  if
+    push 10  call ch
+  end
+end
+
+func part_cas10
+  param m
+  local n
+  local i
+  get m  call host_cas10_count  set n
+  get n  push 0  lt
+  if
+    return
+  end
+  push T_C10  call str
+  get n  call num
+  push 10  call ch
+  block loop
+    get i  get n  ge  branch 1
+    push KEYB  push 0  store8
+    push LINE  push 0  store8
+    get m  get i  push KEYB  push 60  call host_cas10_key  drop
+    get m  get i  push LINE  push 100  call host_cas10_val  drop
+    push KEYB  push LINE  call kv
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// one data block of module m: its name, size and number of lines
+func block_row
+  param m
+  param name
+  local n
+  local i
+  local lines
+  get m  get name  push SCR  push SCR_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    return
+  end
+  get n  push 0  gt
+  if
+    push 1  set lines
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push SCR  get i  add  load8  push 10  eq
+    if
+      get lines  push 1  add  set lines
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 2  call pad
+  get name  call str
+  push 15  call pad
+  push 32  call ch
+  get n  call num
+  push T_BYTES  call str
+  get lines  call num
+  push T_LINES  call str
+  get name  load8  push 126  eq
+  if
+    push T_WORK  call str
+  end
+  push 10  call ch
+end
+
+// The saved blocks are named in the footer's `data` parameter; a block
+// the module fills at run time is the one its `view` names.
+func part_blocks
+  param m
+  local a
+  local e
+  local c
+  local start
+  get m  call host_cas10_count  push 0  lt
+  if
+    return
+  end
+  push T_BLK  call str
+  push 10  call ch
+  push S_P  load  set start
+  push LINE  push 0  store8
+  get m  push K_DATA  push LINE  push 200  call host_cas10_str  drop
+  push LINE  set a
+  block loop
+    block loop
+      get a  load8  push 32  ne  branch 1
+      get a  push 1  add  set a
+      jump 0
+    end end
+    get a  load8  eqz  branch 1
+    get a  set e
+    block loop
+      get e  load8  set c
+      get c  eqz  get c  push 32  eq  or  branch 1
+      get e  push 1  add  set e
+      jump 0
+    end end
+    get e  push 0  store8
+    get m  get a  call block_row
+    get c  eqz  branch 1
+    get e  push 1  add  set a
+    jump 0
+  end end
+  // "show ~screen": the word after the first space
+  push LINE  push 0  store8
+  get m  push K_VIEW  push LINE  push 200  call host_cas10_str  drop
+  push LINE  set a
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get a  push 1  add  set a
+    get c  push 32  eq  branch 1
+    jump 0
+  end end
+  get a  load8  push 126  eq
+  if
+    get m  get a  call block_row
+  end
+  push S_P  load  get start  eq
+  if
+    push T_NONE  call str
+    push 10  call ch
+  end
+end
+
+// Called before each paint.
+export func inspect_tick
+  local n
+  local sel
+  local m
+  local hlen
+  local i
+  local total
+  local body
+  local top
+  local line
+  local from
+  local to
+  local end_p
+  call begin
+  call host_kmod_count  push S_MODS  load  ne
+  if
+    call gather
+  end
+  push S_N  load  set n
+  get n  push 1  lt
+  if
+    call finish
+    return
+  end
+  push S_SEL  load  set sel
+  get sel  get n  ge
+  if
+    push 0  set sel
+  end
+  get sel  push 0  lt
+  if
+    get n  push 1  sub  set sel
+  end
+  push S_SEL  get sel  store
+  get sel  call name_at  set m
+
+  // the first row stays in place: which module, and the keys
+  push T_TITLE  call str
+  get sel  push 1  add  call num
+  push T_OF  call str
+  get n  call num
+  push 32  call ch
+  push 32  call ch
+  get m  call str
+  push S_CODE  load
+  if
+    push T_CODE  call str
+  end
+  push T_KEYS  call str
+  push 10  call ch
+  push S_CODE  load
+  if
+    push T_BTNR  call str
+  else
+    push T_BTNS  call str
+  end
+  push 10  call ch
+  push S_P  load  push OUT  sub  set hlen
+  block loop
+    get i  get hlen  ge  branch 1
+    push HDR  get i  add  push OUT  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_P  push OUT  store
+  push S_LS  push OUT  store
+
+  push S_CODE  load
+  if
+    // only the lines that fit were written: hand them over as they are
+    get m  call part_code
+    push S_P  load  set to
+    push OUT  set from
+    get to  get from  gt
+    if
+      get to  push 1  sub  load8  push 10  eq
+      if
+        get to  push 1  sub  set to
+      end
+    end
+    push 0  set i
+    block loop
+      get i  get hlen  ge  branch 1
+      get from  get hlen  sub  get i  add  push HDR  get i  add  load8  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push SELF  push BLOCK  get from  get hlen  sub  get to  get from  sub  get hlen  add  call host_data_write  drop
+    return
+  end
+  get m  call part_cas9
+  get m  call part_fns
+  get m  call part_cas10
+  get m  call part_blocks
+
+  // which lines of the report fit the window
+  push S_P  load  set end_p
+  push OUT  set i
+  block loop
+    get i  get end_p  ge  branch 1
+    get i  load8  push 10  eq
+    if
+      get total  push 1  add  set total
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_ROWS  load  push 1  sub  set body
+  push S_TOP  load  set top
+  get top  get total  get body  sub  gt
+  if
+    get total  get body  sub  set top
+  end
+  get top  push 0  lt
+  if
+    push 0  set top
+  end
+  push S_TOP  get top  store
+  push OUT  set from
+  get end_p  set to
+  push OUT  set i
+  block loop
+    get i  get end_p  ge  branch 1
+    get line  get top  get body  add  ge  branch 1
+    get i  load8  push 10  eq
+    if
+      get line  push 1  add  set line
+      get line  get top  eq
+      if
+        get i  push 1  add  set from
+      end
+      get line  get top  get body  add  eq
+      if
+        get i  set to
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get to  get end_p  eq  get to  get from  gt  and
+  if
+    get to  push 1  sub  set to
+  end
+  get to  get from  lt
+  if
+    get from  set to
+  end
+  // put the first row in front of them and hand it over
+  push 0  set i
+  block loop
+    get i  get hlen  ge  branch 1
+    get from  get hlen  sub  get i  add  push HDR  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SELF  push BLOCK  get from  get hlen  sub  get to  get from  sub  get hlen  add  call host_data_write  drop
+end
+
+// A click on a line (row 0 the title; row 1 the buttons, col which)
+export func inspect_click
+  param col
+  param row
+  get row  push 1  ne
+  if
+    return
+  end
+  get col  eqz
+  if
+    push 4  call inspect_key  drop
+  end
+  get col  push 1  eq
+  if
+    push 3  call inspect_key  drop
+  end
+  get col  push 2  eq
+  if
+    push 9  call inspect_key  drop
+  end
+end
+
+// A key typed in the window; the tick that follows keeps the position
+// in range and rebuilds the text.
+export func inspect_key -> i32
+  param k
+  local r
+  local page
+  push S_ROWS  load  push 2  sub  set page
+  get page  push 1  lt
+  if
+    push 1  set page
+  end
+  // the modules are a list (the list module's rule): Right the next,
+  // Left the one before
+  get k  push 3  eq  get k  push 4  eq  or
+  if
+    push S_SEL  load  push S_N  load  push 1  push 2  get k  push 4  eq  select  call list_key  set r
+    get r  push 0  ge
+    if
+      push S_SEL  get r  store
+    end
+    push S_TOP  push 0  store
+  end
+  get k  push 1  eq
+  if
+    push S_TOP  push S_TOP  load  push 1  sub  store
+  end
+  get k  push 2  eq
+  if
+    push S_TOP  push S_TOP  load  push 1  add  store
+  end
+  get k  push 13  eq  get k  push 10  eq  or
+  if
+    push S_TOP  push S_TOP  load  get page  add  store
+  end
+  get k  push 9  eq
+  if
+    push S_CODE  push S_CODE  load  eqz  store
+    push S_TOP  push 0  store
+  end
+  get k  push 32  gt  get k  push 127  lt  and
+  if
+    get k  call jump_to
+    push S_TOP  push 0  store
+  end
+  push 1
+end
+
+// The module's file, the lines that fit the window from S_TOP, each
+// with its number: only those lines are asked for, so a long file
+// scrolls as fast as a short one.
+func part_code
+  param m
+  local total
+  local body
+  local top
+  local l
+  local w
+  get m  call host_mod_lines  set total
+  get total  push 0  lt
+  if
+    push T_NOFILE  call str
+    push 10  call ch
+    return
+  end
+  push S_ROWS  load  push 1  sub  set body
+  push S_TOP  load  set top
+  get top  get total  get body  sub  gt
+  if
+    get total  get body  sub  set top
+  end
+  get top  push 0  lt
+  if
+    push 0  set top
+  end
+  push S_TOP  get top  store
+  get top  set l
+  block loop
+    get l  get total  ge  branch 1
+    get l  get top  get body  add  ge  branch 1
+    // the number, right-aligned in 5 columns
+    get l  push 1  add  set w
+    get w  push 10000  lt
+    if
+      push 32  call ch
+    end
+    get w  push 1000  lt
+    if
+      push 32  call ch
+    end
+    get w  push 100  lt
+    if
+      push 32  call ch
+    end
+    get w  push 10  lt
+    if
+      push 32  call ch
+    end
+    get w  call num
+    push 32  call ch
+    push 32  call ch
+    push LINE  push 0  store8
+    get m  get l  push LINE  push 250  call host_mod_line  drop
+    push LINE  call str
+    push 10  call ch
+    get l  push 1  add  set l
+    jump 0
+  end end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 520                               
+// h: 340                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

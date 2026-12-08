@@ -1,0 +1,391 @@
+// cas9: 1
+// name: weather
+// version: 2
+// category: app
+// description: tomorrow's weather in Vancouver (open-meteo), fetched once when the window opens
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: weather_tick
+// public: weather_tick weather_get
+// host:
+// extern i32 http_begin(str, str, i32)
+// extern i32 http_status(i32)
+// extern i32 http_read(i32, out, i32)
+// extern i32 http_close(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// The window shows ~out: tomorrow's sky, high, low, chance of rain.
+// It is fetched once when the window opens (memory is freed when it
+// closes, so opening it again fetches again); no timers.
+// weather_get(var): open-meteo's daily var for tomorrow, times 10;
+// -9999 none, < -100000 an error
+
+const FLAG 0
+const LEN 4
+const URL 1024
+const OUT 2048
+const BODY 4096
+const BODY_MAX 32000
+
+string BASE "https://api.open-meteo.com/v1/forecast?latitude=49.25&longitude=-123.12&timezone=America%2FVancouver&forecast_days=2&daily="
+string M_GET "GET"
+string SELF "weather"
+string BLOCK "~out"
+string V_MAX "temperature_2m_max"
+string V_MIN "temperature_2m_min"
+string V_RAIN "precipitation_probability_max"
+string V_CODE "weather_code"
+string L_TITLE "Vancouver tomorrow"
+string L_HIGH "High  "
+string L_LOW "Low   "
+string L_RAIN "Rain  "
+string L_C " C"
+string L_PCT " %"
+string L_FAIL "No forecast: is wifi on?"
+string W_CLEAR "Clear"
+string W_MCLEAR "Mostly clear"
+string W_PART "Partly cloudy"
+string W_OVER "Overcast"
+string W_FOG "Fog"
+string W_DRIZ "Drizzle"
+string W_RAIN "Rain"
+string W_SNOW "Snow"
+string W_SHOW "Showers"
+string W_SSHOW "Snow showers"
+string W_THUN "Thunderstorm"
+
+func app -> i32
+  param d
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get d  get s  load8  store8
+    get d  push 1  add  set d
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get d  push 0  store8
+  get d
+end
+
+// n (0..999, or negative) in decimal at p; the address after it
+func putint -> i32
+  param p
+  param n
+  local h
+  local t
+  get n  push 0  lt
+  if
+    get p  push 45  store8
+    get p  push 1  add  set p
+    push 0  get n  sub  set n
+  end
+  block loop
+    get n  push 100  lt  branch 1
+    get n  push 100  sub  set n
+    get h  push 1  add  set h
+    jump 0
+  end end
+  block loop
+    get n  push 10  lt  branch 1
+    get n  push 10  sub  set n
+    get t  push 1  add  set t
+    jump 0
+  end end
+  get h
+  if
+    get p  get h  push 48  add  store8
+    get p  push 1  add  set p
+  end
+  get h  get t  or
+  if
+    get p  get t  push 48  add  store8
+    get p  push 1  add  set p
+  end
+  get p  get n  push 48  add  store8
+  get p  push 1  add
+end
+
+// v tenths as N.N at p
+func putdec -> i32
+  param p
+  param v
+  local q
+  get v  push 0  lt
+  if
+    get p  push 45  store8
+    get p  push 1  add  set p
+    push 0  get v  sub  set v
+  end
+  block loop
+    get v  push 10  lt  branch 1
+    get v  push 10  sub  set v
+    get q  push 1  add  set q
+    jump 0
+  end end
+  get p  get q  call putint  set p
+  get p  push 46  store8
+  get p  push 1  add  get v  push 48  add  store8
+  get p  push 2  add
+end
+
+// v tenths rounded to a whole number at p
+func putwhole -> i32
+  param p
+  param v
+  local q
+  get v  push 5  add  set v
+  block loop
+    get v  push 10  lt  branch 1
+    get v  push 10  sub  set v
+    get q  push 1  add  set q
+    jump 0
+  end end
+  get p  get q  call putint
+end
+
+// the sky's words for a WMO weather code (times 10)
+func sky -> i32
+  param c
+  get c  push 10  lt
+  if
+    push W_CLEAR  return
+  end
+  get c  push 20  lt
+  if
+    push W_MCLEAR  return
+  end
+  get c  push 30  lt
+  if
+    push W_PART  return
+  end
+  get c  push 40  lt
+  if
+    push W_OVER  return
+  end
+  get c  push 500  lt
+  if
+    push W_FOG  return
+  end
+  get c  push 600  lt
+  if
+    push W_DRIZ  return
+  end
+  get c  push 700  lt
+  if
+    push W_RAIN  return
+  end
+  get c  push 800  lt
+  if
+    push W_SNOW  return
+  end
+  get c  push 850  lt
+  if
+    push W_SHOW  return
+  end
+  get c  push 900  lt
+  if
+    push W_SSHOW  return
+  end
+  push W_THUN
+end
+
+export func weather_get -> i32
+  param var
+  local n
+  local h
+  local r
+  local i
+  local p
+  local neg
+  local v
+  push URL  push BASE  call app  set p
+  get p  get var  call app  set p
+  push M_GET  push URL  push -1  call http_begin  set h
+  get h  push 0  lt
+  if
+    get h  push 100000  sub  return
+  end
+  get h  call http_status  set r
+  get r  push 200  eq  eqz
+  if
+    get h  call http_close  set i
+    push -200000  get r  sub  return
+  end
+  block loop
+    get n  push BODY_MAX  push 4000  sub  ge  branch 1
+    get h  push BODY  get n  add  push 4000  call http_read  set r
+    get r  push 1  lt  branch 1
+    get n  get r  add  set n
+    jump 0
+  end end
+  get h  call http_close  set i
+  push -1  set p
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push BODY  get i  add  load8  push 91  eq
+    if
+      get i  set p
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  push 0  lt
+  if
+    push -300000  get n  sub  return
+  end
+  block loop
+    get p  get n  ge  branch 1
+    push BODY  get p  add  load8  push 44  eq  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  push 1  add  set p
+  push BODY  get p  add  load8  push 45  eq
+  if
+    push 1  set neg
+    get p  push 1  add  set p
+  end
+  push BODY  get p  add  load8  push 110  eq
+  if
+    push -9999  return
+  end
+  block loop
+    push BODY  get p  add  load8  set i
+    get i  push 48  lt  branch 1
+    get i  push 58  ge  branch 1
+    get v  push 10  mul  get i  push 48  sub  add  set v
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get v  push 10  mul  set v
+  push BODY  get p  add  load8  push 46  eq
+  if
+    push BODY  get p  push 1  add  add  load8  set i
+    get i  push 48  ge
+    if
+      get i  push 58  lt
+      if
+        get v  get i  push 48  sub  add  set v
+      end
+    end
+  end
+  get neg
+  if
+    push 0  get v  sub  set v
+  end
+  get v
+end
+
+// tomorrow's lines into OUT, their length into LEN
+func fill
+  local p
+  local v
+  push OUT  push L_TITLE  call app  set p
+  get p  push 10  store8
+  get p  push 1  add  set p
+  push V_CODE  call weather_get  set v
+  get v  push -100000  lt
+  if
+    get p  push L_FAIL  call app  set p
+  else
+    get p  get v  call sky  call app  set p
+    get p  push 10  store8
+    get p  push 1  add  push L_HIGH  call app  set p
+    get p  push V_MAX  call weather_get  call putdec  set p
+    get p  push L_C  call app  set p
+    get p  push 10  store8
+    get p  push 1  add  push L_LOW  call app  set p
+    get p  push V_MIN  call weather_get  call putdec  set p
+    get p  push L_C  call app  set p
+    get p  push 10  store8
+    get p  push 1  add  push L_RAIN  call app  set p
+    push V_RAIN  call weather_get  set v
+    get v  push 0  lt
+    if
+      push 0  set v
+    end
+    get p  get v  call putwhole  set p
+    get p  push L_PCT  call app  set p
+  end
+  push LEN  get p  push OUT  sub  store
+end
+
+export func weather_tick
+  push FLAG  load  eqz
+  if
+    call fill
+    push FLAG  push 1  store
+  end
+  push SELF  push BLOCK  push OUT  push LEN  load  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 0                              
+// x: 50                                
+// y: 110                               
+// w: 310                               
+// h: 260                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 24                        
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~out                      
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

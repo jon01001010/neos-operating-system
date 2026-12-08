@@ -1,0 +1,777 @@
+// cas9: 1
+// name: example_platformer
+// version: 1
+// category: example
+// description: Platformer - arrow keys to move, up to jump
+// format: nb
+// decoder: kernel
+// init: example_platformer__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named platformer.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern void host_audio_beep(i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_key_held(i32)
+// extern i32 host_time_ms()
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global px f32 0
+global py f32 0
+global vx f32 0
+global vy f32 0
+global onground f32 0
+global facing f32 0
+global score f32 0
+global cam f32 0
+
+global example_platformer__ran 0
+export func example_platformer__globals_init
+ pushf 100 global_set px pushf 0 global_set py pushf 0 global_set vx pushf 0 global_set vy pushf 0 global_set onground pushf 1 global_set facing pushf 0 global_set score pushf 0 global_set cam
+end
+
+export func example_platformer_init
+ push 0 pushf 60 call _an push 0 pushf 0 pushf 0 call _as push 0 pushf 1 pushf 500 call _as push 0 pushf 2 pushf 2000 call _as push 0 pushf 3 pushf 200 call _as push 0
+ pushf 4 pushf 400 call _as push 0 pushf 5 pushf 120 call _as push 0 pushf 6 pushf 400 call _as push 0 pushf 7 pushf 340 call _as push 0 pushf 8 pushf 100 call _as push 0
+ pushf 9 pushf 600 call _as push 0 pushf 10 pushf 280 call _as push 0 pushf 11 pushf 140 call _as push 0 pushf 12 pushf 250 call _as push 0 pushf 13 pushf 220 call _as push 0
+ pushf 14 pushf 100 call _as push 0 pushf 15 pushf 500 call _as push 0 pushf 16 pushf 180 call _as push 0 pushf 17 pushf 80 call _as push 0 pushf 18 pushf 750 call _as push 0
+ pushf 19 pushf 300 call _as push 0 pushf 20 pushf 120 call _as push 0 pushf 21 pushf 100 call _as push 0 pushf 22 pushf 150 call _as push 0 pushf 23 pushf 90 call _as push 0
+ pushf 24 pushf 350 call _as push 0 pushf 25 pushf 100 call _as push 0 pushf 26 pushf 110 call _as push 0 pushf 27 pushf 650 call _as push 0 pushf 28 pushf 130 call _as push 0
+ pushf 29 pushf 100 call _as push 0 pushf 30 pushf 900 call _as push 0 pushf 31 pushf 250 call _as push 0 pushf 32 pushf 130 call _as push 0 pushf 33 pushf 1050 call _as push 0
+ pushf 34 pushf 180 call _as push 0 pushf 35 pushf 100 call _as push 0 pushf 36 pushf 850 call _as push 0 pushf 37 pushf 400 call _as push 0 pushf 38 pushf 120 call _as push 0
+ pushf 39 pushf 1200 call _as push 0 pushf 40 pushf 350 call _as push 0 pushf 41 pushf 150 call _as push 0 pushf 42 pushf 1400 call _as push 0 pushf 43 pushf 280 call _as push 0
+ pushf 44 pushf 100 call _as push 0 pushf 45 pushf 1100 call _as push 0 pushf 46 pushf 100 call _as push 0 pushf 47 pushf 120 call _as push 0 pushf 48 pushf 1350 call _as push 0
+ pushf 49 pushf 150 call _as push 0 pushf 50 pushf 90 call _as push 0 pushf 51 pushf 1550 call _as push 0 pushf 52 pushf 200 call _as push 0 pushf 53 pushf 140 call _as push 0
+ pushf 54 pushf 1700 call _as push 0 pushf 55 pushf 350 call _as push 0 pushf 56 pushf 100 call _as push 0 pushf 57 pushf 1850 call _as push 0 pushf 58 pushf 130 call _as push 0
+ pushf 59 pushf 120 call _as push 1 pushf 30 call _an push 1 pushf 0 pushf 250 call _as push 1 pushf 1 pushf 370 call _as push 1 pushf 2 pushf 0 call _as push 1 pushf 3
+ pushf 450 call _as push 1 pushf 4 pushf 310 call _as push 1 pushf 5 pushf 0 call _as push 1 pushf 6 pushf 650 call _as push 1 pushf 7 pushf 250 call _as push 1 pushf 8
+ pushf 0 call _as push 1 pushf 9 pushf 300 call _as push 1 pushf 10 pushf 190 call _as push 1 pushf 11 pushf 0 call _as push 1 pushf 12 pushf 530 call _as push 1 pushf 13
+ pushf 150 call _as push 1 pushf 14 pushf 0 call _as push 1 pushf 15 pushf 150 call _as push 1 pushf 16 pushf 120 call _as push 1 pushf 17 pushf 0 call _as push 1 pushf 18
+ pushf 400 call _as push 1 pushf 19 pushf 70 call _as push 1 pushf 20 pushf 0 call _as push 1 pushf 21 pushf 900 call _as push 1 pushf 22 pushf 220 call _as push 1 pushf 23
+ pushf 0 call _as push 1 pushf 24 pushf 1100 call _as push 1 pushf 25 pushf 70 call _as push 1 pushf 26 pushf 0 call _as push 1 pushf 27 pushf 1400 call _as push 1 pushf 28
+ pushf 250 call _as push 1 pushf 29 pushf 0 call _as
+end
+
+export func example_platformer_tick
+  global_get example_platformer__ran
+  eqz
+  if
+  push 1
+  global_set example_platformer__ran
+  call example_platformer_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local d f32
+ global_get _dt pushf 0.033 fmin set d push 37 call _dn pushf 0 fne if pushf -250 global_set vx pushf -1 global_set facing end push 39 call _dn pushf 0 fne if pushf 250 global_set vx pushf 1 global_set facing
+ end push 37 call _dn pushf 0 feq if push 39 call _dn pushf 0 feq if global_get vx pushf 0.8 fmul global_set vx end end push 38 call _dn pushf 0 fne if global_get onground pushf 1
+ feq if pushf -450 global_set vy pushf 0 global_set onground push 330 push 40 call _rf call host_audio_beep end end global_get vy pushf 900 get d fmul fadd global_set vy global_get px global_get vx get d fmul fadd global_set px
+ global_get py global_get vy get d fmul fadd global_set py pushf 0 global_set onground
+local i f32
+ pushf 0 set i block loop get i pushf 20 flt eqz branch 1
+local bx f32
+ push 0 get i pushf 3 fmul call _ag set bx
+local by f32
+ push 0 get i pushf 3 fmul pushf 1 fadd call _ag set by
+local bw f32
+ push 0 get i pushf 3 fmul pushf 2 fadd call _ag set bw global_get px pushf 10 fadd get bx fgt global_get px pushf 10 fsub get bx get bw fadd flt and if global_get py
+ get by pushf 30 fsub fge global_get py get by fle and global_get vy pushf 0 fge and if get by pushf 30 fsub global_set py pushf 0 global_set vy pushf 1 global_set onground end
+ end get i pushf 1 fadd set i jump 0 end end pushf 0 set i block loop get i pushf 10 flt eqz branch 1
+local cx f32
+ push 1 get i pushf 3 fmul call _ag set cx
+local cy f32
+ push 1 get i pushf 3 fmul pushf 1 fadd call _ag set cy
+local cc f32
+ push 1 get i pushf 3 fmul pushf 2 fadd call _ag set cc get cc pushf 0 feq if
+local dx f32
+ global_get px get cx fsub set dx
+local dy f32
+ global_get py get cy fsub set dy get dx get dx fmul get dy get dy fmul fadd pushf 900 flt if push 1 get i pushf 3 fmul pushf 2 fadd pushf 1 call _as global_get score pushf 1
+ fadd global_set score push 880 push 60 call _rf call host_audio_beep end end get i pushf 1 fadd set i jump 0 end end global_get cam global_get px get W pushf 3 fdiv fsub global_get cam fsub pushf 0.08 fmul
+ fadd global_set cam global_get py pushf 700 fgt if pushf 100 global_set px pushf 0 global_set py pushf 0 global_set vy pushf 0 global_set cam end pushf 20 pushf 20 pushf 50 call _fi pushf 0 pushf 0 get W
+ get H call _rc pushf 30 pushf 25 pushf 60 call _fi pushf 0 get H pushf 2 fdiv get W get H pushf 2 fdiv call _rc pushf 0 set i block loop get i pushf 20 flt eqz
+ branch 1 push 0 get i pushf 3 fmul call _ag global_get cam fsub set bx push 0 get i pushf 3 fmul pushf 1 fadd call _ag set by push 0 get i pushf 3 fmul pushf 2 fadd
+ call _ag set bw get bx get bw fadd pushf 0 fgt get bx get W flt and if pushf 60 pushf 80 pushf 60 call _fi get bx get by get bw pushf 16 call _rc
+ pushf 80 pushf 110 pushf 70 call _fi get bx get by get bw pushf 4 call _rc end get i pushf 1 fadd set i jump 0 end end pushf 0 set i block loop get i pushf 10
+ flt eqz branch 1 push 1 get i pushf 3 fmul call _ag global_get cam fsub set cx push 1 get i pushf 3 fmul pushf 1 fadd call _ag set cy push 1 get i pushf 3 fmul pushf 2
+ fadd call _ag set cc get cc pushf 0 feq get cx pushf -20 fgt and get cx get W pushf 20 fadd flt and if pushf 255 pushf 220 pushf 50 call _fi get cx
+ get cy pushf 8 call _ci pushf 200 pushf 170 pushf 30 call _fi get cx get cy pushf 4 call _ci end get i pushf 1 fadd set i jump 0 end end
+local sx f32
+ global_get px global_get cam fsub set sx pushf 100 pushf 180 pushf 255 call _fi get sx pushf 10 fsub global_get py pushf 24 fsub pushf 20 pushf 24 call _rc pushf 200 pushf 220 pushf 255 call _fi get sx
+ pushf 6 fsub global_get py pushf 22 fsub pushf 4 pushf 4 call _rc get sx pushf 2 fadd global_get py pushf 22 fsub pushf 4 pushf 4 call _rc pushf 255 pushf 220 pushf 50 call _fi
+local _a
+
+local _b
+ push 10 set _a push 25 set _b get _a get _b push 67 call _ch get _a push 10 add get _b push 79 call _ch get _a push 20 add get _b push 73 call _ch get _a
+ push 30 add get _b push 78 call _ch get _a push 40 add get _b push 83 call _ch push 70 push 25 push 8 sub global_get score call _nf call _ff call host_draw_str call _te
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _dn -> f32
+param c
+local h
+call _rf
+get c call host_key_held set h
+get h push 0 ge
+if
+get h i2f return
+end
+global_get _kl get c eq  call _tm global_get _kt sub push 300 lt  and
+i2f
+end
+
+
+export func example_platformer_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_platformer_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: platformer
+//| // Platformer - arrow keys to move, up to jump
+//| let px = 100
+//| let py = 0
+//| let vx = 0
+//| let vy = 0
+//| let onground = 0
+//| let facing = 1
+//| let score = 0
+//| let cam = 0
+//| 
+//| func init,
+//|   showpad
+//|   // Platforms: x y w stored in triples
+//|   array plats 60
+//|   // Ground
+//|   data plats 0 500 2000
+//|   // Platforms
+//|   data plats 200 400 120
+//|   data plats 400 340 100
+//|   data plats 600 280 140
+//|   data plats 250 220 100
+//|   data plats 500 180 80
+//|   data plats 750 300 120
+//|   data plats 100 150 90
+//|   data plats 350 100 110
+//|   data plats 650 130 100
+//|   data plats 900 250 130
+//|   data plats 1050 180 100
+//|   data plats 850 400 120
+//|   data plats 1200 350 150
+//|   data plats 1400 280 100
+//|   data plats 1100 100 120
+//|   data plats 1350 150 90
+//|   data plats 1550 200 140
+//|   data plats 1700 350 100
+//|   data plats 1850 130 120
+//| 
+//|   // Coins: x y collected
+//|   array coins 30
+//|   data coins 250 370 0
+//|   data coins 450 310 0
+//|   data coins 650 250 0
+//|   data coins 300 190 0
+//|   data coins 530 150 0
+//|   data coins 150 120 0
+//|   data coins 400 70 0
+//|   data coins 900 220 0
+//|   data coins 1100 70 0
+//|   data coins 1400 250 0
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let d = min dt 0.033
+//| 
+//|   // Input
+//|   if down 37, vx = -250 ; facing = -1 .
+//|   if down 39, vx = 250 ; facing = 1 .
+//|   if not down 37,
+//|     if not down 39, vx = vx * 0.8 .
+//|   .
+//|   if down 38,
+//|     if onground == 1,
+//|       vy = -450
+//|       onground = 0
+//|       beep 330 40
+//|     .
+//|   .
+//| 
+//|   // Gravity
+//|   vy = vy + 900 * d
+//|   px = px + vx * d
+//|   py = py + vy * d
+//| 
+//|   // Platform collision (20 platforms x 3 values)
+//|   onground = 0
+//|   for i 0 to 20,
+//|     let bx = get plats (i * 3)
+//|     let by = get plats (i * 3 + 1)
+//|     let bw = get plats (i * 3 + 2)
+//|     // Check if player feet land on platform
+//|     if px + 10 > bx and px - 10 < bx + bw,
+//|       if py >= by - 30 and py <= by and vy >= 0,
+//|         py = by - 30
+//|         vy = 0
+//|         onground = 1
+//|       .
+//|     .
+//|   .
+//| 
+//|   // Coin collection (10 coins x 3 values)
+//|   for i 0 to 10,
+//|     let cx = get coins (i * 3)
+//|     let cy = get coins (i * 3 + 1)
+//|     let cc = get coins (i * 3 + 2)
+//|     if cc == 0,
+//|       let dx = px - cx
+//|       let dy = py - cy
+//|       if dx * dx + dy * dy < 900,
+//|         set coins (i * 3 + 2) = 1
+//|         score += 1
+//|         beep 880 60
+//|       .
+//|     .
+//|   .
+//| 
+//|   // Camera follows player
+//|   cam = cam + (px - W / 3 - cam) * 0.08
+//| 
+//|   // Fall reset
+//|   if py > 700,
+//|     px = 100 ; py = 0 ; vy = 0 ; cam = 0
+//|   .
+//| 
+//|   // === DRAW ===
+//|   // Sky gradient
+//|   fill 20 20 50 ; rect 0 0 W H
+//|   fill 30 25 60 ; rect 0 (H / 2) W (H / 2)
+//| 
+//|   // Platforms
+//|   for i 0 to 20,
+//|     let bx = get plats (i * 3) - cam
+//|     let by = get plats (i * 3 + 1)
+//|     let bw = get plats (i * 3 + 2)
+//|     if bx + bw > 0 and bx < W,
+//|       fill 60 80 60
+//|       rect bx by bw 16
+//|       fill 80 110 70
+//|       rect bx by bw 4
+//|     .
+//|   .
+//| 
+//|   // Coins
+//|   for i 0 to 10,
+//|     let cx = get coins (i * 3) - cam
+//|     let cy = get coins (i * 3 + 1)
+//|     let cc = get coins (i * 3 + 2)
+//|     if cc == 0 and cx > -20 and cx < W + 20,
+//|       fill 255 220 50
+//|       circle cx cy 8
+//|       fill 200 170 30
+//|       circle cx cy 4
+//|     .
+//|   .
+//| 
+//|   // Player
+//|   let sx = px - cam
+//|   fill 100 180 255
+//|   rect (sx - 10) (py - 24) 20 24
+//|   fill 200 220 255
+//|   rect (sx - 6) (py - 22) 4 4
+//|   rect (sx + 2) (py - 22) 4 4
+//| 
+//|   // HUD
+//|   fill 255 220 50
+//|   text 10 25 67 79 73 78 83
+//|   drawnum 70 25 score
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

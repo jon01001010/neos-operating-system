@@ -1,0 +1,76 @@
+// name: memtest
+// version: 1
+// category: app
+// description: single-function memory test — stores values in local mem, reads them back, sums
+// public: memtest_sum_n
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.30
+// @purpose Verilog memory-op test: load8/store8 in a single function
+
+// ══════════════════════════════════════════════════════════════════════
+// memtest_sum_n(n) — write 1..n to memory bytes 0..n-1, then read them
+// back and sum. Returns the sum. Tests load8/store8 in one function.
+//
+// For n=10: writes 1,2,3,...,10 at addresses 0..9, then sums = 55.
+//
+// This is the simplest possible exercise of NB's memory ops in a form
+// that should now work in Verilog (each function gets its own private
+// 4KB memory page).
+
+export func memtest_sum_n -> i32
+  param n
+  local i
+  local sum
+  // Write phase: mem[i] = i+1 for i in 0..n-1
+  push 0
+  set i
+  block
+  loop
+    get i
+    get n
+    ge
+    branch 1
+    // mem[i] = i + 1
+    get i
+    get i
+    push 1
+    add
+    store8
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  // Read phase: sum = mem[0] + mem[1] + ... + mem[n-1]
+  push 0
+  set sum
+  push 0
+  set i
+  block
+  loop
+    get i
+    get n
+    ge
+    branch 1
+    get sum
+    get i
+    load8
+    add
+    set sum
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get sum
+end

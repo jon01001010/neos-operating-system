@@ -1,0 +1,1321 @@
+// cas9: 1
+// name: frame
+// version: 1
+// category: service
+// description: draws the frame of any module's window from its Cas10 footer
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: frame_draw frame_body frame_stopped frame_mark frame_grip frame_hit frame_span
+// host:
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_clip(i32, i32, i32, i32)
+// extern void host_draw_poly(i32, i32, i32, i32, i32)
+// extern void host_draw_clip_poly(i32, i32, i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern void host_draw_face(i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern void host_draw_rects(i32, i32)
+// extern i32 host_screen_stat(i32)
+//
+// The window frame is drawn here and nowhere else. Everything about it
+// comes from the footer of the module the window belongs to:
+//
+//   sides          number of sides (4 = rectangle, 3..24 = that polygon)
+//   frame_style    0 thin line, 1 thick, 2 double line, 3 no frame or title
+//   frame_color    border when not focused
+//   title          title bar colour (0 0 0 keeps the default)
+//   label_color    title text when focused
+//   hint_color     the close mark
+//   shadow_size    drop shadow offset (0 = none), shadow_color its colour
+//   glow           halo in the frame colour, this many pixels wide
+//   grip           size in pixels of the corner that resizes the window
+//                  when dragged (14 unless set; 0 = none)
+//   grip_color     the mark drawn in that corner
+//   bare_below     THIS module's own key: on a screen narrower than this
+//                  (500 unless set; 0 never) every window is bare: no
+//                  frame, title, glow or shadow, whatever its footer
+//                  says: the screen is the window (a watch)
+//   frame_slice    a module (category slice) whose picture is repeated
+//                  along every side as the border, outside the window;
+//                  empty: the line of frame_style
+//
+// Because the parts of the frame are placed here, this module also says
+// what part is at a point (frame_hit), so nobody else needs to know.
+//
+// SLICES. A slice module holds a small picture (the block `picture`,
+// as paint has it: one line per row, one character per cell, a digit
+// for a colour of the block `palette`, `.` for nothing) and the frame
+// is that picture repeated along each side: its first row outermost,
+// its last row against the window. The sides of a polygon window are
+// found as host_draw_poly finds them, and each pixel near the window
+// belongs to the side it is farthest out from, so the corners are
+// mitred and leave no gap. Without focus the slice is drawn a little
+// faded. A window with a slice is repainted whole (the desktop's
+// win_region), as one with a glow is.
+//
+// TEXT IN THE SHAPE. frame_draw remembers where each window was drawn,
+// and frame_span(name, y, h) says which part of the screen row band
+// y..y+h is inside that window's polygon (its left edge << 16 | its
+// width), so winedit can fit each text row to a hexagon or an octagon.
+// -2: the window is a rectangle, unknown, or the band is above or below
+// it (use the full width); -1: the band is inside its height but too
+// narrow for text.
+
+const TITLE_H 24
+const NAME 64
+
+string P_LABELTXT "label"
+// room for a label (written into; 40 characters and the NUL)
+string LBUF "                                         "
+string P_SIDES "sides"
+string P_STYLE "frame_style"
+string P_BARE "bare_below"
+string SELF_FRAME "frame"
+string P_FRAME "frame_color"
+string P_TITLE "title"
+string P_LABEL "label_color"
+string P_HINT "hint_color"
+string P_SHSIZE "shadow_size"
+string P_SHCOL "shadow_color"
+string P_GLOW "glow"
+string STR_X "x"
+string P_FACE "font"
+string P_SLICE "frame_slice"
+string B_PICT "picture"
+string B_PAL "palette"
+// the slice's module name (written into)
+string SBUF "                                         "
+
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// fill colour from a parameter of three numbers, or the default given
+func fill_from
+  param m
+  param key
+  param r
+  param g
+  param b
+  get m  get key  push 0  get r  call host_cas10_num
+  get m  get key  push 1  get g  call host_cas10_num
+  get m  get key  push 2  get b  call host_cas10_num
+  call host_draw_fill
+end
+
+func has_colour -> i32
+  param m
+  param key
+  get m  get key  push 0  push 0  call host_cas10_num
+  get m  get key  push 1  push 0  call host_cas10_num  or
+  get m  get key  push 2  push 0  call host_cas10_num  or
+  push 0  ne
+end
+
+// the window's outline, grown by `grow` pixels and moved by (dx, dy)
+func shape
+  param sides
+  param x
+  param y
+  param w
+  param h
+  param grow
+  get sides  push 4  eq
+  if
+    get x  get grow  sub  get y  get grow  sub  get w  get grow  push 2  mul  add  get h  get grow  push 2  mul  add  call host_draw_rect
+  else
+    get x  get w  push 2  div  add  get y  get h  push 2  div  add
+    get w  push 2  div  get grow  add  get h  push 2  div  get grow  add
+    get sides  call host_draw_poly
+  end
+end
+
+// ── slices ──────────────────────────────────────────────────────────
+const SLT 4096
+const SLT_MAX 4000
+const PALW 8192
+const SLC 8256
+const SL_W 64
+const SL_H 32
+const REC 12288
+const RMAX 1000
+const VX 33000
+const VY 33200
+const SD 33400
+const SD_SZ 32
+const ST_T 34400
+const ST_L 34404
+const ST_N 34408
+const RUN_X 34412
+const RUN_Y 34416
+const RUN_W 34420
+const RUN_C 34424
+const ST_NS 34428
+
+// sine of a (65536 to a turn), 16384 = 1: a short series on a quarter
+func isin -> i32
+  param a
+  local x
+  local x2
+  local t
+  local neg
+  get a  push 65535  and  set a
+  get a  push 32768  ge
+  if
+    get a  push 32768  sub  set a
+    push 1  set neg
+  end
+  get a  push 16384  gt
+  if
+    push 32768  get a  sub  set a
+  end
+  get a  push 25736  mul  push 14  shr_u  set x
+  get x  get x  mul  push 14  shr_u  set x2
+  push 16384  get x2  push 42  div  sub  set t
+  push 16384  get x2  get t  mul  push 14  shr_u  push 20  div  sub  set t
+  push 16384  get x2  get t  mul  push 14  shr_u  push 6  div  sub  set t
+  get x  get t  mul  push 14  shr_u  set t
+  get neg
+  if
+    push 0  get t  sub  return
+  end
+  get t
+end
+
+// s * r / 16384, rounded half away from zero (as lround)
+func sround -> i32
+  param s
+  param r
+  local v
+  get s  get r  mul  set v
+  get v  push 0  ge
+  if
+    get v  push 8192  add  push 16384  div  return
+  end
+  push 0  push 0  get v  sub  push 8192  add  push 16384  div  sub
+end
+
+func isqrt -> i32
+  param n
+  local x
+  local y
+  get n  push 2  lt
+  if
+    get n  return
+  end
+  get n  set x
+  get x  get n  get x  div  add  push 2  div  set y
+  block loop
+    get y  get x  ge  branch 1
+    get y  set x
+    get x  get n  get x  div  add  push 2  div  set y
+    jump 0
+  end end
+  get x
+end
+
+// the window's corners into VX, VY (clockwise on the screen); how many
+func corners -> i32
+  param sides
+  param x
+  param y
+  param w
+  param h
+  local i
+  local a
+  local cx
+  local cy
+  local rx
+  local ry
+  get sides  push 4  eq
+  if
+    push VX  get x  store
+    push VY  get y  store
+    push VX  push 4  add  get x  get w  add  store
+    push VY  push 4  add  get y  store
+    push VX  push 8  add  get x  get w  add  store
+    push VY  push 8  add  get y  get h  add  store
+    push VX  push 12  add  get x  store
+    push VY  push 12  add  get y  get h  add  store
+    push 4  return
+  end
+  get x  get w  push 2  div  add  set cx
+  get y  get h  push 2  div  add  set cy
+  get w  push 2  div  set rx
+  get h  push 2  div  set ry
+  block loop
+    get i  get sides  ge  branch 1
+    // as make_poly: odd counts point up, even ones have a flat top
+    push 65536  get i  mul  get sides  push 1  and  eqz  push 32768  mul  add  get sides  div  push 16384  sub  set a
+    push VX  get i  push 4  mul  add  get cx  get a  push 16384  add  call isin  get rx  call sround  add  store
+    push VY  get i  push 4  mul  add  get cy  get a  call isin  get ry  call sround  add  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get sides
+end
+
+// the slice module's picture into SLC (ST_T rows, ST_L columns; 255 is
+// nothing) and its palette into PALW. 1 if there is one
+func slice_load -> i32
+  param mod
+  local n
+  local i
+  local c
+  local r
+  local col
+  local v
+  local k
+  local idx
+  push ST_T  push 0  store
+  push ST_L  push 0  store
+  block loop
+    get i  push SL_W  push SL_H  mul  ge  branch 1
+    push SLC  get i  add  push 255  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get mod  push B_PICT  push SLT  push SLT_MAX  call host_data_read  set n
+  get n  push 1  lt
+  if
+    push 0  return
+  end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get r  push SL_H  ge  branch 1
+    push SLT  get i  add  load8  set c
+    get c  push 10  eq
+    if
+      get col
+      if
+        get r  push 1  add  set r
+      end
+      push 0  set col
+    else
+      get c  push 13  ne  get col  push SL_W  lt  and
+      if
+        get c  push 48  ge  get c  push 57  le  and
+        if
+          push SLC  get r  push SL_W  mul  add  get col  add  get c  push 48  sub  store8
+        end
+        get col  push 1  add  set col
+        get col  push ST_L  load  gt
+        if
+          push ST_L  get col  store
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get col
+  if
+    get r  push 1  add  set r
+  end
+  push ST_T  get r  store
+  // the palette: one "r g b" line a colour
+  push 0  set i
+  block loop
+    get i  push 10  ge  branch 1
+    push PALW  get i  push 4  mul  add  push 0x808080  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get mod  push B_PAL  push SLT  push SLT_MAX  call host_data_read  set n
+  push 0  set i
+  push 0  set idx
+  push 0  set k
+  push -1  set v
+  block loop
+    get i  get n  gt  branch 1
+    get idx  push 10  ge  branch 1
+    push 10  set c
+    get i  get n  lt
+    if
+      push SLT  get i  add  load8  set c
+    end
+    get c  push 48  ge  get c  push 57  le  and
+    if
+      get v  push 0  lt
+      if
+        push 0  set v
+      end
+      get v  push 10  mul  get c  push 48  sub  add  set v
+    else
+      get v  push 0  ge
+      if
+        // a number ends: red, green, blue in turn
+        push PALW  get idx  push 4  mul  add  set col
+        get k  eqz
+        if
+          get col  get v  push 255  and  push 16  shl  store
+        end
+        get k  push 1  eq
+        if
+          get col  get col  load  get v  push 255  and  push 8  shl  or  store
+        end
+        get k  push 2  eq
+        if
+          get col  get col  load  get v  push 255  and  or  store
+        end
+        get k  push 1  add  set k
+        push -1  set v
+      end
+      get c  push 10  eq
+      if
+        get k
+        if
+          get idx  push 1  add  set idx
+        end
+        push 0  set k
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push ST_T  load  push 0  gt  push ST_L  load  push 0  gt  and
+end
+
+func rec_flush
+  push ST_N  load
+  if
+    push REC  push ST_N  load  call host_draw_rects
+    push ST_N  push 0  store
+  end
+end
+
+func run_end
+  local p
+  push RUN_W  load  eqz
+  if
+    return
+  end
+  push REC  push ST_N  load  push 20  mul  add  set p
+  get p  push RUN_X  load  store
+  get p  push 4  add  push RUN_Y  load  store
+  get p  push 8  add  push RUN_W  load  store
+  get p  push 12  add  push 1  store
+  get p  push 16  add  push RUN_C  load  store
+  push ST_N  push ST_N  load  push 1  add  store
+  push RUN_W  push 0  store
+  push ST_N  load  push RMAX  ge
+  if
+    call rec_flush
+  end
+end
+
+// one pixel of colour rgb at (x, y): runs along a row become one rect
+func dot
+  param x
+  param y
+  param rgb
+  push RUN_W  load  push RUN_Y  load  get y  eq  and  push RUN_X  load  push RUN_W  load  add  get x  eq  and  push RUN_C  load  get rgb  eq  and
+  if
+    push RUN_W  push RUN_W  load  push 1  add  store
+    return
+  end
+  call run_end
+  push RUN_X  get x  store
+  push RUN_Y  get y  store
+  push RUN_W  push 1  store
+  push RUN_C  get rgb  store
+end
+
+// the sides' lines from the corners: per side, in doubled coordinates,
+// its start, its direction and outward normal (4096 = 1), its length
+func side_table
+  param n
+  local i
+  local j
+  local p
+  local dx
+  local dy
+  local len
+  block loop
+    get i  get n  ge  branch 1
+    get i  push 1  add  get n  rem_u  set j
+    push SD  get i  push SD_SZ  mul  add  set p
+    push VX  get j  push 4  mul  add  load  push VX  get i  push 4  mul  add  load  sub  push 2  mul  set dx
+    push VY  get j  push 4  mul  add  load  push VY  get i  push 4  mul  add  load  sub  push 2  mul  set dy
+    get dx  get dx  mul  get dy  get dy  mul  add  call isqrt  set len
+    get len  push 1  lt
+    if
+      push 1  set len
+    end
+    get p  push VX  get i  push 4  mul  add  load  push 2  mul  store
+    get p  push 4  add  push VY  get i  push 4  mul  add  load  push 2  mul  store
+    get p  push 8  add  get dx  push 4096  mul  get len  div  store
+    get p  push 12  add  get dy  push 4096  mul  get len  div  store
+    get p  push 16  add  get dy  push 4096  mul  get len  div  store
+    get p  push 20  add  push 0  get dx  push 4096  mul  get len  div  sub  store
+    get p  push 24  add  get len  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// how far (doubled pixels x 4096) the centre of pixel (x, y) is
+// outside side s's line
+func out_of -> i32
+  param s
+  param x
+  param y
+  local p
+  push SD  get s  push SD_SZ  mul  add  set p
+  get x  push 2  mul  push 1  add  get p  load  sub  get p  push 16  add  load  mul
+  get y  push 2  mul  push 1  add  get p  push 4  add  load  sub  get p  push 20  add  load  mul  add
+end
+
+// the pixels of side s's band
+func band
+  param s
+  param n
+  local p
+  local ax
+  local ay
+  local bx
+  local by
+  local x
+  local y
+  local x0
+  local x1
+  local y0
+  local y1
+  local lo
+  local hi
+  local nx
+  local base
+  local v
+  local u
+  local tt
+  local t
+  local l
+  local row
+  local col
+  local c
+  local xa
+  local xb
+  push ST_T  load  set t
+  push ST_L  load  set l
+  get t  push 8192  mul  set tt
+  push SD  get s  push SD_SZ  mul  add  set p
+  push VX  get s  push 4  mul  add  load  set ax
+  push VY  get s  push 4  mul  add  load  set ay
+  push VX  get s  push 1  add  get n  rem_u  push 4  mul  add  load  set bx
+  push VY  get s  push 1  add  get n  rem_u  push 4  mul  add  load  set by
+  get ax  get bx  call imin  get t  sub  push 2  sub  set x0
+  get ax  get bx  call imax  get t  add  push 2  add  set x1
+  get ay  get by  call imin  get t  sub  push 2  sub  set y0
+  get ay  get by  call imax  get t  add  push 2  add  set y1
+  get p  push 16  add  load  set nx
+  get y0  set y
+  block loop
+    get y  get y1  gt  branch 1
+    get x0  set lo
+    get x1  set hi
+    // where along this row the band can be (nx is the normal's x)
+    get nx  push 256  gt  get nx  push -256  lt  or
+    if
+      get y  push 2  mul  push 1  add  get p  push 4  add  load  sub  get p  push 20  add  load  mul  set base
+      get p  load  push 0  get base  sub  get nx  div  add  push 1  sub  push 2  div  set xa
+      get p  load  get tt  get base  sub  get nx  div  add  push 1  sub  push 2  div  set xb
+      get xa  get xb  call imin  push 2  sub  get x0  call imax  set lo
+      get xa  get xb  call imax  push 2  add  get x1  call imin  set hi
+    end
+    get lo  set x
+    block loop
+      get x  get hi  gt  branch 1
+      get s  get x  get y  call out_of  set v
+      get v  push 0  ge  get v  get tt  lt  and
+      if
+        get x  push 2  mul  push 1  add  get p  load  sub  get p  push 8  add  load  mul
+        get y  push 2  mul  push 1  add  get p  push 4  add  load  sub  get p  push 12  add  load  mul  add  set u
+        // past the ends only as far as the corners' mitre allows
+        get u  push 0  get tt  sub  ge  get u  get p  push 24  add  load  push 4096  mul  get tt  add  lt  and
+        get s  get n  add  push 1  sub  get n  rem_u  get x  get y  call out_of  get v  le  and
+        get s  push 1  add  get n  rem_u  get x  get y  call out_of  get v  lt  and
+        if
+          get t  push 1  sub  get v  push 8192  div  sub  set row
+          get u  get l  push 8192  mul  push 32  mul  add  push 8192  div  get l  rem_u  set col
+          push SLC  get row  push SL_W  mul  add  get col  add  load8  set c
+          get c  push 255  ne
+          if
+            get x  get y  push PALW  get c  push 4  mul  add  load  call dot
+          end
+        end
+      end
+      get x  push 1  add  set x
+      jump 0
+    end end
+    get y  push 1  add  set y
+    jump 0
+  end end
+  call run_end
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+// the slice (already in SLC) around the window
+func slice_frame
+  param sides
+  param x
+  param y
+  param w
+  param h
+  local n
+  local i
+  get sides  get x  get y  get w  get h  call corners  set n
+  get n  call side_table
+  push ST_N  push 0  store
+  push RUN_W  push 0  store
+  block loop
+    get i  get n  ge  branch 1
+    get i  get n  call band
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call rec_flush
+end
+
+// ── where each window was drawn, for frame_span ─────────────────────
+const WTAB 34600
+const WT_SZ 64
+const WT_MAX 24
+
+func name_eq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get i  push 40  ge  branch 1
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// the table entry of window m, made if needed (the oldest reused)
+func win_entry -> i32
+  param m
+  local i
+  local e
+  local k
+  block loop
+    get i  push WT_MAX  ge  branch 1
+    push WTAB  get i  push WT_SZ  mul  add  set e
+    get e  load8
+    if
+      get e  get m  call name_eq
+      if
+        get e  return
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // a free one, else the first
+  push 0  set i
+  block loop
+    get i  push WT_MAX  ge  branch 1
+    push WTAB  get i  push WT_SZ  mul  add  set e
+    get e  load8  eqz
+    if
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  push WT_MAX  ge
+  if
+    push WTAB  set e
+  end
+  block loop
+    get k  push 39  ge  branch 1
+    get m  get k  add  load8  eqz  branch 1
+    get e  get k  add  get m  get k  add  load8  store8
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get e  get k  add  push 0  store8
+  get e
+end
+
+func remember
+  param m
+  param x
+  param y
+  param w
+  param h
+  param sides
+  local e
+  get m  call win_entry  set e
+  get e  push 40  add  get x  store
+  get e  push 44  add  get y  store
+  get e  push 48  add  get w  store
+  get e  push 52  add  get h  store
+  get e  push 56  add  get sides  store
+end
+
+// the polygon's x range on screen row y: VX, VY hold its n corners.
+// Writes the left and right ends to ST_LO, ST_HI; 0 if y misses it
+const ST_LO 34432
+const ST_HI 34436
+func row_cut -> i32
+  param n
+  param y
+  local i
+  local j
+  local x1
+  local y1
+  local x2
+  local y2
+  local x
+  local any
+  block loop
+    get i  get n  ge  branch 1
+    get i  push 1  add  get n  rem_u  set j
+    push VX  get i  push 4  mul  add  load  set x1
+    push VY  get i  push 4  mul  add  load  set y1
+    push VX  get j  push 4  mul  add  load  set x2
+    push VY  get j  push 4  mul  add  load  set y2
+    get y1  get y2  ne
+    get y  get y1  get y2  call imin  ge  and
+    get y  get y1  get y2  call imax  le  and
+    if
+      get x1  get y  get y1  sub  get x2  get x1  sub  mul  get y2  get y1  sub  div  add  set x
+      get any
+      if
+        get x  push ST_LO  load  lt
+        if
+          push ST_LO  get x  store
+        end
+        get x  push ST_HI  load  gt
+        if
+          push ST_HI  get x  store
+        end
+      else
+        push ST_LO  get x  store
+        push ST_HI  get x  store
+        push 1  set any
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get any
+end
+
+// a polygon window's title band: the first band of TITLE_H rows from
+// the top that is wide enough for the name (nlen characters) and the
+// close mark, at most half way down. Its top (relative to y); the
+// band's left and right ends in ST_LO, ST_HI (screen)
+const ST_TLO 34440
+const ST_THI 34444
+func title_band -> i32
+  param sides
+  param x
+  param y
+  param w
+  param h
+  param nlen
+  local n
+  local ty
+  local lo
+  local hi
+  local need
+  local last
+  get sides  get x  get y  get w  get h  call corners  set n
+  get nlen  push 8  mul  push 56  add  set need
+  get need  get w  push 16  sub  gt
+  if
+    get w  push 16  sub  set need
+  end
+  get h  push 2  div  push TITLE_H  sub  set last
+  get last  push 0  lt
+  if
+    push 0  set last
+  end
+  block loop
+    get n  get y  get ty  add  call row_cut
+    if
+      push ST_LO  load  set lo
+      push ST_HI  load  set hi
+      get n  get y  get ty  add  push TITLE_H  add  push 1  sub  call row_cut
+      if
+        push ST_LO  load  get lo  call imax  set lo
+        push ST_HI  load  get hi  call imin  set hi
+      end
+    end
+    get hi  get lo  sub  get need  ge  branch 1
+    get ty  get last  ge  branch 1
+    get ty  push 2  add  set ty
+    jump 0
+  end end
+  push ST_TLO  get lo  store
+  push ST_THI  get hi  store
+  get ty
+end
+
+// frame_span(name, y, h): the part of rows y..y+h-1 inside the window's
+// shape, 4 pixels in from its edges: left << 16 | width; -1 too narrow,
+// -2 use the whole width (a rectangle, not known, or above or below)
+// 1 if windows are bare on this screen (bare_below, this module's key)
+func bare -> i32
+  push 0  call host_screen_stat
+  push SELF_FRAME  push P_BARE  push 0  push 500  call host_cas10_num  lt
+end
+
+// a window's frame_style; 3 (nothing but the content) when bare
+func style_of -> i32
+  param m
+  call bare
+  if
+    push 3  return
+  end
+  get m  push P_STYLE  push 0  push 0  call host_cas10_num
+end
+
+export func frame_span -> i32
+  param m
+  param y
+  param h
+  local i
+  local e
+  local n
+  local lo
+  local hi
+  push -1  set e
+  block loop
+    get i  push WT_MAX  ge  branch 1
+    push WTAB  get i  push WT_SZ  mul  add  set n
+    get n  load8
+    if
+      get n  get m  call name_eq
+      if
+        get n  set e
+        jump 3
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get e  push 0  lt
+  if
+    push -2  return
+  end
+  get e  push 56  add  load  push 4  eq
+  if
+    push -2  return
+  end
+  get e  push 56  add  load  get e  push 40  add  load  get e  push 44  add  load
+  get e  push 48  add  load  get e  push 52  add  load  call corners  set n
+  // the band's top and bottom rows: a convex shape is narrowest at one
+  get n  get y  call row_cut  eqz
+  if
+    push -2  return
+  end
+  push ST_LO  load  set lo
+  push ST_HI  load  set hi
+  get n  get y  get h  add  push 1  sub  call row_cut  eqz
+  if
+    push -2  return
+  end
+  push ST_LO  load  get lo  call imax  push 4  add  set lo
+  push ST_HI  load  get hi  call imin  push 4  sub  set hi
+  get hi  get lo  sub  push 24  lt
+  if
+    push -1  return
+  end
+  get lo  push 16  shl  get hi  get lo  sub  or
+end
+
+// frame_draw(name, x, y, w, h, flags) -> height of the title bar
+//   flags bit 0: the window has focus
+//   flags bit 1: also draw what lies outside the window (shadow, glow);
+//                left out when one window is repainted in place
+// the name to show for module m: its footer's label if it has one
+// (a folder named with spaces), else its name
+func shown -> i32
+  param m
+  get m  push P_LABELTXT  push LBUF  push 40  call host_cas10_str  push 0  gt
+  if
+    push LBUF  return
+  end
+  get m
+end
+
+export func frame_draw -> i32
+  param m
+  param x
+  param y
+  param w
+  param h
+  param flags
+  local foc
+  local sides
+  local style
+  local n
+  local t
+  local tb
+  get flags  push 1  and  set foc
+  get m  push P_SIDES  push 0  push 4  call host_cas10_num  set sides
+  get sides  push 3  lt  get sides  push 24  gt  or
+  if
+    push 4  set sides
+  end
+  get m  call style_of  set style
+  get m  get x  get y  get w  get h  get sides  call remember
+
+  // (flags & 2) as 0 or 1: 2 & 1 was always 0, so no window ever had
+  // a shadow or a glow (the person's photo, 2026-12-07)
+  get flags  push 1  shr_u  push 1  and  call bare  eqz  and
+  if
+    get m  push P_SHSIZE  push 0  push 5  call host_cas10_num  set n
+    get n  push 0  gt
+    if
+      push 70  call host_draw_alpha
+      get m  push P_SHCOL  push 0  push 0  push 0  call fill_from
+      get sides  get x  get n  add  get y  get n  add  push 1  add  get w  get h  push 0  call shape
+      push 255  call host_draw_alpha
+    end
+    get m  push P_GLOW  push 0  push 0  call host_cas10_num  set n
+    get n  push 16  gt
+    if
+      push 16  set n
+    end
+    get n  push 0  gt
+    if
+      push 26  call host_draw_alpha
+      get m  push P_FRAME  push 86  push 140  push 255  call fill_from
+      block loop
+        get n  push 1  lt  branch 1
+        get sides  get x  get y  get w  get h  get n  push 1  add  call shape
+        get n  push 1  sub  set n
+        jump 0
+      end end
+      push 255  call host_draw_alpha
+    end
+  end
+
+  // style 3: nothing but the content
+  get style  push 3  eq
+  if
+    push 0  return
+  end
+
+  // a slice, if the footer names one that has a picture
+  push SBUF  push 0  store8
+  get m  push P_SLICE  push SBUF  push 40  call host_cas10_str  push 0  gt
+  if
+    push SBUF  call slice_load
+    if
+      get foc  eqz
+      if
+        push 170  call host_draw_alpha
+      end
+      get sides  get x  get y  get w  get h  call slice_frame
+      push 255  call host_draw_alpha
+      push 9  set style
+    end
+  end
+
+  // border
+  push 1  set t
+  get style  push 1  eq  get style  push 2  eq  or
+  if
+    push 3  set t
+  end
+  get foc
+  if
+    push 86  push 140  push 255  call host_draw_fill
+  else
+    get m  push P_FRAME  push 52  push 58  push 78  call fill_from
+  end
+  get style  push 9  ne
+  if
+    get sides  get x  get y  get w  get h  get t  call shape
+  end
+  get style  push 2  eq
+  if
+    // double line: a dark gap between two lines
+    push 12  push 14  push 22  call host_draw_fill
+    get sides  get x  get y  get w  get h  push 2  call shape
+    get foc
+    if
+      push 86  push 140  push 255  call host_draw_fill
+    else
+      get m  push P_FRAME  push 52  push 58  push 78  call fill_from
+    end
+    get sides  get x  get y  get w  get h  push 1  call shape
+  end
+
+  // the title bar stays inside the window's shape
+  get sides  push 4  ne
+  if
+    get x  get w  push 2  div  add  get y  get h  push 2  div  add
+    get w  push 2  div  push 1  sub  get h  push 2  div  push 1  sub
+    get sides  call host_draw_clip_poly
+  end
+  get m  push P_TITLE  call has_colour
+  if
+    get m  push P_TITLE  push 0  push 0  push 0  call fill_from
+  else
+    get foc
+    if
+      push 34  push 46  push 82  call host_draw_fill
+    else
+      push 28  push 32  push 46  call host_draw_fill
+    end
+  end
+  get sides  push 4  eq
+  if
+    get x  get y  get w  push TITLE_H  call host_draw_rect
+  else
+    // the tip above the band and the band itself
+    get sides  get x  get y  get w  get h  get m  call shown  call slen  call title_band  set tb
+    get x  get y  get w  get tb  push TITLE_H  add  call host_draw_rect
+  end
+
+  get foc
+  if
+    get m  push P_LABEL  push 236  push 240  push 252  call fill_from
+  else
+    push 146  push 152  push 174  call host_draw_fill
+  end
+  get m  push P_FACE  push 0  push 0  call host_cas10_num  call host_draw_face
+  get sides  push 4  eq
+  if
+    get x  push 10  add  get y  get w  push 34  sub  push TITLE_H  call host_draw_clip
+    get x  push 12  add  get y  push 4  add  get m  call shown  call host_draw_str
+    push 0  push 0  push 0  push 0  call host_draw_clip
+    get m  push P_HINT  push 146  push 152  push 174  call fill_from
+    get x  get w  add  push 18  sub  get y  push 3  add  push STR_X  call host_draw_str
+  else
+    // the name at the band's left, the close mark at its right
+    push ST_TLO  load  push 10  add  get y  get tb  add  get w  push 0  call imax  push TITLE_H  call host_draw_clip
+    push ST_TLO  load  push 10  add  get y  get tb  add  push 4  add  get m  call shown  call host_draw_str
+    push 0  push 0  push 0  push 0  call host_draw_clip
+    get m  push P_HINT  push 146  push 152  push 174  call fill_from
+    push ST_THI  load  push 18  sub  get y  get tb  add  push 3  add  push STR_X  call host_draw_str
+    push 0  push 0  push 0  push 0  push 0  call host_draw_clip_poly
+  end
+  push 0  call host_draw_face
+  get tb  push TITLE_H  add
+end
+
+// ── inside the frame ─────────────────────────────────────────────────
+string P_BG "bg"
+string P_BGTOP "bg_top"
+string P_BGBOT "bg_bot"
+string P_MARK "mark_color"
+string P_ALERT "alert_color"
+string STR_STOPPED "This app stopped."
+string SELF "frame"
+
+// frame_body(name, x, y, w, h): the window's background (a gradient from
+// bg_top to bg_bot if either is not 0 0 0, otherwise bg), and leaves the fill colour set to the module's font colour
+// so that whatever is drawn next starts in it.
+export func frame_body
+  param m
+  param x
+  param y
+  param w
+  param h
+  local i
+  local n
+  local r0
+  local g0
+  local b0
+  local r1
+  local g1
+  local b1
+  get m  push P_BGTOP  call has_colour  get m  push P_BGBOT  call has_colour  or
+  if
+    get h  push 7  add  push 8  div  set n
+    get n  push 1  lt
+    if
+      push 1  set n
+    end
+    // the two colours read once, not once a band (a scroll paints the
+    // body every frame)
+    get m  push P_BGTOP  push 0  push 0  call host_cas10_num  set r0
+    get m  push P_BGTOP  push 1  push 0  call host_cas10_num  set g0
+    get m  push P_BGTOP  push 2  push 0  call host_cas10_num  set b0
+    get m  push P_BGBOT  push 0  push 0  call host_cas10_num  set r1
+    get m  push P_BGBOT  push 1  push 0  call host_cas10_num  set g1
+    get m  push P_BGBOT  push 2  push 0  call host_cas10_num  set b1
+    block loop
+      get i  get n  ge  branch 1
+      get r0  get r1  get r0  sub  get i  mul  get n  div  add
+      get g0  get g1  get g0  sub  get i  mul  get n  div  add
+      get b0  get b1  get b0  sub  get i  mul  get n  div  add
+      call host_draw_fill
+      get x  get y  get i  push 8  mul  add  get w  push 8  call host_draw_rect
+      get i  push 1  add  set i
+      jump 0
+    end end
+  else
+    get m  push P_BG  push 16  push 18  push 26  call fill_from
+    get x  get y  get w  get h  call host_draw_rect
+  end
+  get m  push P_LABEL  push 236  push 240  push 252  call fill_from
+end
+
+// frame_stopped(x, y): the notice shown in place of a module that failed.
+// Its colour is this module's own alert_color.
+export func frame_stopped
+  param x
+  param y
+  push SELF  push P_ALERT  push 236  push 130  push 130  call fill_from
+  get x  push 14  add  get y  push 14  add  push STR_STOPPED  call host_draw_str
+end
+
+// frame_mark(x, y, w, h, off): a mark at the right edge showing that the
+// content is scrolled by `off` pixels. Colour: this module's mark_color.
+export func frame_mark
+  param x
+  param y
+  param w
+  param h
+  param off
+  local d
+  get off  push 8  div  set d
+  get d  get h  push 40  sub  gt
+  if
+    get h  push 40  sub  set d
+  end
+  push SELF  push P_MARK  push 86  push 140  push 255  call fill_from
+  get x  get w  add  push 4  sub  get y  push 2  add  get d  add  push 3  push 32  call host_draw_rect
+end
+
+// ── the resize grip, and what is where ───────────────────────────────
+string P_GRIP "grip"
+string P_GRIPCOL "grip_color"
+const CLOSE_W 26
+
+// size of the module's resize corner in pixels, 0 if it has none
+func grip_size -> i32
+  param m
+  local g
+  get m  push P_GRIP  push 0  push 14  call host_cas10_num  set g
+  get g  push 0  lt
+  if
+    push 0  set g
+  end
+  get g  push 32  gt
+  if
+    push 32  set g
+  end
+  get g
+end
+
+// frame_grip(name, x, y, w, h): the mark in the bottom-right corner that
+// shows where the window is resized; drawn after the content. A window
+// that is not a rectangle, or has no frame, gets no mark.
+export func frame_grip
+  param m
+  param x
+  param y
+  param w
+  param h
+  local n
+  local i
+  local j
+  get m  push P_SIDES  push 0  push 4  call host_cas10_num  push 4  ne
+  if
+    return
+  end
+  get m  call style_of  push 3  eq
+  if
+    return
+  end
+  get m  call grip_size  push 4  div  set n
+  get n  push 6  gt
+  if
+    push 6  set n
+  end
+  get m  push P_GRIPCOL  push 146  push 152  push 174  call fill_from
+  // rows of dots, one fewer in each row going up
+  block loop
+    get i  get n  ge  branch 1
+    push 0  set j
+    block loop
+      get j  get n  get i  sub  ge  branch 1
+      get x  get w  add  push 4  sub  get j  push 4  mul  sub
+      get y  get h  add  push 4  sub  get i  push 4  mul  sub
+      push 2  push 2  call host_draw_rect
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// frame_hit(name, w, h, px, py): which part of the module's w by h window
+// is at (px, py), counted from the window's top-left corner:
+//   0 the content   1 the title bar (the window is moved by it)
+//   2 the close mark   3 the resize grip
+export func frame_hit -> i32
+  param m
+  param w
+  param h
+  param px
+  param py
+  local g
+  local s
+  local tb
+  get px  push 0  lt  get py  push 0  lt  or
+  get px  get w  ge  or  get py  get h  ge  or
+  if
+    push 0  return
+  end
+  get m  call grip_size  set g
+  get g  push 0  gt
+  get px  get w  get g  sub  ge  and
+  get py  get h  get g  sub  ge  and
+  if
+    push 3  return
+  end
+  // a polygon: its title band is lower down (title_band)
+  get m  push P_SIDES  push 0  push 4  call host_cas10_num  set s
+  get s  push 3  lt  get s  push 24  gt  or
+  if
+    push 4  set s
+  end
+  get s  push 4  ne  get m  call style_of  push 3  ne  and
+  if
+    get s  push 0  push 0  get w  get h  get m  call shown  call slen  call title_band  set tb
+    get py  get tb  push TITLE_H  add  ge
+    if
+      push 0  return
+    end
+    get py  get tb  ge  get px  push ST_THI  load  push 26  sub  ge  and  get px  push ST_THI  load  lt  and
+    if
+      push 2  return
+    end
+    push 1  return
+  end
+  get py  push TITLE_H  ge
+  if
+    push 0  return
+  end
+  // the close mark is only drawn on a rectangle that has a title bar
+  get px  get w  push CLOSE_W  sub  ge
+  get m  push P_SIDES  push 0  push 4  call host_cas10_num  push 4  eq  and
+  get m  call style_of  push 3  ne  and
+  if
+    push 2  return
+  end
+  push 1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// mark_color: 86 140 255               
+// alert_color: 236 130 130             
+// bare_below: 500                      

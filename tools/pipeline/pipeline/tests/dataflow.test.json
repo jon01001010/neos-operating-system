@@ -1,0 +1,10 @@
+{
+  "name": "dataflow-graph-computes-14",
+  "description": "Phase-3 dataflow: 3 modules (flow_graph, flow_ops, flow_engine) + a demo that builds a graph for print((3+4)*2). Engine fires nodes in dependency order without a PC, fetch, or decode. Expected: prints 14. Total fires = 6 (3 CONST + ADD + MUL + PRINT).",
+  "pipeline": [
+    "cp examples-flow/flow_graph.nb examples-flow/flow_ops.nb examples-flow/flow_engine.nb examples-flow/flow_zzz_demo.nb $WORK/",
+    "for m in flow_graph flow_ops flow_engine flow_zzz_demo; do node nbasm.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/flow_graph.json $WORK/flow_ops.json $WORK/flow_engine.json $WORK/flow_zzz_demo.json",
+  "expect_lines": [70707, 14, 90909, 6]
+}

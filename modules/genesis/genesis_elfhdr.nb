@@ -1,0 +1,256 @@
+// cas9: 1
+// name: elfhdr
+// version: 1
+// category: translate
+// description: parse ELF file headers
+// format: nb
+// decoder: kernel
+// public: elf_parse elf_class elf_arch elf_entry elf_phoff elf_shoff elf_shcount elf_shsize
+// memory: 1
+// init:
+// host:
+// extern i32 host_mem_request(i32)
+
+// ELF64 layout:
+// 0-3:   magic 7F 45 4C 46
+// 4:     class (1=32, 2=64)
+// 5:     endian (1=LE, 2=BE)
+// 6:     version
+// 7:     OS/ABI
+// 16-17: type (LE u16)
+// 18-19: machine (LE u16)
+// 24-31: entry (LE u64, we read low 32)
+// 32-39: phoff (LE u64, low 32)
+// 40-47: shoff (LE u64, low 32)
+// 52-53: ehsize (LE u16)
+// 54-55: phentsize (LE u16)
+// 56-57: phnum (LE u16)
+// 58-59: shentsize (LE u16)
+// 60-61: shnum (LE u16)
+
+// Read LE u16
+func read_le16 -> i32
+  param addr i32
+  get addr
+  load8
+  get addr
+  push 1
+  add
+  load8
+  push 8
+  shl
+  or
+  return
+end
+
+// Read LE u32
+func read_le32 -> i32
+  param addr i32
+  get addr
+  load8
+  get addr
+  push 1
+  add
+  load8
+  push 8
+  shl
+  or
+  get addr
+  push 2
+  add
+  load8
+  push 16
+  shl
+  or
+  get addr
+  push 3
+  add
+  load8
+  push 24
+  shl
+  or
+  return
+end
+
+// elf_parse(addr) -> 1 if valid ELF, 0 otherwise
+export func elf_parse -> i32
+  param addr i32
+  // 7F 45 4C 46
+  get addr
+  load8
+  push 127
+  ne
+  if
+    push 0
+    return
+  end
+  get addr
+  push 1
+  add
+  load8
+  push 69
+  ne
+  if
+    push 0
+    return
+  end
+  get addr
+  push 2
+  add
+  load8
+  push 76
+  ne
+  if
+    push 0
+    return
+  end
+  get addr
+  push 3
+  add
+  load8
+  push 70
+  ne
+  if
+    push 0
+    return
+  end
+  push 1
+  return
+end
+
+// elf_class(addr) -> 1=32bit, 2=64bit
+export func elf_class -> i32
+  param addr i32
+  get addr
+  push 4
+  add
+  load8
+  return
+end
+
+// elf_arch(addr) -> machine type
+// 0x03=x86, 0x3E=x86-64, 0xB7=ARM64
+export func elf_arch -> i32
+  param addr i32
+  get addr
+  push 18
+  add
+  call read_le16
+  return
+end
+
+// elf_entry(addr) -> entry point (low 32 bits)
+export func elf_entry -> i32
+  param addr i32
+  get addr
+  push 24
+  add
+  call read_le32
+  return
+end
+
+// elf_phoff(addr) -> program header offset (low 32)
+export func elf_phoff -> i32
+  param addr i32
+  get addr
+  push 32
+  add
+  call read_le32
+  return
+end
+
+// elf_shoff(addr) -> section header offset (low 32)
+export func elf_shoff -> i32
+  param addr i32
+  get addr
+  push 40
+  add
+  call read_le32
+  return
+end
+
+// elf_shcount(addr) -> number of section headers
+export func elf_shcount -> i32
+  param addr i32
+  get addr
+  push 60
+  add
+  call read_le16
+  return
+end
+
+// elf_shsize(addr) -> section header entry size
+export func elf_shsize -> i32
+  param addr i32
+  get addr
+  push 58
+  add
+  call read_le16
+  return
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

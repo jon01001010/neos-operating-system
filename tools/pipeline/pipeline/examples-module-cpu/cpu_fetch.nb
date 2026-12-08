@@ -1,0 +1,82 @@
+// name: cpu_fetch
+// version: 2
+// category: cpu
+// description: program counter and instruction fetch
+// public: cpu_fetch_init cpu_fetch_pc cpu_fetch_set_pc cpu_fetch_next cpu_fetch_next16
+// memory: 1
+// requires:
+// init: cpu_fetch_init
+// host:
+//
+// extern i32 cpu_mem_load8(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_fetch — program counter & instruction fetch
+// ══════════════════════════════════════════════════════════════════════
+//
+// The PC lives at offset 0 of this module's memory. Init zeroes it.
+// fetch_next reads one byte at PC (via cpu_mem.load8), advances PC,
+// and returns the byte.
+//
+// Separating fetch from execute is the classical von Neumann split.
+// In our module-CPU it shows up as one module per role.
+//
+// @function cpu_fetch_pc()        → current PC
+// @function cpu_fetch_set_pc(v)   set PC to v (used by JMP, JNZ)
+// @function cpu_fetch_next()      → byte at PC, advances PC
+
+const PC_ADDR 0
+
+export func cpu_fetch_init
+  push PC_ADDR
+  push 0
+  store
+end
+
+export func cpu_fetch_pc -> i32
+  push PC_ADDR
+  load
+end
+
+export func cpu_fetch_set_pc
+  param v
+  push PC_ADDR
+  get v
+  store
+end
+
+export func cpu_fetch_next -> i32
+  local pc
+  local b
+  // pc = mem[PC_ADDR]
+  push PC_ADDR
+  load
+  set pc
+  // b = cpu_mem_load8(pc)
+  get pc
+  call cpu_mem_load8
+  set b
+  // mem[PC_ADDR] = pc + 1
+  push PC_ADDR
+  get pc
+  push 1
+  add
+  store
+  // return b
+  get b
+end
+
+// Fetch 2 bytes as a little-endian i32. Used for 16-bit immediates.
+export func cpu_fetch_next16 -> i32
+  local lo
+  local hi
+  call cpu_fetch_next
+  set lo
+  call cpu_fetch_next
+  set hi
+  get hi
+  push 8
+  shl
+  get lo
+  or
+end

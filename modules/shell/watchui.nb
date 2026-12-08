@@ -1,0 +1,205 @@
+// cas9: 1
+// name: watchui
+// version: 0
+// category: stub
+// description: sizes and gestures for the watch's small curved screen, from Apple, Google, Samsung and touch studies
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| The watch's screen: what the standards and studies say (2026-11-30)
+//| Asked by the person: "less guessing, more research". Three research
+//| agents; every number below has its source. (derived) = worked out
+//| here, not published.
+//|
+//| THE SCREEN
+//|   Waveshare ESP32-S3-Touch-AMOLED-2.06: 410 x 502 px, active area
+//|   33.09 x 40.51 mm (panel vendors' CO5300 listing), so 12.39 px/mm
+//|   (315 ppi). The diagonal gives the same: sqrt(410^2+502^2) = 648.2 px
+//|   / 52.32 mm = 12.39. Corner radius not published; ~100 px from the
+//|   photos (8.1 mm).
+//|   Nearly the Apple Watch Series 11 46 mm: 416 x 496 px at 326 ppi
+//|   (Apple spec pages). So Apple's points carry over: 1 pt = 1.93 px
+//|   here (derived: 315/163).
+//|
+//| TOUCH TARGETS (the size a finger can hit)
+//|   Apple watchOS: default 44 x 44 pt, minimum 28 x 28 pt; 12 pt around
+//|   a framed control, 24 pt around one without; at least 44 pt hit
+//|   region for any button.
+//|     developer.apple.com/design/human-interface-guidelines/accessibility
+//|     developer.apple.com/design/human-interface-guidelines/buttons
+//|   Wear OS: 48 x 48 dp (about 9 mm), 40 x 40 dp in some cases; list
+//|   items at least 32 dp tall. Buttons 52 dp tall, compact 32 + 8 + 8.
+//|     developer.android.com/training/wearables/accessibility
+//|     androidx wear compose material3 tokens (Button, CompactButton)
+//|   Studies: 99% success from about 7.6 mm (Bi & Zhai 2016) or 9 mm
+//|   (Yamanaka & Usuba 2020); errors stop falling at 9.2-9.6 mm (Parhi,
+//|   Karlson & Bederson 2006); 10 mm (Lee & Zhai 2009). On a watch the
+//|   index finger did as well at 8.25 mm as at 13 mm (Gil et al., CHI
+//|   2017, TriTap). Walking raises misses (2.9% -> 9.7%, Dobbelstein).
+//|   Most of the "fat finger" error is a fixed offset, not finger width
+//|   (Holz & Baudisch, CHI 2010): a per-device correction helps.
+//|     w3.org/WAI/GL/mobile-a11y-tf/wiki/
+//|       Summary_of_Research_on_Touch/Pointer_Target_Size
+//|   IN PIXELS HERE (derived, 12.39 px/mm):
+//|     Apple minimum 28 pt   54 px   4.4 mm
+//|     7 mm / Apple 44 pt    87 px
+//|     9 mm / Wear 48 dp    112 px   (the studies' 99% point)
+//|     10 mm                124 px
+//|   Across the 410 px: 4 targets at 7 mm, 3 at 9-10 mm.
+//|
+//| BUTTONS AND ROWS
+//|   Apple: full-width buttons for the main action; at most 3 icon
+//|   buttons or 2 text buttons in a row; two buttons in a row the same
+//|   height. Larger screens: bigger controls, not more of them.
+//|     developer.apple.com/design/human-interface-guidelines/layout
+//|   Wear OS: scrolling lists are the default screen; full-screen
+//|   dialogs; a button along the bottom edge (46-96 dp).
+//|   Garmin, Zepp: precise actions on physical buttons. This watch has
+//|   no buttons for NEos (the board's are BOOT and power), so precise
+//|   actions become full-width rows.
+//|
+//| TEXT
+//|   Apple watchOS: default 16 pt, minimum 12 pt; support 140% larger;
+//|   contrast 4.5:1 up to 17 pt. Here: 16 pt = 31 px, 12 pt = 23 px.
+//|     developer.apple.com/design/human-interface-guidelines/typography
+//|   Wear OS body 12-16 sp, smallest style 10 sp.
+//|   NEos fonts are 8x16 cells drawn whole times larger: font_size 16 is
+//|   a 16 x 32 px cell, which is Apple's default 16 pt. font_size 8
+//|   (16 px tall) is under Apple's minimum: never on the watch.
+//|
+//| MARGINS AND THE ROUNDED CORNERS
+//|   Apple: corners clip scrolling content; text and controls stay in
+//|   the safe area (below the status bar, clear of the corners); only
+//|   backgrounds, pictures and charts go to the edges; "content needs to
+//|   come in and down"; bottom buttons follow the screen's curve.
+//|     developer.apple.com/documentation/watchos-apps/
+//|       supporting-multiple-watch-sizes
+//|     developer.apple.com/videos/play/tech-talks/10884
+//|   Wear OS (round screens): side margin 5.2% of the width, top and
+//|   bottom 10%; 13% next to a header or compact button, 23% next to a
+//|   full button. Rectangular screens: SAP's Wear OS guide uses 2.5%.
+//|     androidx wear compose material3 Padding.kt
+//|   Here (derived): 5.2% = 21 px, 10% = 41 px.
+//|
+//| GESTURES (what people already know)
+//|   Tap selects. Vertical swipe scrolls (Wear OS: keep everything else
+//|   vertical, avoid sideways carousels). Back: swipe left to right
+//|   (Wear OS has no back buttons; Zepp from the right edge; Apple keeps
+//|   a Back button with the edge swipe as a shortcut). Touch and hold:
+//|   more options (Samsung 2 s for edit mode). Galaxy Watch from the
+//|   face: left tiles, right notifications, down quick settings, up apps.
+//|   Wake: raise the wrist, tap, or a button; off: lower the wrist or
+//|   cover with the palm.
+//|     developer.android.com/design/ui/wear/guides/
+//|       behaviors-and-patterns/navigation
+//|     developer.apple.com/design/human-interface-guidelines/gestures
+//|
+//| KEYBOARDS
+//|   Watch QWERTY keys are far below every target size; what works:
+//|   swipe typing (Apple Series 7 QuickPath, no key borders), a zoom
+//|   step (ZoomBoard: tap a region, then the key, ~10 wpm), split
+//|   halves (SplitBoard ~14 wpm), voice, and choosing from a list
+//|   instead of typing (Apple: "prefer a list of choices").
+//|
+//| NEOS ON THE WATCH TODAY, AGAINST THIS (to fix)
+//|   keyboard keys     41 px wide  3.3 mm   far under 54 px minimum
+//|   settings - and +  32 px tall  2.6 mm   under minimum
+//|   bar close mark    ~36 px      2.9 mm   under minimum
+//|   scrollbar         32 px       2.6 mm   (watches use it as an
+//|                     indicator only; scrolling is by finger)
+//|   home icons        ~180 x 140 cell      fine
+//|   text font_size 16 32 px                = Apple's default
+//|   side inset        24 px                ~Wear's 5.2% (21 px)
+//|   drag-hold         400 ms               shorter than Samsung's 2 s
+//|
+//| THE CHANGES PROPOSED (each a module change: footer values)
+//|   1 Rows at least 112 px tall where tapped (settings rows: - and +
+//|     as two buttons each about 112 x 88 px, or a row that opens a
+//|     big - / value / + screen).
+//|   2 The bar: close by swiping left to right (the standard back);
+//|     the close mark at least 87 px wide, or gone.
+//|   3 The keyboard: a zoom step (tap one of 3-4 groups, then the key
+//|     on keys 2-3 times wider), or 3-letter keys (T9-like); keys at
+//|     least 87 px.
+//|   4 Scrollbar back to a thin indicator (8 px); finger scrolling is
+//|     the way to scroll (the person asked for 32 px: decide).
+//|   5 At most 3 buttons across; primary actions full width.
+//|   6 Hold to drag 1 s or more.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Watch UI: sizes from the research, changes to make

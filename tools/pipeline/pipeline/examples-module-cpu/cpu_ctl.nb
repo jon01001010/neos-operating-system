@@ -1,0 +1,214 @@
+// name: cpu_ctl
+// version: 1
+// category: cpu
+// description: control surface — reentrant reset/run/step/get/set for the module-CPU
+// public: cpu_ctl_reset cpu_ctl_run cpu_ctl_run_n cpu_ctl_step_one cpu_ctl_get_pc cpu_ctl_set_pc cpu_ctl_get_reg cpu_ctl_set_reg cpu_ctl_get_flag cpu_ctl_is_halted
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose control surface — reentrant reset/run/step/get/set for the module-CPU
+//
+// extern void cpu_regs_init()
+// extern i32  cpu_regs_get(i32)
+// extern void cpu_regs_set(i32, i32)
+// extern void cpu_flags_init()
+// extern i32  cpu_flags_z()
+// extern i32  cpu_flags_n()
+// extern i32  cpu_flags_c()
+// extern void cpu_stack_init()
+// extern void cpu_fetch_init()
+// extern i32  cpu_fetch_pc()
+// extern void cpu_fetch_set_pc(i32)
+// extern void cpu_trace_init()
+// extern i32  cpu_bp_check(i32)
+// extern i32  cpu_exec_step()
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_ctl — the API surface that external callers use to drive the CPU
+// ══════════════════════════════════════════════════════════════════════
+//
+// Round 4 makes the CPU reentrant. Previously, cpu_zzz had `init:` so
+// the run happened automatically at boot. Now boot does nothing
+// CPU-related; external code (cpu_demo, a shell, a UI app) calls
+// cpu_ctl_run() or cpu_ctl_step_one() to advance execution.
+//
+// State held by cpu_ctl itself:
+//   [0..3]   halted flag (0=running/ready, 1=halted via HALT opcode)
+//
+// Reset semantics: zero the regs, flags, stack, fetch, trace.
+// Breakpoints persist across reset (you usually want that). Program
+// memory persists (the program isn't part of CPU state).
+//
+// Return codes for run/run_n:
+//   0  HALT  — HALT opcode reached
+//   1  BP    — breakpoint hit, PC stopped at the BP address
+//   2  LIMIT — ran N steps without halting (run_n only)
+
+const HALTED_ADDR 0
+
+export func cpu_ctl_reset
+  // Clear state in each stateful module by calling its init. These
+  // are idempotent: each zeros its own memory.
+  call cpu_regs_init
+  call cpu_flags_init
+  call cpu_stack_init
+  call cpu_fetch_init
+  call cpu_trace_init
+  // Our own halted flag
+  push HALTED_ADDR
+  push 0
+  store
+end
+
+// Run until HALT or breakpoint. Returns 0 for HALT, 1 for BP.
+export func cpu_ctl_run -> i32
+  local cont
+  block
+  loop
+    call cpu_exec_step
+    set cont
+    get cont
+    eqz
+    branch 1
+    jump 0
+  end
+  end
+  // cpu_exec_step returned 0. Was it HALT or a breakpoint?
+  // If the current PC matches an active breakpoint, it was a BP.
+  // Otherwise it was a HALT (and PC has advanced past the HALT byte).
+  call cpu_fetch_pc
+  call cpu_bp_check
+  if
+    push 1     // BP
+    return
+  end
+  push HALTED_ADDR
+  push 1
+  store
+  push 0       // HALT
+end
+
+// Run up to max_cycles steps. Returns 0=HALT, 1=BP, 2=cycle-limit.
+export func cpu_ctl_run_n -> i32
+  param max_cycles
+  local n
+  local cont
+  push 0
+  set n
+  block
+  loop
+    get n
+    get max_cycles
+    ge
+    branch 1
+    call cpu_exec_step
+    set cont
+    get cont
+    eqz
+    if
+      // halted — figure out why
+      call cpu_fetch_pc
+      call cpu_bp_check
+      if
+        push 1
+        return
+      end
+      push HALTED_ADDR
+      push 1
+      store
+      push 0
+      return
+    end
+    get n
+    push 1
+    add
+    set n
+    jump 0
+  end
+  end
+  // Ran max_cycles without halting
+  push 2
+end
+
+// Single step. Returns:
+//   0 = step executed normally, more to do
+//   1 = step did NOT execute (HALT or BP hit before fetch)
+export func cpu_ctl_step_one -> i32
+  local cont
+  call cpu_exec_step
+  set cont
+  get cont
+  eqz
+  if
+    // Step refused. If PC matches a BP, it was a BP (don't latch halted).
+    // Otherwise it was a HALT (latch halted so future step calls no-op).
+    call cpu_fetch_pc
+    call cpu_bp_check
+    if
+    else
+      push HALTED_ADDR
+      push 1
+      store
+    end
+    push 1
+    return
+  end
+  push 0
+end
+
+export func cpu_ctl_get_pc -> i32
+  call cpu_fetch_pc
+end
+
+export func cpu_ctl_set_pc
+  param v
+  get v
+  call cpu_fetch_set_pc
+  // setting PC clears the halted flag — caller wants to resume
+  push HALTED_ADDR
+  push 0
+  store
+end
+
+export func cpu_ctl_get_reg -> i32
+  param i
+  get i
+  call cpu_regs_get
+end
+
+export func cpu_ctl_set_reg
+  param i
+  param v
+  get i
+  get v
+  call cpu_regs_set
+end
+
+// Read a flag by index: 0=Z, 1=N, 2=C
+export func cpu_ctl_get_flag -> i32
+  param i
+  get i
+  eqz
+  if
+    call cpu_flags_z
+    return
+  end
+  get i
+  push 1
+  eq
+  if
+    call cpu_flags_n
+    return
+  end
+  call cpu_flags_c
+end
+
+export func cpu_ctl_is_halted -> i32
+  push HALTED_ADDR
+  load
+end

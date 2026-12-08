@@ -1,0 +1,252 @@
+// cas9: 1
+// name: network
+// version: 0
+// category: stub
+// description: connection status and addresses
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Network
+//| Connection status and addresses. The board is a Pi 3B+.
+//|
+//| Two routes to WiFi (to join a phone hotspot):
+//|
+//| 1. The Pi's own WiFi: CYW43455 (BCM43455), 2.4 and 5 GHz,
+//|    on the Pi's second SD controller (SDIO).
+//|    DONE 2026-11-24 on the real 3B+: wifi_probe (terminal:
+//|    call wifi_probe) powers the chip (WL_ON made an output
+//|    through the firmware, tag 0x38043), brings up SDIO on the
+//|    EMMC controller (the SD card on SDHOST), reads maker 0x02D0
+//|    (Broadcom) and chip ID 0x4345 rev 6.
+//|    DONE 2026-11-24: the firmware runs. wifi_load (terminal:
+//|    call wifi_load) finds the cores in the chip's enumeration
+//|    ROM, halts the CR4, sizes the RAM (0xC8000), writes the
+//|    609 KB firmware from the module cyw43455_fw (5.6 s, all
+//|    read back the same), the NVRAM and its token, starts the
+//|    CR4: HT clock 0xD0, function 2 ready, mailbox 0x00040008
+//|    (protocol 4, FWREADY).
+//|    DONE: CLM loaded (clmload_status 0), version and MAC
+//|    address read over function 2 (SDPCM + BCDC), radio up, and
+//|    wifi_scan lists the networks (23 on the first try, 2.4 and
+//|    5 GHz, with channel and signal).
+//|    DONE 2026-11-24: wifi_join linked to a WPA2 network on the
+//|    real 3B+ (the firmware's supplicant did the handshake).
+//|    Next: an IP stack: DHCP, DNS, TCP.
+//|    DONE 2026-11-24: wifi.nb split into three modules,
+//|      sdio   the bus (EMMC controller, pins, CMD52/53, clock)
+//|      cyw43  the chip (power, firmware, SDPCM/BCDC, scan,
+//|             join): the wl_* functions; calls sdio
+//|      wifi   the window (starts the chip, lists the networks,
+//|             click one, type the password, Enter joins), the
+//|             state (task bar icon), the terminal commands
+//|    so the IP stack calls wl_* and any driver module (a USB
+//|    dongle later) can provide them.
+//|    FOUND 2026-11-24: "LINKED" was only the association. The
+//|    firmware (7.45.265) has no supplicant: sup_wpa is refused
+//|    (-23) and its cap list has no idsup; the phone never listed
+//|    the Pi. So NEos does the WPA2 4-way handshake itself:
+//|    crypto.nb (SHA-1, HMAC, the 802.11 PRF, PBKDF2, AES unwrap;
+//|    checked against the published vectors in make check) and
+//|    the EAPOL-Key messages in cyw43 (join_run, eapol_rx). Then
+//|    the keys go to the chip (wsec_key). To check on the Pi.
+//|    Next in cyw43: wl_send and wl_recv (data frames on channel
+//|    2), for DHCP. The handshake's nonce needs a real random
+//|    source (the SoC has a hardware RNG at 0x3F104000).
+//|    PINNED 2026-11-25 (paused here). On the Pi: PBKDF2 297 ms,
+//|    the join associates (events 3, 16 flag 1, 1, 0), then the
+//|    phone disassociates: event 12 reason 15 (4-way handshake
+//|    timeout). "message 1 received" never printed: the AP's
+//|    message 1 does not reach eapol_rx. The zip of 0317b55 logs
+//|    every non-event frame ("frame: channel ...") and every
+//|    EAPOL-Key ("key info ...") during a join; run one join with
+//|    it first. Then: no frame lines = the firmware does not pass
+//|    data frames up (look for what brcmfmac sets); frames but no
+//|    0x888E = the offsets; EAPOL but no message 1 = the key-info
+//|    test; message 2 sent but reason 15 = MIC, RSN element or
+//|    password. Also pending: wl_send/wl_recv, DHCP, a hardware
+//|    random nonce, the Refresh button (wifirefresh).
+//|    FOUND 2026-11-26, off the Pi (tests/test_wpa.c runs cyw43's
+//|    handshake against an access point written from 802.11, in
+//|    make check). Three bugs in cyw43, all fixed:
+//|    - message 1 was never recognised: the key-info test did
+//|      (info & 0x80) and (info & 0x100 == 0) bitwise, 0x80 and 1
+//|      is 0. So "EAPOL-Key, key info 008A" printed and nothing
+//|      followed: the reason-15 timeout seen on the Pi. Message 3
+//|      had the same test
+//|    - set_key had no -> i32 but left its status, and its
+//|      callers dropped it: wpa_msg3 would trap after message 4
+//|    - make_snonce copied with one value too many: the SNonce was
+//|      all zeros (and the stack grew)
+//|    Also new in cyw43: wpaie (our RSN element) before the join,
+//|    bcn_timeout 10, assoc_retry_max 3, bus:txglom 0 (Plan 9's);
+//|    an EAPOL frame read while a command waits for its answer is
+//|    kept (hold_frame) for the join loop, not dropped.
+//|    CONNECTED 2026-11-26 ON THE PI: joined a phone's hotspot, all
+//|    four messages, both keys installed; the phone lists the Pi.
+//|    Next: wl_send / wl_recv (data frames, channel 2, BDC header),
+//|    then ARP, IPv4, UDP, DHCP; then TCP. A phone's model server on
+//|    the hotspot (the phone is the gateway) is plain HTTP: once TCP
+//|    works, the agent reaches it with no relay. Claude needs TLS too.
+//|    BUILD ORDER (decided 2026-11-26: connect first, then a small
+//|    browser). Put together, do not write a stack:
+//|    1 DONE 2026-11-26 (tested off the Pi; not yet on it):
+//|      cyw43: wl_send(frame, n) / wl_recv(out, max): Ethernet frames
+//|      on SDPCM channel 2 with a BDC header (eapol_send and eapol_rx
+//|      already do exactly this for EAPOL; generalise them). Received
+//|      non-EAPOL frames go to a small queue, not the log.
+//|    2 BUILT 2026-11-26 (builds and boots; not yet tried on the Pi):
+//|      lwIP 2.2.0 in third_party/lwip, glue net/neos_net.c, module
+//|      ip.nb: after a join, `call ip_start` asks DHCP and prints the
+//|      address; claudeapi's local backend uses TCP when it has one.
+//|      lwIP (third_party, like CherryUSB) built into the kernel with
+//|      NO_SYS=1 (polled, no threads): a netif whose output calls
+//|      wl_send and whose input is fed from wl_recv each tick. DHCP,
+//|      DNS, ARP, TCP come with it. Host functions for modules:
+//|      net_open(host, port) / net_write / net_read / net_close.
+//|    3 a module `net` giving https_open/write/read/close on top of
+//|      net_* for port 80 and other plain ports (the phone's model on
+//|      the hotspot: the gateway address, port 9931). The relay stays
+//|      for when there is no wifi; two providers of https_open are
+//|      refused, so one of them gets other names, or a switch.
+//|    4 BUILT 2026-11-26: Mbed TLS 2.28.8 (TLS 1.2 client) in
+//|      third_party/mbedtls, glue in net/neos_net.c (host_tls_*), 21
+//|      roots in net/ca_roots.c (tools/mkroots.py); the server's
+//|      certificate and name checked, not its dates (no clock).
+//|      tools/tls_selftest.sh: real handshakes, EC and RSA; refused
+//|      when the CA is unknown or the name wrong. claudeapi and the
+//|      browser use it for https over wifi. Not yet tried on the Pi.
+//|    4 (the plan) TLS: Mbed TLS into the kernel beside lwIP, for 443 (Claude).
+//|    Test: lwIP's own tests on the host; in QEMU the raspi3b has no
+//|    wifi chip, so the netif is tried with a fake wl_send/wl_recv
+//|    looped to a host script; the real test is a join on the Pi.
+//|    RESEARCH 2026-11-25 (brcmfmac, Plan 9 ether4330, Circle):
+//|    - no setting makes the firmware forward data frames: EAPOL
+//|      arrives as an ordinary data frame on channel 2 (not as
+//|      event 25); Plan 9 and Circle do WPA2 on the host too, with
+//|      the stock firmware, and never use sup_wpa or command 268
+//|    - what they do that cyw43 does not: iovar "wpaie" (our RSN
+//|      element) before the join, as brcmfmac and Plan 9 both do;
+//|      Plan 9 also "bus:txglom" 0, bcn_timeout 10, roam_off 1,
+//|      assoc_retry_max 3, wpa_auth 0xC0 then 0x80, and a wide
+//|      event mask. First fix to try: "wpaie", then remove the
+//|      sup_wpa/268 leftovers (setting sup_wpa can stop EAPOL
+//|      forwarding until the firmware is reloaded)
+//|    - check the receive path: every F2 frame drained after each
+//|      interrupt (also while waiting for ioctl answers), intstatus
+//|      written back, no frame dropped for a BDC data offset
+//|    - wsec_key: 164 bytes, offsets as cyw43 has them; pairwise
+//|      flags 0 and ea = AP, group flags 2 (primary), ea zero,
+//|      rxiv from the RSC; then wsec |= AES. Confirmed
+//|    - message 2's RSN element must match the association
+//|      request's byte for byte: "assoc_info" (req_len, resp_len)
+//|      then "assoc_req_ies" (IEs only, from the SSID IE): as done
+//|    - hardware RNG 0x3F104000: STATUS (+4) = 0x40000 (warm-up),
+//|      CTRL (+0) = 1; a word ready when STATUS >> 24 is not 0,
+//|      read DATA (+8); INT_MASK (+0x10) bit 0 masks its interrupt
+//|    - an SDIO driver for that controller (NEos drives the
+//|      first one, for the card, already)
+//|    - start the chip and load its three files from the
+//|      card, from RPi-Distro/firmware-nonfree, brcm/:
+//|        brcmfmac43455-sdio.bin        the chip's firmware
+//|        brcmfmac43455-sdio.clm_blob   channels (a recent
+//|          one: old ones limit 5 GHz)
+//|        brcmfmac43455-sdio.txt        board settings (the
+//|          3B+ one: ...raspberrypi,3-model-b-plus.txt)
+//|    - scan and join with the firmware's commands; WPA2 by
+//|      the chip's own supplicant
+//|    - a TCP/IP stack on top (lwIP): IP, TCP, DHCP, DNS
+//|    To learn from or port:
+//|      OpenBSD / NetBSD bwfm (small, BSD licence)
+//|      Linux brcmfmac (the reference, large)
+//|      9front ether4330 (small; runs a 43455 on the Pi 4)
+//|      Zerowi blog, iosoft.blog/zerowi (bare metal, step by
+//|        step: SDIO, start-up, IOCTLs; for the 43438)
+//|      github.com/zeoneo/rpi-3b-wifi (bare metal, Pi 3B)
+//|      github.com/rsta2/circle addon/wlan (bare metal C++)
+//|
+//| 2. Through the ESP32 board, wired to the Pi by UART: it
+//|    joins the hotspot and does TCP/HTTP, and its functions
+//|    appear in the kernel by name (see the iot module). No
+//|    chip driver and no TCP/IP stack on the Pi.
+//|
+//| Either way: real host_net and host_fetch calls; today
+//| they are placeholders that return 0.
+//| Not planned: the Ethernet port.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 420                               
+// h: 420                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: WiFi: the 3B+ CYW43455 (SDIO, firmware, lwIP) or through the ESP32

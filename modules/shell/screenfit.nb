@@ -1,0 +1,572 @@
+// cas9: 1
+// name: screenfit
+// version: 1
+// category: service
+// description: per screen size, flips other modules' footer keys from a profile (what opens, sizes, icons)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: screenfit_start
+// public: screenfit_apply screenfit_start screenfit_module
+// host:
+// extern i32 host_screen_stat(i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_kmod_count()
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_kmod_name(i32, i32, i32)
+//
+// The run-through module (the person's design, 2026-11-29; see info).
+// At start (init) it reads the screen's size and the data block named
+// p<W>x<H> (p410x502: the watch, p800x480: the Pi's screen). Each line
+// of it is
+//     module key value
+// and sets that footer key of that module, only if it differs (so the
+// card or flash is not written on every start). Lines starting with #
+// are notes. Nothing else changes: the desktop and the others read
+// their footers as always. screenfit_apply() runs it again (after a
+// screen change). Returns how many keys it changed.
+// At start (screenfit_start) a profile is set only when the screen or
+// the profile's text changed since it was last set (the footer's
+// `applied` holds a number made from both): the person's own changes
+// since (the settings window) stay through restarts, and a new profile
+// (a new card or image) is set once.
+// A size with no block: nothing is changed (the fit rule in info is
+// still to do).
+// A line whose module is * sets the key in every module that has a
+// window (a view in its footer), except the modules the profile names
+// with the same key on a line of their own:
+//     * font_size 16
+
+const BUF 4096
+const BUFMAX 4000
+const NAMEB 256
+const MODB 320
+const KEYB 384
+const VALB 448
+const CURB 640
+const VMAX 120
+const ALLB 768
+const NLEN 832
+const TMODB 896
+const TKEYB 960
+// screenfit_module: the one module the profile is set for (FILTON 1)
+const FILTB 1024
+const FILTON 1100
+
+string SELF "screenfit"
+string K_APPLIED "applied"
+string V_VIEW "view"
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the decimal digits of v at d, NUL after; their count
+func digits -> i32
+  param d
+  param v
+  local n
+  local t
+  local i
+  get v  set t
+  block loop
+    get n  push 1  add  set n
+    get t  push 10  div  set t
+    get t  eqz  branch 1
+    jump 0
+  end end
+  get d  get n  add  push 0  store8
+  get n  set i
+  block loop
+    get i  eqz  branch 1
+    get i  push 1  sub  set i
+    get d  get i  add  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div  set v
+    jump 0
+  end end
+  get n
+end
+
+// copy BUF[s..] up to a space or e into dst (NUL after, at most max);
+// returns the index after the space
+func field -> i32
+  param s
+  param e
+  param dst
+  param max
+  local k
+  local c
+  block loop
+    get s  get e  ge  branch 1
+    push BUF  get s  add  load8  set c
+    get c  push 32  eq  branch 1
+    get k  get max  lt
+    if
+      get dst  get k  add  get c  store8
+      get k  push 1  add  set k
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get dst  get k  add  push 0  store8
+  get s  push 1  add
+end
+
+// one module that arrived (the watch's receive window, the forge): the
+// profile's lines for it and its `*` lines, nothing else
+export func screenfit_module -> i32
+  param name
+  local i
+  local r
+  block loop
+    get i  push 60  ge  branch 1
+    push FILTB  get i  add  get name  get i  add  load8  store8
+    get name  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push FILTB  push 60  add  push 0  store8
+  push FILTON  push 1  store
+  push 1  call run  set r
+  push FILTON  push 0  store
+  get r
+end
+
+// at start: the profile only if it is not the one last set
+export func screenfit_start -> i32
+  push 0  call run
+end
+
+export func screenfit_apply -> i32
+  push 1  call run
+end
+
+func run -> i32
+  param force
+  local w
+  local h
+  local n
+  local i
+  local st
+  local l
+  local made
+  push 0  call host_screen_stat  set w
+  push 1  call host_screen_stat  set h
+  get w  push 1  lt  get h  push 1  lt  or
+  if
+    push 0  return
+  end
+  push NAMEB  push 112  store8
+  push NAMEB  push 1  add  get w  call digits  set l
+  push NAMEB  push 1  add  get l  add  push 120  store8
+  push NAMEB  push 2  add  get l  add  get h  call digits  drop
+  push SELF  push NAMEB  push BUF  push BUFMAX  call host_data_read  set n
+  get n  push 0  le
+  if
+    push 0  return
+  end
+  push NLEN  get n  store
+  // the screen and the profile's text as one number
+  get w  push 65536  mul  get h  add  set st
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get st  push 31  mul  push BUF  get i  add  load8  add  set st
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get st  eqz
+  if
+    push 1  set st
+  end
+  get force  eqz  push SELF  push K_APPLIED  push 0  call host_cas10_get  get st  eq  and
+  if
+    push 0  return
+  end
+  push SELF  push K_APPLIED  get st  call host_cas10_set
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get i  set st
+    block loop
+      get i  get n  ge  branch 1
+      push BUF  get i  add  load8  push 10  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get st  get i  call apply
+    get made  add  set made
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get made
+end
+
+// apply BUF[s..e): module, key, then the value (the rest of the line,
+// spaces kept), set if it differs
+func apply -> i32
+  param s
+  param e
+  local k
+  get s  get e  ge
+  if
+    push 0  return
+  end
+  push BUF  get s  add  load8  push 35  eq
+  if
+    push 0  return
+  end
+  get s  get e  push MODB  push 60  call field  set s
+  get s  get e  push KEYB  push 23  call field  set s
+  block loop
+    get s  get e  ge  branch 1
+    get k  push VMAX  ge  branch 1
+    push VALB  get k  add  push BUF  get s  add  load8  store8
+    get k  push 1  add  set k
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push VALB  get k  add  push 0  store8
+  push MODB  load8  eqz  push KEYB  load8  eqz  or
+  if
+    push 0  return
+  end
+  push MODB  load8  push 42  eq  push MODB  push 1  add  load8  eqz  and
+  if
+    push FILTON  load
+    if
+      // only the module asked for, if it has a window and no own line
+      push FILTB  call has_view
+      if
+        push FILTB  call named  eqz
+        if
+          push FILTB  call put_one  return
+        end
+      end
+      push 0  return
+    end
+    call apply_all  return
+  end
+  push FILTON  load
+  if
+    push MODB  push FILTB  call seq  eqz
+    if
+      push 0  return
+    end
+  end
+  push MODB  call put_one
+end
+
+// set KEYB to VALB in module m, if it differs; 1 if it was set
+func put_one -> i32
+  param m
+  push CURB  push 0  store8
+  get m  push KEYB  push CURB  push VMAX  call host_cas10_str  drop
+  push CURB  push VALB  call seq
+  if
+    push 0  return
+  end
+  get m  push KEYB  push VALB  call host_cas10_put
+  push 1
+end
+
+// the "*" line: every module with a window that the profile does not
+// name with this key
+func apply_all -> i32
+  local n
+  local i
+  local l
+  local made
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push ALLB  push 60  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push ALLB  get l  add  push 0  store8
+      push ALLB  call has_view
+      if
+        push ALLB  call named  eqz
+        if
+          push ALLB  call put_one  get made  add  set made
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get made
+end
+
+// 1 if module m has a view (a window); a host service has no footer
+func has_view -> i32
+  param m
+  push CURB  push 0  store8
+  get m  push V_VIEW  push CURB  push VMAX  call host_cas10_str  push 0  gt
+end
+
+// 1 if a line of the profile names module m with the key in KEYB
+func named -> i32
+  param m
+  local i
+  local st
+  local s
+  local n
+  push NLEN  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  set st
+    block loop
+      get i  get n  ge  branch 1
+      push BUF  get i  add  load8  push 10  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get st  get i  push TMODB  push 60  call field  set s
+    get s  get i  push TKEYB  push 23  call field  drop
+    push TMODB  get m  call seq  push TKEYB  push KEYB  call seq  and
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// data p410x502
+//| # the watch (Waveshare ESP32-S3-Touch-AMOLED-2.06): 6 icons a page,
+//| # 2 by 3 (the person: more would be too small); the service modules
+//| # without icons; a watch face opens at start, not sysinfo or the clock
+//| icon icon_scale 200
+//| desktop icon_show 0
+//| scroller icon_show 0
+//| wallpaper icon_show 0
+//| winedit icon_show 0
+//| sysinfo open 0
+//| clock open 0
+//| clock font_size 32
+//| # the watch faces: in a folder on the home screen; the digital one
+//| # first (a sideways swipe on a face shows the next; it stays chosen)
+//| face_digital open 1
+//| face_digital group faces
+//| face_analog group faces
+//| face_rings group faces
+//| # text in every window twice the size (the fonts are 8x16 cells
+//| # drawn whole times larger: 2x gives about 24 characters a line)
+//| * font_size 16
+//| # sysinfo: the Pi's rows (the screen as sent, the buffer, EDID, USB,
+//| # the Pi's power flags, the serial keys) mean nothing here
+//| sysinfo hide sent buffer edid usb power serial
+//| # whole words to a row, not cut at the last character that fits
+//| winedit word_wrap 1
+//| # cas10 holds the defaults the settings window shows; no icon
+//| cas10 icon_show 0
+//| # settings cuts its rows to the size in its footer: the watch's
+//| settings w 410
+//| settings h 450
+//| # clear of the screen's rounded corners (radius about 100 px: the
+//| # person's photos)
+//| taskbar inset_x 34
+//| taskbar inset_bottom 16
+//| desktop inset_x 24
+//| desktop inset_top 32
+//| keyboard font_size 16
+//| # the keys larger again (the person: 50 was on the cusp of usable);
+//| # the corners reach only the bottom row, so the rows above go full width
+//| keyboard height 60
+//| keyboard inset_rows 1
+//| button touch_min 54
+//| # the agent's room (KB): the conversation is 20% of it; held up to the
+//| # highest address used (~550 KB after the first message, ~900 KB full)
+//| claudeapi room 800
+//| chat icon_show 1
+//| # the browser: an icon; keyboard for the address; pictures as wide as the screen
+//| browser icon_show 1
+//| browser keyboard 1
+//| browser pic_w 360
+//| browser status ~status
+//| ide examples_per_row 1
+//| agentinfo icon_show 0
+//| # wifi's lines wrap at the screen's width (clicks still find the line)
+//| wifi wrap 1
+//| # scrollbars a finger can hold (the person: 4x the 8 px)
+//| * scrollbar 32
+//| # the examples: in a folder on the home screen (members keep icon_show 0);
+//| # a tap on one runs it
+//| example_bouncing group examples
+//| example_starfield group examples
+//| example_snake group examples
+//| example_game_of_life group examples
+//| example_matrix_rain group examples
+//| example_fireworks group examples
+//| example_analog_clock group examples
+//| example_lava_lamp group examples
+//| # the bar's text twice the size; the battery as its number alone
+//| taskbar font_size 16
+//| taskbar battery_text 2
+//| # no more and close marks on the bar (too small for a finger): the
+//| # open windows list has them (a hold on the NEos badge), the name a
+//| # row of its own there
+//| taskbar marks 0
+//| openlist name_row 0
+//| # the receive window (a module sent over wifi): on the home screen
+//| receive icon_show 1
+// end p410x502
+
+// data p800x480
+//| # the Pi's screen: the values the watch's profile changes, as they are
+//| # on the Pi (so the same modules moved back flip back)
+//| icon icon_scale 100
+//| desktop icon_show 1
+//| scroller icon_show 1
+//| wallpaper icon_show 1
+//| winedit icon_show 1
+//| sysinfo open 1
+//| clock open 1
+//| clock font_size 8
+//| * font_size 8
+//| sysinfo hide
+//| winedit word_wrap 0
+//| cas10 icon_show 1
+//| settings w 440
+//| settings h 380
+//| taskbar inset_x 0
+//| taskbar inset_bottom 0
+//| desktop inset_x 0
+//| desktop inset_top 0
+//| keyboard font_size 8
+//| keyboard height 40
+//| keyboard inset_rows 4
+//| wifi wrap 0
+//| * scrollbar 8
+//| taskbar font_size 8
+//| taskbar battery_text 1
+//| taskbar marks 1
+//| openlist name_row 0
+//| # the Pi sends (send.nb); it has no listener, so no receive icon
+//| receive icon_show 0
+// end p800x480
+
+// data info
+//| The screen: get it, set it, fit to it (asked for 2026-11-27)
+//| 
+//| What is there: at boot the kernel asks the screen its size (EDID),
+//| else the firmware's, at most 1280x800 (else 800x480), and sets the
+//| framebuffer to it; modules read it (host_screen_info: the desktop,
+//| devices, sysinfo); winedit wraps text to a window's width.
+//| What is not:
+//|   screen            in the terminal: the size now, and the screen's
+//|                     own (EDID) next to it
+//|   screen WxH        that size from the next boot (kept in a footer
+//|                     key the kernel reads at boot; the firmware's
+//|                     config.txt is the other way)
+//|   fit               a window larger than the screen, or partly off it,
+//|                     is moved and shrunk to fit when the desktop lays
+//|                     out (its footer's x, y, w, h were for 800x480);
+//|                     on a screen narrower than about 500 px (the
+//|                     watches) every app is full-screen.
+//| 
+//| DESIGN (the person, 2026-11-29): a run-through module. Per screen
+//| size it holds a profile: parameter flips for other modules, not new
+//| layout code. At boot, or when the screen size changes, it runs
+//| through the modules and sets their footer keys from the profile for
+//| this size: open (what starts open or closed), x y w h (place and
+//| size), and any other key (frame, font, icon place, taskbar...).
+//| Nothing else changes: the desktop reads the footers as it does now,
+//| the same modules run on the Pi and the watch. The 800x480 profile
+//| holds the Pi's values, so going back flips them back. Profiles are
+//| data blocks here, one per size, a line per change:
+//|   module key value
+//| e.g. for 410x502: "clock open 1", "clock w 410", "sysinfo open 0".
+//| A size with no profile: the fit rule above. New keys need nothing
+//| new here: a profile line names any footer key.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: p410x502 p800x480 info         
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Screenfit: fit windows on a screen with no profile
+// applied: 0                           

@@ -1,0 +1,28 @@
+# NEos config.txt — Pi 3B + 10.1" 1024x600 HDMI screen
+#
+# Copy this to the card as config.txt (keep the old one as a backup).
+# Without these lines the firmware sends this screen a 720x576 signal and
+# the screen stretches it, which squeezes the picture and leaves bands.
+
+arm_64bit=1
+kernel=kernel8.img
+
+# Send exactly 1024x600 at 60 Hz. hdmi_ignore_edid makes the firmware use
+# this mode even though the screen's description does not list it;
+# otherwise it falls back to a TV mode (720x576).
+hdmi_force_hotplug=1
+hdmi_ignore_edid=0xa5000080
+hdmi_group=2
+hdmi_mode=87
+hdmi_cvt=1024 600 60 6 0 0 0
+disable_overscan=1
+
+# The picture NEos draws (it also asks the firmware for this size).
+framebuffer_width=1024
+framebuffer_height=600
+framebuffer_depth=32
+
+dtparam=i2c_arm=on
+dtparam=i2c_arm_baudrate=400000
+enable_uart=1
+core_freq=250

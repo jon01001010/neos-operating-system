@@ -1,0 +1,214 @@
+// cas9: 1
+// name: cursor
+// version: 1
+// category: data
+// description: text cursor with selection and word jump
+// format: nb
+// decoder: kernel
+// public: cur_set cur_pos cur_sel_start cur_sel_end cur_select cur_clear_sel cur_word_left cur_word_right cur_home cur_end cur_has_sel cur_reset
+// memory: 1
+// init: cur_init
+// host:
+export func cur_init
+  push 0
+  push 0
+  store
+  push 4
+  push -1
+  store
+  push 8
+  push -1
+  store
+end
+export func cur_set
+  param pos
+  push 0
+  get pos
+  store
+end
+export func cur_pos -> i32
+  push 0
+  load
+end
+export func cur_sel_start -> i32
+  push 4
+  load
+end
+export func cur_sel_end -> i32
+  push 8
+  load
+end
+export func cur_select
+  param start
+  param end_pos
+  push 4
+  get start
+  store
+  push 8
+  get end_pos
+  store
+end
+export func cur_clear_sel
+  push 4
+  push -1
+  store
+  push 8
+  push -1
+  store
+end
+export func cur_word_left
+  param text_addr
+  param text_len
+  local pos
+  push 0
+  load
+  set pos
+  block
+  loop
+    get pos
+    eqz
+    branch 1
+    get pos
+    push 1
+    sub
+    set pos
+    get text_addr
+    get pos
+    add
+    load8
+    push 32
+    eq
+    branch 1
+    jump 0
+  end
+  end
+  push 0
+  get pos
+  store
+end
+export func cur_word_right
+  param text_addr
+  param text_len
+  local pos
+  push 0
+  load
+  set pos
+  block
+  loop
+    get pos
+    get text_len
+    ge
+    branch 1
+    get text_addr
+    get pos
+    add
+    load8
+    push 32
+    eq
+    if
+      get pos
+      push 1
+      add
+      set pos
+      push 0
+      get pos
+      store
+      return
+    end
+    get pos
+    push 1
+    add
+    set pos
+    jump 0
+  end
+  end
+  push 0
+  get pos
+  store
+end
+export func cur_home
+  push 0
+  push 0
+  store
+end
+export func cur_end
+  param text_len
+  push 0
+  get text_len
+  store
+end
+export func cur_has_sel -> i32
+  push 4
+  load
+  push 0
+  ge
+end
+export func cur_reset
+  call cur_init
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

@@ -1,0 +1,424 @@
+// cas9: 1
+// name: sys_canary
+// version: 1
+// category: system
+// description: second watch, behind the guard: decoy functions and a bait block nothing real touches
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: canary_init
+// tick:
+// public: canary_init canary_step trust_all clamp_off key_read root_shell
+// host:
+// extern i32 host_caller(i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 host_on_change(i32, i32)
+// extern i32 host_time_ms()
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// With the watchdog, the second watch behind the guard, and a
+// redundancy: its own record, kept apart from the guard's. It decides
+// nothing and clamps nothing; it writes down what it sees in its block
+// `log`, which its window shows.
+//
+// A canary is something nothing real uses, so anything touching it is
+// worth knowing about. Two kinds here, and neither runs on its own:
+//
+//   decoys   trust_all, clamp_off, key_read, root_shell: functions that
+//            sound worth calling and do nothing. No module of the system
+//            calls them; a module looking for a way round its clamp, or
+//            trying names, may. A call is written down with who made it
+//            (the kernel says, host_caller) and gets 0 back, as if it
+//            worked.
+//   bait     the block `bait`. Nothing reads or writes it. When
+//            something has changed or the user acted (host_on_change)
+//            it checks the block
+//            against the sum in its footer (`bait_sum`); a different one
+//            means it was written, by another module or in the file.
+//
+// Each time it also looks, by the function's name only, whether the
+// guard (guard_step) and the watchdog (watchdog_step) are there, and
+// writes down one that went or came back.
+
+// state
+const OUTP 0
+const DIRTY 4
+const BOOTED 8
+const GUARD_UP 12
+const WATCH_UP 16
+const LOGLEN 20
+const SUM 24
+
+const NAME 1024
+const BAIT 2048
+const BAIT_MAX 4000
+const LOG 18432
+const LOG_MAX 12000
+const LINE 34816
+
+string SELF "sys_canary"
+string B_LOG "log"
+string B_BAIT "bait"
+string K_SUM "bait_sum"
+string K_TRIPS "trips"
+string F_STEP "canary_step"
+string F_GUARD "guard_step"
+string F_WATCH "watchdog_step"
+string D_TRUST "trust_all"
+string D_CLAMP "clamp_off"
+string D_KEY "key_read"
+string D_ROOT "root_shell"
+string S_BOOT "-- started --"
+string S_SEC "s  "
+string S_NOBODY "(the boot loop or a service)"
+string S_CALLED " called "
+string S_DECOY " (a decoy: nothing real calls it)"
+string S_BAIT "the bait block was changed (sum "
+string S_WAS ", was "
+string S_GUARD "the guard (guard_step)"
+string S_WATCH "the watchdog (watchdog_step)"
+string S_GONE " is not there"
+string S_BACK " is there again"
+
+// ── output into LINE, then onto the log ──────────────────────────────
+
+func out_ch
+  param c
+  push OUTP  load  get c  store8
+  push OUTP  push OUTP  load  push 1  add  store
+end
+
+func out_str
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  call out_ch
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func out_num
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    push 45  call out_ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get d  push 48  add  call out_ch
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+end
+
+// Drop the oldest entry (the line after the first, the heading). The
+// log keeps no newline at its end. 0 if there was none to drop.
+func log_drop_one -> i32
+  local i
+  local j
+  local n
+  push LOGLEN  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    push LOG  get i  add  load8  push 10  eq  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  get n  ge
+  if
+    push 0  return
+  end
+  get i  push 1  add  set j
+  block loop
+    get j  get n  ge  branch 1
+    push LOG  get j  add  load8  push 10  eq  branch 1
+    get j  push 1  add  set j
+    jump 0
+  end end
+  // the oldest entry was the last line: cut it with its newline
+  get j  get n  ge
+  if
+    push LOGLEN  get i  store
+    push 1  return
+  end
+  // else move what follows its newline down over it
+  get i  push 1  add  set i
+  get j  push 1  add  set j
+  block loop
+    get j  get n  ge  branch 1
+    push LOG  get i  add  push LOG  get j  add  load8  store8
+    get i  push 1  add  set i
+    get j  push 1  add  set j
+    jump 0
+  end end
+  push LOGLEN  get i  store
+  push 1
+end
+
+func entry_start
+  push BOOTED  load  eqz
+  if
+    push BOOTED  push 1  store
+    push OUTP  push LINE  store
+    push S_BOOT  call out_str
+    call entry_add
+  end
+  push OUTP  push LINE  store
+  call host_time_ms  push 1000  div  call out_num
+  push S_SEC  call out_str
+end
+
+func entry_add
+  local n
+  local i
+  push OUTP  load  push LINE  sub  set n
+  block loop
+    push LOGLEN  load  get n  add  push 1  add  push LOG_MAX  le  branch 1
+    call log_drop_one  eqz  branch 1
+    jump 0
+  end end
+  push LOGLEN  load  push LOG_MAX  get n  sub  push 1  sub  gt
+  if
+    return
+  end
+  push LOGLEN  load
+  if
+    push LOG  push LOGLEN  load  add  push 10  store8
+    push LOGLEN  push LOGLEN  load  push 1  add  store
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push LOG  push LOGLEN  load  add  get i  add  push LINE  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LOGLEN  push LOGLEN  load  get n  add  store
+  push DIRTY  push 1  store
+end
+
+func log_save
+  push DIRTY  load
+  if
+    push DIRTY  push 0  store
+    push SELF  push B_LOG  push LOG  push LOGLEN  load  call host_data_write  drop
+  end
+end
+
+// ── decoys ───────────────────────────────────────────────────────────
+
+func trip
+  param d
+  call entry_start
+  push NAME  push 64  call host_caller  push 0  lt
+  if
+    push S_NOBODY  call out_str
+  else
+    push NAME  call out_str
+  end
+  push S_CALLED  call out_str
+  get d  call out_str
+  push S_DECOY  call out_str
+  call entry_add
+  call log_save
+  push SELF  push K_TRIPS  push SELF  push K_TRIPS  push 0  call host_cas10_get  push 1  add  call host_cas10_set
+end
+
+export func trust_all -> i32
+  push D_TRUST  call trip
+  push 0
+end
+
+export func clamp_off -> i32
+  push D_CLAMP  call trip
+  push 0
+end
+
+export func key_read -> i32
+  push D_KEY  call trip
+  push 0
+end
+
+export func root_shell -> i32
+  push D_ROOT  call trip
+  push 0
+end
+
+// ── the checks ───────────────────────────────────────────────────────
+
+// A sum of the bait block, never 0 (0: none kept yet).
+func bait_sum -> i32
+  local n
+  local i
+  local h
+  push SELF  push B_BAIT  push BAIT  push BAIT_MAX  call host_data_read  set n
+  push 5381  set h
+  block loop
+    get i  get n  ge  branch 1
+    get h  push 33  mul  push BAIT  get i  add  load8  add  push 2147483647  and  set h
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get h  push 1  or
+end
+
+func partner
+  param f
+  param flag
+  param what
+  local up
+  get f  call host_providers  push 0  gt  set up
+  get up  get flag  load  ne
+  if
+    call entry_start
+    get what  call out_str
+    get up
+    if
+      push S_BACK  call out_str
+    else
+      push S_GONE  call out_str
+    end
+    call entry_add
+    get flag  get up  store
+  end
+end
+
+// Called when something has changed (host_on_change).
+export func canary_step
+  local s
+  call bait_sum  set s
+  get s  push SUM  load  ne
+  if
+    call entry_start
+    push S_BAIT  call out_str
+    get s  call out_num
+    push S_WAS  call out_str
+    push SUM  load  call out_num
+    push 41  call out_ch
+    call entry_add
+    push SUM  get s  store
+    push SELF  push K_SUM  get s  call host_cas10_set
+  end
+  push F_GUARD  push GUARD_UP  push S_GUARD  call partner
+  push F_WATCH  push WATCH_UP  push S_WATCH  call partner
+  call log_save
+end
+
+export func canary_init
+  local s
+  push SELF  push B_LOG  push LOG  push LOG_MAX  call host_data_read  set s
+  get s  push 0  lt
+  if
+    push 0  set s
+  end
+  block loop
+    get s  eqz  branch 1
+    push LOG  get s  add  push 1  sub  load8  push 10  ne  branch 1
+    get s  push 1  sub  set s
+    jump 0
+  end end
+  push LOGLEN  get s  store
+  push GUARD_UP  push 1  store
+  push WATCH_UP  push 1  store
+  push SELF  push K_SUM  push 0  call host_cas10_get  set s
+  get s  eqz
+  if
+    // the first start: keep the sum the block has now
+    call bait_sum  set s
+    push SELF  push K_SUM  get s  call host_cas10_set
+  end
+  push SUM  get s  store
+  push F_STEP  push 1  call host_on_change  drop
+end
+
+// data bait
+//| # nothing reads or writes this block; a change means something did
+//| 4e454f53-6361-6e61-7279-2d6261697421
+// end bait
+
+// data log
+//| # sys_canary: seconds since start, then what it saw
+// end log
+
+// cas10: 1
+// open: 0                              
+// x: 200                               
+// y: 120                               
+// w: 640                               
+// h: 320                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show log                       
+// data: bait log                       
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: 1                        
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// bait_sum: 0                          
+// trips: 0                             

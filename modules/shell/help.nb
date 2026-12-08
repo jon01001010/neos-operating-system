@@ -1,0 +1,172 @@
+// cas9: 1
+// name: help
+// version: 5
+// category: system
+// description: the keys that work the desktop
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// This file has no code. The help text is the data block below, and the
+// Cas10 footer says how to show it: `view: show text` tells winedit to
+// present the block "text" as lines of text. Scrolling is done by the
+// scroller module (Ctrl-U / Ctrl-F, Home / End, the wheel, the bar),
+// like in any other window.
+
+// data text
+//| NEos keys
+//|
+//| Ctrl-L   all modules: apps, documents, to do,
+//|          then the rest, each by name.
+//|          Up/Down, Left/Right a page, a
+//|          letter jumps, Enter opens, Esc
+//| Ctrl-P   desktop icons: arrows choose, Enter opens
+//| Ctrl-N   next window
+//| Ctrl-K   the open windows: each one to the
+//|          front, its parameters, or closed
+//|          (or hold / right-click NEos)
+//| Ctrl-W   close window
+//| Ctrl-E   move/resize the window: arrows,
+//|          -/+ width, [/] height, Enter
+//| Ctrl-O   open the editor (winedit) for the
+//|          focused window's module
+//| Ctrl-O   again, in a parameter window: the
+//|          list of all modules. Arrows move,
+//|          a letter jumps, Enter (or a click)
+//|          opens that module's parameters,
+//|          Esc goes back
+//| Ctrl-S   show the focused module's .nb text,
+//|          or go back
+//| Ctrl-U   scroll the focused window a page up
+//| Ctrl-F   scroll the focused window a page down
+//|          (also Page Up / Page Down)
+//| Home     to the top of the focused window
+//| End      to its end
+//| Shift-Left / Shift-Right
+//|          scroll it left / right
+//|
+//| A window shows a scrollbar on the right when
+//| its content is taller than it, and one at the
+//| bottom when it is wider. The terminal follows
+//| its end as output comes, unless scrolled up.
+//| wrap: 1 in a module's footer wraps long lines
+//| to the window; wrap: 0 scrolls sideways.
+//|
+//| In the IDE
+//| Ctrl-G   register the text in the editor
+//|          as a module
+//| Ctrl-T   run the current line
+//|          (function args)
+//|
+//| In the terminal and the repl
+//| call fn args   call a function by its
+//|          name alone: the kernel finds the
+//|          module that provides it. Tab after
+//|          "call " completes the name.
+//|          (repl: fn args, or call fn args)
+//| run name  run a program in the terminal
+//| running   each core and the modules on it
+//| calls     the busiest modules: calls made,
+//|          received, per second, modules
+//|          reached, trust and clamp
+//| calls name  one module, and what it
+//|          calls most
+//| help modules, help calls  more on them
+//|
+//| Clamps
+//| The kernel counts every call and checks
+//| each module's clamp: open, limited (calls
+//| a second), own (no changes to other
+//| modules' files), hard (only an allow
+//| list). The guard window shows them; its
+//| file holds each module's trust and clamp.
+//| Every module is open for now.
+//|
+//| In a program (category program)
+//| r, Enter run its steps; each result is
+//|          shown beside its step
+//| inspect  every module's functions, as
+//|          name/number of parameters
+//|
+//| Mouse
+//| click        front a window; open an icon
+//| title bar    drag to move; x closes
+//| corner       drag bottom-right to resize
+//| right click  the window's parameters
+//| wheel        scroll the window under it
+//|              (also the menu)
+//| scrollbar    click the track: a page;
+//|              drag the thumb
+//| NEos         module menu; click a row
+//|
+//| Other keys go to the focused window.
+// end text
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 440                               
+// h: 400                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 20 40 70                     
+// bg_bot: 12 14 22                     
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 1                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show text                      
+// data: text                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

@@ -1,0 +1,22 @@
+/* simple stylesheet */
+.card {
+  background: white;
+  padding: 16px;
+  border-radius: 8px;
+}
+
+.card h1, .card h2 {
+  color: #333;
+  margin: 0 0 12px;
+}
+
+@media (max-width: 600px) {
+  .card {
+    padding: 8px;
+  }
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

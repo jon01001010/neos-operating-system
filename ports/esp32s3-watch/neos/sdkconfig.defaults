@@ -1,0 +1,29 @@
+# NEos on the ESP32-S3 watch (32 MB flash). QEMU: add sdkconfig.defaults.qemu.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="32MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# 8 MB octal PSRAM (QEMU emulates it with -m 8M)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+# NEos makes many small allocations (the loader): all to PSRAM; internal
+# RAM is kept for DMA buffers and the system (32 KB reserved).
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+# The interpreter and the shell want room on the stack
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=65536
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# NEos tables (bss) in PSRAM: components/neos_core/linker.lf
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# wifi (port_wifi.c): its buffers and lwIP may use PSRAM (internal RAM is
+# short once the modules are loaded)
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# TLS for modules (port_tls.c): Mbed TLS buffers, about 40 KB a
+# connection, in PSRAM, not the short internal RAM
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

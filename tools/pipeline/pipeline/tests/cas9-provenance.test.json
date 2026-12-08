@@ -1,0 +1,7 @@
+{
+  "name": "cas9-every-nb-has-provenance",
+  "description": "Asserts every .nb file anywhere in the pipeline directory (recursive) carries at least one Cas9 @-annotation. Cas9 is the most important pipeline invariant: every .nb should declare where it came from. A new bare .nb file landing in the tree fails this test, forcing the author to add provenance before shipping. Skips node_modules and kernel_src.",
+  "pipeline": [],
+  "run": "node -e \"const fs = require('fs'); const path = require('path'); const SKIP = new Set(['node_modules', '.git', 'kernel_src']); function walk(dir, out) { for (const e of fs.readdirSync(dir)) { if (SKIP.has(e)) continue; const fp = path.join(dir, e); const st = fs.statSync(fp); if (st.isDirectory()) walk(fp, out); else if (e.endsWith('.nb')) out.push(fp); } return out; } const files = walk('.', []); const bare = []; for (const fp of files) { const content = fs.readFileSync(fp, 'utf8'); const has = /^\\s*\\/\\/\\s*@/m.test(content); if (!has) bare.push(fp); } if (bare.length > 0) { console.error('FAIL: ' + bare.length + ' .nb file(s) lack Cas9 provenance:'); for (const f of bare) console.error('  ' + f); console.error(''); console.error('Every .nb should declare its origin via @source-lang, @author, @since, @purpose, or pipeline-emitted annotations like @js-func, @source-line.'); process.exit(1); } console.log('cas9-provenance-ok ' + files.length + ' nb files');\"",
+  "expect_stdout": "cas9-provenance-ok"
+}

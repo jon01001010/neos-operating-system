@@ -1,0 +1,46 @@
+# js.nb (tools/pipeline/examples/js_neos.c + MuJS 1.3.7): every call against
+# the same C built natively. "..." is a text argument, @N an out buffer of N
+# bytes (its text compared after the call); out 0 prints. tests/pipeline/js.sh
+# adds the programs in tests/pipeline/js/ after these.
+o version
+o eval "1+2" @256 256
+o eval "0.1+0.2" @256 256
+o eval "'text'" @256 256
+o eval "[1,2,3]" @256 256
+o eval "({a:1,b:[2,3]})" @256 256
+o eval "undefined" @256 256
+o eval "null" @256 256
+o eval "print('hello', 1/3)" 0 0
+o eval "var x = 5" @256 256
+o eval "x * 2" @256 256
+o eval "x = x + 1; x" @256 256
+o eval "throw new Error('boom')" @256 256
+o eval "1 +" @256 256
+o eval "nosuch + 1" @256 256
+o eval "try { null.x } catch (e) { 'caught ' + e }" @256 256
+o eval "var s=''; for (var i=0;i<300;i++) s+=i%10; s" @64 64
+o result 0 @64 64
+o result 250 @64 64
+o result 400 @64 64
+o clear
+o append "function sq(n) { return n * n }"
+o append "; sq(12) + x"
+o eval "" @64 64
+o eval "" @64 64
+o eval "typeof sq" @256 256
+o reset
+o eval "typeof sq" @256 256
+o eval "typeof x" @256 256
+o eval "(((((((((((1)))))))))))" @256 256
+# deeper than NEos's 256 NB calls: js.nb is translated with --flat (C
+# recursion without NB recursion), so these run as natively
+o eval "[[[[[[[[[[[[1]]]]]]]]]]]]" @256 256
+o eval "typeof x" @256 256
+o eval "((((((((((((((((((((1))))))))))))))))))))" @256 256
+o eval "[1,2,3].join()" @256 256
+o eval "function r(n){return n?r(n-1)+1:0}; r(30)" @256 256
+o eval "function r(n){return n?r(n-1)+1:0}; r(1000)" @256 256
+o eval "/(a|b)*c/.test('ababababababababababababababababababababc')" @256 256
+o eval "/(a|b)*c/.test('ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababc')" @256 256
+o eval "x = 1" 0 0
+o eval "console.log('console', [1,2].map(function(v){return v*3}))" 0 0

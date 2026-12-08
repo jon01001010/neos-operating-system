@@ -1,0 +1,302 @@
+// cas9: 1
+// name: input
+// version: 2
+// category: input
+// description: keyboard mouse gamepad touch
+// format: nb
+// decoder: kernel
+// public: key_down mouse_x mouse_y clicked click_x click_y gamepad_axis gamepad_btn touch_count touch_x touch_y
+// memory: 1
+// init: input_init
+// host:
+// Input module — keyboard + mouse + gamepad + touch
+// Memory layout:
+//   0-255: key state (1 byte per keycode)
+//   256: mouse_x  260: mouse_y
+//   264: click_flag  268: click_x  272: click_y
+//   // Gamepad at 280
+//   280-295: 4 axes (i32 each, -1000 to 1000)
+//   296-327: 8 buttons (i32 each, 0 or 1)
+//   // Touch at 328
+//   328: touch_count (i32)
+//   332-392: up to 5 touches, each 12 bytes [id:i32][x:i32][y:i32]
+
+export func input_init
+  local i
+  push 0
+  set i
+  block
+  loop
+    get i
+    push 400
+    ge
+    branch 1
+    get i
+    push 0
+    store8
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+end
+
+export func input_set_key
+  param code
+  param val
+  get code
+  push 255
+  gt
+  if
+    return
+  end
+  get code
+  get val
+  store8
+end
+
+export func input_set_mouse
+  param x
+  param y
+  push 256
+  get x
+  store
+  push 260
+  get y
+  store
+end
+
+export func input_set_click
+  param x
+  param y
+  push 264
+  push 1
+  store
+  push 268
+  get x
+  store
+  push 272
+  get y
+  store
+end
+
+export func input_clear_click
+  push 264
+  push 0
+  store
+end
+
+export func key_down -> i32
+  param code
+  get code
+  push 255
+  gt
+  if
+    push 0
+    return
+  end
+  get code
+  load8
+end
+
+export func mouse_x -> i32
+  push 256
+  load
+end
+
+export func mouse_y -> i32
+  push 260
+  load
+end
+
+export func clicked -> i32
+  push 264
+  load
+end
+
+export func click_x -> i32
+  push 268
+  load
+end
+
+export func click_y -> i32
+  push 272
+  load
+end
+
+// Gamepad: host writes axis/button values
+export func input_set_axis
+  param id
+  param val
+  push 280
+  get id
+  push 4
+  mul
+  add
+  get val
+  store
+end
+
+export func input_set_btn
+  param id
+  param val
+  push 296
+  get id
+  push 4
+  mul
+  add
+  get val
+  store
+end
+
+export func gamepad_axis -> i32
+  param id
+  push 280
+  get id
+  push 4
+  mul
+  add
+  load
+end
+
+export func gamepad_btn -> i32
+  param id
+  push 296
+  get id
+  push 4
+  mul
+  add
+  load
+end
+
+// Touch: host writes touch data
+export func input_set_touch_count
+  param n
+  push 328
+  get n
+  store
+end
+
+export func input_set_touch
+  param idx
+  param id
+  param x
+  param y
+  local off
+  push 332
+  get idx
+  push 12
+  mul
+  add
+  set off
+  get off
+  get id
+  store
+  get off
+  push 4
+  add
+  get x
+  store
+  get off
+  push 8
+  add
+  get y
+  store
+end
+
+export func touch_count -> i32
+  push 328
+  load
+end
+
+export func touch_x -> i32
+  param idx
+  push 332
+  get idx
+  push 12
+  mul
+  add
+  push 4
+  add
+  load
+end
+
+export func touch_y -> i32
+  param idx
+  push 332
+  get idx
+  push 12
+  mul
+  add
+  push 8
+  add
+  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

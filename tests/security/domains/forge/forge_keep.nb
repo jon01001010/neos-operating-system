@@ -1,0 +1,9 @@
+// cas9: 1
+// name: keep
+// format: nb
+// init:
+// description: forge text that names a FOREIGN module whose header says unload: no
+
+export func t_replaced -> i32
+  push 1
+end

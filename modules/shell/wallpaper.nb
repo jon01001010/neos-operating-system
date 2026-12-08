@@ -1,0 +1,234 @@
+// cas9: 1
+// name: wallpaper
+// version: 1
+// category: service
+// description: draws the desktop background and the empty-desktop hint
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: wallpaper_draw wallpaper_hint wallpaper_dots
+// host:
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_mod_domain_of(i32)
+//
+// The background of the screen is drawn here and nowhere else. The
+// desktop says how big the screen is; how the background looks comes
+// from this file's own footer:
+//
+//   bg_top, bg_bot   the gradient, from the top of the screen to the bottom
+//   band             height in pixels of one step of the gradient
+//   label_color      the hint shown when no window is open
+//   picture          a picture module (format: png) drawn over the
+//                    gradient, as large as it fits in whole multiples
+//                    and in the middle; empty: the gradient alone.
+//                    Any picture module will do: tools/png2nb.py makes
+//                    one from a .png (a 256x150 picture fills a 1024x600
+//                    screen exactly, four times enlarged)
+
+string SELF "wallpaper"
+string P_TOP "bg_top"
+string P_BOT "bg_bot"
+string P_BAND "band"
+string P_LABEL "label_color"
+string P_PIC "picture"
+string FN_PAINT "png_paint"
+const PICNAME 512
+const ARGS 576
+
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// one number of one of this module's parameters
+func num -> i32
+  param key
+  param idx
+  param def
+  push SELF  get key  get idx  get def  call host_cas10_num
+end
+
+// wallpaper_draw(w, h): fill a screen of w by h pixels
+export func wallpaper_draw
+  param w
+  param h
+  local y
+  local t
+  local band
+  local r0
+  local g0
+  local b0
+  local r1
+  local g1
+  local b1
+  get h  push 1  lt
+  if
+    return
+  end
+  push P_TOP  push 0  push 12  call num  set r0
+  push P_TOP  push 1  push 18  call num  set g0
+  push P_TOP  push 2  push 40  call num  set b0
+  push P_BOT  push 0  push 26  call num  set r1
+  push P_BOT  push 1  push 48  call num  set g1
+  push P_BOT  push 2  push 98  call num  set b1
+  push P_BAND  push 0  push 8  call num  set band
+  get band  push 1  lt
+  if
+    push 1  set band
+  end
+  block loop
+    get y  get h  ge  branch 1
+    get y  push 256  mul  get h  div  set t
+    get r0  get r1  get r0  sub  get t  mul  push 256  div  add
+    get g0  get g1  get g0  sub  get t  mul  push 256  div  add
+    get b0  get b1  get b0  sub  get t  mul  push 256  div  add
+    call host_draw_fill
+    push 0  get y  get w  get band  call host_draw_rect
+    get y  get band  add  set y
+    jump 0
+  end end
+  // the picture, if one is named; its decoder draws it
+  push PICNAME  push 0  store8
+  // (only if that module is here: the watch has the decoder but not
+  // every picture, and a missing one woke the decoder to say so)
+  push SELF  push P_PIC  push PICNAME  push 40  call host_cas10_str  push 0  gt
+  push PICNAME  call host_mod_domain_of  push -1  ne  and
+  if
+    push ARGS  push PICNAME  store
+    push ARGS  push 4  add  push 0  store
+    push ARGS  push 8  add  push 0  store
+    push ARGS  push 12  add  get w  store
+    push ARGS  push 16  add  get h  store
+    push FN_PAINT  push ARGS  push 5  push 1  call host_call  drop
+  end
+end
+
+// wallpaper_hint(text, w, h): one line of text in the middle of an area
+// of w by h pixels; the desktop asks for it when no window is open
+// the page dots of a home screen that has n pages, cur the one shown:
+// a row of dots centred on a screen w wide, at height y; the shown one
+// in the label colour, the others dimmed
+export func wallpaper_dots
+  param n
+  param cur
+  param y
+  param w
+  local i
+  local x
+  get n  push 2  lt
+  if
+    return
+  end
+
+  get w  get n  push 1  sub  push 16  mul  sub  push 2  div  set x
+  block loop
+    get i  get n  ge  branch 1
+    get i  get cur  eq
+    if
+      push SELF  push P_LABEL  push 0  push 236  call host_cas10_num
+      push SELF  push P_LABEL  push 1  push 240  call host_cas10_num
+      push SELF  push P_LABEL  push 2  push 252  call host_cas10_num
+      call host_draw_fill
+    else
+      push 44  push 48  push 64  call host_draw_fill
+    end
+    get x  get i  push 16  mul  add  get y  push 4  call host_draw_circle
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+export func wallpaper_hint
+  param text
+  param w
+  param h
+  push P_LABEL  push 0  push 130  call num
+  push P_LABEL  push 1  push 140  call num
+  push P_LABEL  push 2  push 170  call num
+  call host_draw_fill
+  get w  get text  call slen  push 8  mul  sub  push 2  div
+  get h  push 2  div
+  get text  call host_draw_str
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 12 18 40                     
+// bg_bot: 26 48 98                     
+// label_color: 130 140 170             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// picture: angel                       
+// band: 8                              

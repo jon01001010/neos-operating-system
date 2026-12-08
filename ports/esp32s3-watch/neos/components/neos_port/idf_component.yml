@@ -1,0 +1,16 @@
+## The screen: on the watch the Waveshare board package's panel driver
+## (CO5300 over QSPI; NEos draws its own pixels, LVGL is not used);
+## in QEMU, Espressif's virtual panel.
+dependencies:
+  waveshare/esp32_s3_touch_amoled_2_06:
+    version: "*"
+    rules:
+      - if: "$CONFIG{NEOS_WATCH_QEMU} != True"
+  espressif/esp_lcd_qemu_rgb:
+    version: "^1"
+    rules:
+      - if: "$CONFIG{NEOS_WATCH_QEMU} == True"
+  espressif/esp_lcd_touch:
+    version: "^1"
+    rules:
+      - if: "$CONFIG{NEOS_WATCH_QEMU} != True"

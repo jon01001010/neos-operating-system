@@ -1,0 +1,14 @@
+i crc_of_message 0
+i crc_of_message 9
+i crc_of_message 100
+i prime_at 0
+i prime_at 18
+i prime_at 25
+i month_letter 0 0
+i month_letter 8 3
+i month_letter 11 50
+i score_add 0 10
+i score_add 3 -1
+i score_add 0 1
+i walk 5
+i walk 13

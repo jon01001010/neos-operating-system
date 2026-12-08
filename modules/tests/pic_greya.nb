@@ -1,0 +1,131 @@
+// cas9: 1
+// name: pic_greya
+// version: 1
+// category: picture
+// description: test picture: grey + alpha
+// format: png
+// decoder: png
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A picture. This file has no code: the data block `image` is a PNG
+// file (20x14, grey + alpha, 8 bits, 245 bytes) written as hexadecimal text, and
+// the header names the module that decodes and draws it. Made by
+// tools/png2nb.py.
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000000140000000e080400000085cdf4
+//| 7b000000bc4944415478da636060606067e063106590615066d0623064b060b0
+//| 677063f065086188664862c86428602867a8636865e497072a240232f1cb1307
+//| 99e5ec388489812cc45acde03ddb7b91f74aef0ddedbbdf7791ff53ee37dd9fb
+//| 96f743ef17deefbdbf79fff566f1e6f616f296f456608cda456dcfb8f4801d3b
+//| 190c097a86180f4d339b663bcd659af7b4a06991d312a6a54fcb9b563aad665a
+//| f3b4ae6913a7cd98367fdab2696ba76d99b69b716928b53d9319493056c01e05
+//| 00ef4c479ba435ee900000000049454e44ae426082
+// end image
+
+// data expect
+//| 00000000000000070000000e000000150000001c000000230000002a00000031
+//| 000000380000003f000000460000004d000000540000005b0000006200000069
+//| 00000070000000770000007e000000850f0f0f1f0f0f0f260f0f0f2d0f0f0f34
+//| 0f0f0f3b0f0f0f420f0f0f490f0f0f500f0f0f570f0f0f5e0f0f0f650f0f0f6c
+//| 0f0f0f730f0f0f7a0f0f0f810f0f0f880f0f0f8f0f0f0f960f0f0f9d0f0f0fa4
+//| 1e1e1e3e1e1e1e451e1e1e4c1e1e1e531e1e1e5a1e1e1e611e1e1e681e1e1e6f
+//| 1e1e1e761e1e1e7d1e1e1e841e1e1e8b1e1e1e921e1e1e991e1e1ea01e1e1ea7
+//| 1e1e1eae1e1e1eb51e1e1ebc1e1e1ec32d2d2d5d2d2d2d642d2d2d6b2d2d2d72
+//| 2d2d2d792d2d2d802d2d2d872d2d2d8e2d2d2d952d2d2d9c2d2d2da32d2d2daa
+//| 2d2d2db12d2d2db82d2d2dbf2d2d2dc62d2d2dcd2d2d2dd42d2d2ddb2d2d2de2
+//| 3c3c3c7c3c3c3c833c3c3c8a3c3c3c913c3c3c983c3c3c9f3c3c3ca63c3c3cad
+//| 3c3c3cb43c3c3cbb3c3c3cc23c3c3cc93c3c3cd03c3c3cd73c3c3cde3c3c3ce5
+//| 3c3c3cec3c3c3cf33c3c3cfa3c3c3c014b4b4b9b4b4b4ba24b4b4ba94b4b4bb0
+//| 4b4b4bb74b4b4bbe4b4b4bc54b4b4bcc4b4b4bd34b4b4bda4b4b4be14b4b4be8
+//| 4b4b4bef4b4b4bf64b4b4bfd4b4b4b044b4b4b0b4b4b4b124b4b4b194b4b4b20
+//| 5a5a5aba5a5a5ac15a5a5ac85a5a5acf5a5a5ad65a5a5add5a5a5ae45a5a5aeb
+//| 5a5a5af25a5a5af95a5a5a005a5a5a075a5a5a0e5a5a5a155a5a5a1c5a5a5a23
+//| 5a5a5a2a5a5a5a315a5a5a385a5a5a3f696969d9696969e0696969e7696969ee
+//| 696969f5696969fc696969036969690a69696911696969186969691f69696926
+//| 6969692d696969346969693b696969426969694969696950696969576969695e
+//| 787878f8787878ff787878067878780d787878147878781b7878782278787829
+//| 78787830787878377878783e787878457878784c787878537878785a78787861
+//| 787878687878786f787878767878787d878787178787871e878787258787872c
+//| 878787338787873a87878741878787488787874f878787568787875d87878764
+//| 8787876b878787728787877987878780878787878787878e878787958787879c
+//| 969696369696963d969696449696964b96969652969696599696966096969667
+//| 9696966e969696759696967c969696839696968a96969691969696989696969f
+//| 969696a6969696ad969696b4969696bba5a5a555a5a5a55ca5a5a563a5a5a56a
+//| a5a5a571a5a5a578a5a5a57fa5a5a586a5a5a58da5a5a594a5a5a59ba5a5a5a2
+//| a5a5a5a9a5a5a5b0a5a5a5b7a5a5a5bea5a5a5c5a5a5a5cca5a5a5d3a5a5a5da
+//| b4b4b474b4b4b47bb4b4b482b4b4b489b4b4b490b4b4b497b4b4b49eb4b4b4a5
+//| b4b4b4acb4b4b4b3b4b4b4bab4b4b4c1b4b4b4c8b4b4b4cfb4b4b4d6b4b4b4dd
+//| b4b4b4e4b4b4b4ebb4b4b4f2b4b4b4f9c3c3c393c3c3c39ac3c3c3a1c3c3c3a8
+//| c3c3c3afc3c3c3b6c3c3c3bdc3c3c3c4c3c3c3cbc3c3c3d2c3c3c3d9c3c3c3e0
+//| c3c3c3e7c3c3c3eec3c3c3f5c3c3c3fcc3c3c303c3c3c30ac3c3c311c3c3c318
+// end expect
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 204                               
+// h: 174                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: image expect                   
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

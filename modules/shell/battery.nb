@@ -1,0 +1,207 @@
+// cas9: 1
+// name: battery
+// version: 1
+// category: service
+// description: the battery: percent, charging, USB power, from the power chip when there is one
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: battery_tick
+// public: battery_status battery_tick
+// host:
+// extern i32 host_providers(i32)
+// extern i32 host_battery(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// Its window (a tap on the bar's battery opens it): the percent, whether
+// it charges, USB power or the battery, the voltage. Read when the
+// window is drawn, every 5 s while it is open (`interval`), never else.
+//
+// What the battery says, for the bar's battery icon:
+//   battery_status(0)   percent 0..100, or -1 when no battery is fitted
+//   battery_status(1)   1 charging, 0 not
+//   battery_status(2)   1 on USB power, 0 not
+// -1 for every question when it cannot tell (no power chip: the Pi,
+// QEMU; or the chip did not answer).
+//
+// It reads the chip only when asked (the bar asks when it paints): no
+// timer, nothing kept, nothing written into this footer (a footer
+// change is saved to flash).
+//
+// The chip is read by host_battery, a function the watch's port gives
+// (ports/esp32s3-watch/neos: the AXP2101, read-only). Where nothing
+// gives it (the Pi) host_providers says 0 and it is never called.
+
+string F_BATTERY "host_battery"
+string SELF "battery"
+string BLOCK "~screen"
+string T_TITLE "Battery"
+string T_NONE "No battery here."
+string T_NOANS "The power chip did not answer."
+string T_CHG "charging"
+string T_NOCHG "not charging"
+string T_USB "on USB power"
+string T_BAT "on the battery"
+string T_MV " mV"
+const OUT 1024
+
+export func battery_status -> i32
+  param which
+  get which  push 0  lt  get which  push 2  gt  or
+  if
+    push -1  return
+  end
+  push F_BATTERY  call host_providers  push 1  eq  eqz
+  if
+    push -1  return
+  end
+  get which  call host_battery
+end
+
+// ── the window ──
+func scpy -> i32
+  param d
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get d  get n  add  get s  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get d  get n  add
+end
+
+// the number n at d; the end
+func num -> i32
+  param d
+  param n
+  local div
+  local on
+  push 1000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div_u  push 10  rem_u  push 0  ne  get on  or  get div  push 1  eq  or
+    if
+      get d  get n  get div  div_u  push 10  rem_u  push 48  add  store8
+      get d  push 1  add  set d
+      push 1  set on
+    end
+    get div  push 10  div_u  set div
+    jump 0
+  end end
+  get d
+end
+
+func nl -> i32
+  param d
+  get d  push 10  store8
+  get d  push 1  add
+end
+
+export func battery_tick
+  local p
+  local v
+  push OUT  push T_TITLE  call scpy  call nl  call nl  set p
+  push 0  call battery_status  set v
+  push F_BATTERY  call host_providers  push 1  ne
+  if
+    get p  push T_NONE  call scpy  set p
+  else
+    get v  push 0  lt
+    if
+      get p  push T_NOANS  call scpy  set p
+    else
+      get p  get v  call num  set p
+      get p  push 37  store8
+      get p  push 1  add  call nl  set p
+      get p  push 1  call battery_status  push 1  eq
+      if
+        push T_CHG
+      else
+        push T_NOCHG
+      end
+      call scpy  call nl  set p
+      get p  push 2  call battery_status  push 1  eq
+      if
+        push T_USB
+      else
+        push T_BAT
+      end
+      call scpy  call nl  set p
+      push 3  call host_battery  set v
+      get v  push 0  gt
+      if
+        get p  get v  call num  push T_MV  call scpy  set p
+      end
+    end
+  end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 5000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

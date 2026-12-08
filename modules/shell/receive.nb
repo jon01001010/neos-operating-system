@@ -1,0 +1,944 @@
+// cas9: 1
+// name: receive
+// version: 1
+// category: app
+// description: receive a module over wifi from a paired computer (the Pi's send module, tools/sendmod.py): its text, checked piece by piece, compiled here
+// format: nb
+// decoder: kernel
+// memory: 2
+// init:
+// tick: receive_tick
+// key: receive_key
+// click: receive_click
+// public: receive_tick receive_key receive_click
+// host:
+// extern i32 net_listen(i32)
+// extern i32 net_accept(i32)
+// extern i32 net_read(i32, out, i32)
+// extern i32 net_write(i32, buf, i32)
+// extern i32 net_close(i32)
+// extern i32 net_addr(out, i32)
+// extern i32 host_random()
+// extern i32 crypto_hmac_sha1(buf, i32, buf, i32, out, i32)
+// extern i32 host_load_source(i32, i32)
+// extern i32 host_load_last(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_time_ms()
+// extern i32 host_providers(i32)
+// extern i32 power_hold(i32)
+// extern i32 screenfit_module(str)
+// extern i32 desktop_open(str)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern void host_print_str(i32)
+// extern void api_set_key(buf, i32)
+//
+// THE WINDOW: open it and the watch listens for a module (port 7457, the
+// footer's `port`); it shows the pairing code, the watch's address and
+// what happens. A module sent to it is loaded as the forge's SAVE loads
+// one (host_load_source: the system's, written to MODULES/), and the
+// window says "received NAME". Tap "new code" (or the key n) for a new
+// pairing code: senders paired with the old one are refused from then.
+//   on the Pi:      call send_pair "CODE"
+//                   call send_module "notes2" "192.168.1.50"
+//   a computer:     python3 tools/sendmod.py --code CODE FILE.nb ADDRESS
+//
+// WHY THIS IS SAFE ENOUGH (the threat model: attacks through software,
+// over the network; not someone holding the watch):
+// - It listens only while this window is open and shown: the listener
+//   lives in the port's espnet module, which closes it by itself when
+//   nothing has asked for 5 s (the window shut, swiped away, the screen
+//   off). Nothing listens in the background. One connection at a time.
+// - Pairing: the first time the window opens it makes a random key
+//   (12 letters and digits from 32 that do not look alike: 60 bits,
+//   esp_random, the hardware RNG), kept in this footer (`code`) and
+//   shown on the screen. Whoever is to send is told it once, by a person
+//   who can see the watch.
+// - Every transfer starts with a fresh random 16-byte nonce from the
+//   watch. Each piece (at most 3072 bytes) carries HMAC-SHA1(code,
+//   nonce || piece number || piece); the end carries HMAC-SHA1(code,
+//   nonce || "end" || count || total). The MACs are compared in
+//   constant time (every byte, differences OR-ed). Without the code no
+//   piece is accepted; a changed, missing, reordered or extra piece
+//   fails its MAC or the count; a recorded transfer played again fails
+//   because the nonce is new. Any failure: the connection is dropped,
+//   the window says why, nothing is loaded.
+// - What arrives is text, compiled here, as everything on NEos: the
+//   checker runs on it before it loads. It is loaded with the forge's
+//   rules, and at most 64 KB. It never replaces a module that is here
+//   (receive checks the name first: since 2026-12-06 the forge itself
+//   may replace any module, the person watching; a sender is not them).
+// - Not secret: the text is not encrypted (modules are readable text
+//   anyway). An eavesdropper sees the module and the MACs; guessing the
+//   code from them offline takes about 2^59 HMACs. Change the code
+//   (new code) if that matters; it is cheap.
+// - The sender may ask what is here first ('L' and HMAC(code, nonce ||
+//   "lst")): the answer is one line, "HAVE" and the module names, so it
+//   offers only what the watch lacks. Without the code: refused.
+// The HMAC is crypto.nb's (RFC 2104, checked by crypto_selftest).
+
+// state
+const S_PH 8
+const S_LH 12
+const S_C 16
+const S_HAVE 20
+const S_TOT 24
+const S_CNT 28
+const S_DUE 32
+const S_CODEOK 36
+// buffers
+const CODEB 64
+const NONCE 96
+const STAT 128
+const LAST 384
+const NAMEB 640
+const ADDRB 704
+const MACB 736
+const HELLO 768
+const REPLY 800
+const MSG 1024
+const INB 4352
+const OUT 8448
+const TEXT 32768
+// the Claude key, decrypted, and one keystream block
+const KBUF 99000
+const KS 99400
+const KSM 99440
+
+const INBMAX 4096
+const PIECE_MAX 3072
+const TEXT_MAX 65535
+const WAIT_MS 15000
+
+// phases
+const PH_START 0
+const PH_WAIT 1
+const PH_RECV 2
+
+string SELF "receive"
+string BLOCK "~screen"
+string K_CODE "code"
+string K_PORT "port"
+string ALPHA "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+string F_LISTEN "net_listen"
+string F_HOLD "power_hold"
+string W_END "end"
+string W_LST "lst"
+string W_KEY "key"
+string W_KST "kst"
+string F_APIMOD "claudeapi"
+string F_SETKEY "api_set_key"
+string M_KEYGOT "the Claude key arrived and is kept"
+string R_HAVE "HAVE"
+string M_LISTED "told the sender which modules are here"
+string T_TITLE "Receive a module"
+string T_CODE "code "
+string T_AT "at "
+string T_PORT ":"
+string T_NOADDR "no address yet: join wifi"
+string T_NEW "[ new code ]"
+string M_WAIT "waiting for a sender"
+string M_CANNOT "this device cannot listen"
+string M_NOLISTEN "could not listen"
+string M_RECV "receiving: "
+string M_BYTES " bytes"
+string M_GOT "received "
+string F_FIT "screenfit_module"
+string F_OPEN "desktop_open"
+string K_VIEW "view"
+string K_ICON "icon_show"
+string M_NOTLOADED "not loaded: "
+string M_TAKEN "refused: a module of that name is here already (choose another name)"
+string K_NAMEPAT "// name:"
+string M_BADMAC "refused: wrong code, or a piece was changed"
+string M_SIZE "refused: a piece of a wrong size"
+string M_BIG "refused: more than 64 KB"
+string M_COUNT "refused: pieces missing"
+string M_PROTO "refused: not a NEos sender"
+string M_STOP "the sender stopped"
+string M_TIME "timed out"
+string M_NEWCODE "a new code: pair the sender again"
+string R_OK "OK "
+string R_NO "NO "
+string LOGP "[receive] "
+
+// ── small helpers ───────────────────────────────────────────────────
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// n in decimal at addr; the address after it
+func putnum -> i32
+  param addr
+  param n
+  local div
+  local started
+  local d
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div_u  push 10  rem_u  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get addr  get d  push 48  add  store8
+      get addr  push 1  add  set addr
+      push 1  set started
+    end
+    get div  push 10  div_u  set div
+    jump 0
+  end end
+  get addr
+end
+
+func put32
+  param p
+  param v
+  get p  get v  push 24  shr_u  store8
+  get p  push 1  add  get v  push 16  shr_u  push 255  and  store8
+  get p  push 2  add  get v  push 8  shr_u  push 255  and  store8
+  get p  push 3  add  get v  push 255  and  store8
+end
+
+func be32 -> i32
+  param p
+  get p  load8  push 24  shl
+  get p  push 1  add  load8  push 16  shl  or
+  get p  push 2  add  load8  push 8  shl  or
+  get p  push 3  add  load8  or
+end
+
+// 0 if the 20 bytes at a and b are equal; every byte is looked at
+// whatever the first difference, so the time says nothing
+func mac_differs -> i32
+  param a
+  param b
+  local i
+  local d
+  block loop
+    get i  push 20  ge  branch 1
+    get d  get a  get i  add  load8  get b  get i  add  load8  xor  or  set d
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get d
+end
+
+// the status line, also on serial
+func status
+  param msg
+  push STAT  get msg  call scpy  drop
+  push MSG  push LOGP  call scpy  set msg
+  push MSG  get msg  add  push STAT  call scpy  drop
+  push MSG  call host_print_str
+end
+
+// ── the pairing code ────────────────────────────────────────────────
+func in_alpha -> i32
+  param c
+  local i
+  block loop
+    get i  push 32  ge  branch 1
+    push ALPHA  get i  add  load8  get c  eq
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// six characters from 30 random bits
+func code6
+  param at
+  local r
+  local i
+  call host_random  set r
+  block loop
+    get i  push 6  ge  branch 1
+    get at  get i  add  push ALPHA  get r  push 31  and  add  load8  store8
+    get r  push 5  shr_u  set r
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func new_code
+  push CODEB  call code6
+  push CODEB  push 6  add  call code6
+  push CODEB  push 12  add  push 0  store8
+  push SELF  push K_CODE  push CODEB  call host_cas10_put
+  push S_CODEOK  push 1  store
+end
+
+// the code from the footer; a new one if there is none (first open)
+func load_code
+  local n
+  local i
+  push S_CODEOK  load
+  if
+    return
+  end
+  push SELF  push K_CODE  push CODEB  push 16  call host_cas10_str  set n
+  get n  push 12  ne
+  if
+    call new_code
+    return
+  end
+  block loop
+    get i  push 12  ge  branch 1
+    push CODEB  get i  add  load8  call in_alpha  eqz
+    if
+      call new_code
+      return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_CODEOK  push 1  store
+end
+
+// ── a transfer ──────────────────────────────────────────────────────
+// a line back to the sender ("OK name" or "NO why"), the connection
+// closed, ready for the next
+func done
+  param head
+  param why
+  local p
+  push REPLY  get head  call scpy  set p
+  push REPLY  get p  add  get why  push 200  call mcopy
+  push REPLY  get p  add  push 200  add  push 0  store8
+  push REPLY  call slen  set p
+  push REPLY  get p  add  push 10  store8
+  push S_C  load  push REPLY  get p  push 1  add  call net_write  drop
+  push S_C  load  call net_close  drop
+  push S_C  push 0  store
+  push S_HAVE  push 0  store
+  push S_PH  push PH_WAIT  store
+end
+
+func fail
+  param msg
+  push LAST  get msg  call scpy  drop
+  get msg  call status
+  push R_NO  get msg  call done
+  push M_WAIT  call status
+end
+
+// the names of the modules here, one line to the sender, then closed
+func send_list
+  local n
+  local i
+  local p
+  local l
+  push TEXT  push R_HAVE  call scpy  set p
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get p  push 40000  ge  branch 1
+    push TEXT  get p  add  push 32  store8
+    get i  push TEXT  get p  add  push 1  add  push 31  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      get p  get l  add  push 1  add  set p
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push TEXT  get p  add  push 10  store8
+  push S_C  load  push TEXT  get p  push 1  add  call net_write  drop
+  push S_C  load  call net_close  drop
+  push S_C  push 0  store
+  push S_HAVE  push 0  store
+  push S_PH  push PH_WAIT  store
+  push LAST  push M_LISTED  call scpy  drop
+  push M_WAIT  call status
+end
+
+// the text's `// name:` into NAMEB; its length, 0 if none
+func name_of -> i32
+  local i
+  local j
+  local n
+  local c
+  block loop
+    get i  push 8  add  push S_TOT  load  gt  branch 1
+    get i  eqz  push TEXT  get i  add  push 1  sub  load8  push 10  eq  or
+    if
+      push 0  set j
+      block loop
+        get j  push 8  ge  branch 1
+        push TEXT  get i  add  get j  add  load8  push K_NAMEPAT  get j  add  load8  ne  branch 1
+        get j  push 1  add  set j
+        jump 0
+      end end
+      get j  push 8  eq
+      if
+        get i  push 8  add  set i
+        block loop
+          get i  push S_TOT  load  ge  branch 1
+          push TEXT  get i  add  load8  push 32  ne  branch 1
+          get i  push 1  add  set i
+          jump 0
+        end end
+        block loop
+          get i  push S_TOT  load  ge  branch 1
+          get n  push 60  ge  branch 1
+          push TEXT  get i  add  load8  set c
+          get c  push 32  le  branch 1
+          push NAMEB  get n  add  get c  store8
+          get n  push 1  add  set n
+          get i  push 1  add  set i
+          jump 0
+        end end
+        push NAMEB  get n  add  push 0  store8
+        get n
+        return
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// is a module named NAMEB (length nl) here?
+func taken -> i32
+  param nl
+  local n
+  local i
+  local l
+  local j
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push MSG  push 63  call host_kmod_name  set l
+    get l  get nl  eq
+    if
+      push 0  set j
+      block loop
+        get j  get nl  ge  branch 1
+        push MSG  get j  add  load8  push NAMEB  get j  add  load8  ne  branch 1
+        get j  push 1  add  set j
+        jump 0
+      end end
+      get j  get nl  eq
+      if
+        push 1
+        return
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the bytes received: compiled and loaded as the forge's SAVE does
+func finish
+  local r
+  local p
+  local nl
+  call name_of  set nl
+  get nl  push 0  gt
+  if
+    get nl  call taken
+    if
+      push LAST  push M_TAKEN  call scpy  drop
+      push LAST  call status
+      push R_NO  push M_TAKEN  call done
+      push M_WAIT  call status
+      return
+    end
+  end
+  push TEXT  push S_TOT  load  call host_load_source  set r
+  push NAMEB  push 0  store8
+  push 0  push NAMEB  push 60  call host_load_last  drop
+  get r  eqz
+  if
+    // the screen's profile for it (sizes, text), as the modules that
+    // were there at start have
+    push F_FIT  call host_providers
+    if
+      push NAMEB  call screenfit_module  drop
+    end
+    // it was sent here to be opened: a module with a window gets an icon
+    // on the home screen (its own footer may say none, as the Pi's
+    // browser does: opened by a command there)
+    push NAMEB  push K_VIEW  push MSG  push 120  call host_cas10_str  push 0  gt
+    if
+      push NAMEB  push K_ICON  push 1  call host_cas10_set
+      // and opened: the desktop opens nothing that comes by itself
+      push F_OPEN  call host_providers
+      if
+        push NAMEB  call desktop_open  drop
+      end
+    end
+    push LAST  push M_GOT  call scpy  set p
+    push LAST  get p  add  push NAMEB  call scpy  drop
+    push LAST  call status
+    push R_OK  push NAMEB  call done
+  else
+    push LAST  push M_NOTLOADED  call scpy  set p
+    push 1  push LAST  get p  add  push 200  call host_load_last  drop
+    push LAST  call status
+    push R_NO  push LAST  get p  add  call done
+  end
+  push M_WAIT  call status
+end
+
+func consume
+  param n
+  push INB  push INB  get n  add  push S_HAVE  load  get n  sub  call mcopy
+  push S_HAVE  push S_HAVE  load  get n  sub  store
+end
+
+// one whole message from INB: 1 done (more may follow), 0 not all there
+// yet, -1 the transfer ended (loaded or refused)
+func step -> i32
+  local have
+  local t
+  local n
+  push S_HAVE  load  set have
+  get have  push 1  lt
+  if
+    push 0  return
+  end
+  push INB  load8  set t
+  // a piece: 'P', its length (2 bytes), the bytes, its MAC (20)
+  get t  push 80  eq
+  if
+    get have  push 3  lt
+    if
+      push 0  return
+    end
+    push INB  push 1  add  load8  push 8  shl  push INB  push 2  add  load8  or  set n
+    get n  push 1  lt  get n  push PIECE_MAX  gt  or
+    if
+      push M_SIZE  call fail
+      push -1  return
+    end
+    get have  get n  push 23  add  lt
+    if
+      push 0  return
+    end
+    push MSG  push NONCE  push 16  call mcopy
+    push MSG  push 16  add  push S_CNT  load  call put32
+    push MSG  push 20  add  push INB  push 3  add  get n  call mcopy
+    push CODEB  push 12  push MSG  get n  push 20  add  push MACB  push 20  call crypto_hmac_sha1  drop
+    push MACB  push INB  push 3  add  get n  add  call mac_differs
+    if
+      push M_BADMAC  call fail
+      push -1  return
+    end
+    push S_TOT  load  get n  add  push TEXT_MAX  gt
+    if
+      push M_BIG  call fail
+      push -1  return
+    end
+    push TEXT  push S_TOT  load  add  push INB  push 3  add  get n  call mcopy
+    push S_TOT  push S_TOT  load  get n  add  store
+    push S_CNT  push S_CNT  load  push 1  add  store
+    get n  push 23  add  call consume
+    push 1  return
+  end
+  // the end: 'E', the total (4), the count (4), its MAC (20)
+  get t  push 69  eq
+  if
+    get have  push 29  lt
+    if
+      push 0  return
+    end
+    push MSG  push NONCE  push 16  call mcopy
+    push MSG  push 16  add  push W_END  push 3  call mcopy
+    push MSG  push 19  add  push INB  push 5  add  push 4  call mcopy
+    push MSG  push 23  add  push INB  push 1  add  push 4  call mcopy
+    push CODEB  push 12  push MSG  push 27  push MACB  push 20  call crypto_hmac_sha1  drop
+    push MACB  push INB  push 9  add  call mac_differs
+    if
+      push M_BADMAC  call fail
+      push -1  return
+    end
+    push INB  push 1  add  call be32  push S_TOT  load  ne
+    push INB  push 5  add  call be32  push S_CNT  load  ne  or
+    push S_CNT  load  eqz  or
+    if
+      push M_COUNT  call fail
+      push -1  return
+    end
+    call finish
+    push -1  return
+  end
+  // the Claude key (asked for 2026-12-01: typed once on the Pi, sent
+  // here): 'K', its length (2), the key encrypted (XOR with HMAC-SHA1(
+  // code, nonce || "kst" || block number) blocks), HMAC-SHA1(code, nonce
+  // || "key" || the encrypted key). Kept in claudeapi's block `key`.
+  get t  push 75  eq
+  if
+    get have  push 3  lt
+    if
+      push 0  return
+    end
+    push INB  push 1  add  load8  push 8  shl  push INB  push 2  add  load8  or  set n
+    get n  push 1  lt  get n  push 250  gt  or
+    if
+      push M_SIZE  call fail
+      push -1  return
+    end
+    get have  get n  push 23  add  lt
+    if
+      push 0  return
+    end
+    push MSG  push NONCE  push 16  call mcopy
+    push MSG  push 16  add  push W_KEY  push 3  call mcopy
+    push MSG  push 19  add  push INB  push 3  add  get n  call mcopy
+    push CODEB  push 12  push MSG  get n  push 19  add  push MACB  push 20  call crypto_hmac_sha1  drop
+    push MACB  push INB  push 3  add  get n  add  call mac_differs
+    if
+      push M_BADMAC  call fail
+      push -1  return
+    end
+    push 0  set t
+    block loop
+      get t  get n  ge  branch 1
+      get t  push 20  rem_u  eqz
+      if
+        push KSM  push NONCE  push 16  call mcopy
+        push KSM  push 16  add  push W_KST  push 3  call mcopy
+        push KSM  push 19  add  get t  push 20  div_u  store8
+        push CODEB  push 12  push KSM  push 20  push KS  push 20  call crypto_hmac_sha1  drop
+      end
+      push KBUF  get t  add  push INB  push 3  add  get t  add  load8  push KS  get t  push 20  rem_u  add  load8  xor  store8
+      get t  push 1  add  set t
+      jump 0
+    end end
+    push F_APIMOD  push W_KEY  push KBUF  get n  call host_data_write  drop
+    push F_SETKEY  call host_providers
+    if
+      push KBUF  get n  call api_set_key
+    end
+    push LAST  push M_KEYGOT  call scpy  drop
+    push M_KEYGOT  call status
+    push R_OK  push W_KEY  call done
+    push M_WAIT  call status
+    push -1  return
+  end
+  // a question: 'L' and HMAC(code, nonce || "lst"): which modules are here
+  get t  push 76  eq
+  if
+    get have  push 21  lt
+    if
+      push 0  return
+    end
+    push MSG  push NONCE  push 16  call mcopy
+    push MSG  push 16  add  push W_LST  push 3  call mcopy
+    push CODEB  push 12  push MSG  push 19  push MACB  push 20  call crypto_hmac_sha1  drop
+    push MACB  push INB  push 1  add  call mac_differs
+    if
+      push M_BADMAC  call fail
+      push -1  return
+    end
+    call send_list
+    push -1  return
+  end
+  push M_PROTO  call fail
+  push -1
+end
+
+// what has arrived, read and checked; a few reads a tick
+func pump
+  local i
+  local k
+  local r
+  local p
+  block loop
+    get i  push 8  ge  branch 1
+    push 0  set k
+    push INBMAX  push S_HAVE  load  sub  push 0  gt
+    if
+      push S_C  load  push INB  push S_HAVE  load  add  push INBMAX  push S_HAVE  load  sub  call net_read  set k
+    end
+    get k  push 0  gt
+    if
+      push S_HAVE  push S_HAVE  load  get k  add  store
+      push S_DUE  call host_time_ms  push WAIT_MS  add  store
+    end
+    block loop
+      call step  set r
+      get r  push 1  ne  branch 1
+      jump 0
+    end end
+    get r  push 0  lt
+    if
+      return
+    end
+    get k  push 0  lt
+    if
+      push M_STOP  call fail
+      return
+    end
+    get k  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call host_time_ms  push S_DUE  load  sub  push 0  gt
+  if
+    push M_TIME  call fail
+    return
+  end
+  push STAT  push M_RECV  call scpy  set p
+  push STAT  get p  add  push S_TOT  load  call putnum  set p
+  get p  push M_BYTES  call scpy  drop
+end
+
+func accept
+  local c
+  local i
+  push S_LH  load  call net_accept  set c
+  get c  push -2  eq
+  if
+    push S_PH  push PH_START  store
+    return
+  end
+  get c  push 0  lt
+  if
+    return
+  end
+  push S_C  get c  store
+  push S_HAVE  push 0  store
+  push S_TOT  push 0  store
+  push S_CNT  push 0  store
+  // a fresh nonce for this transfer: "NEO1" and 16 random bytes
+  block loop
+    get i  push 4  ge  branch 1
+    push NONCE  get i  push 4  mul  add  call host_random  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push HELLO  push 78  store8
+  push HELLO  push 1  add  push 69  store8
+  push HELLO  push 2  add  push 79  store8
+  push HELLO  push 3  add  push 49  store8
+  push HELLO  push 4  add  push NONCE  push 16  call mcopy
+  get c  push HELLO  push 20  call net_write  drop
+  push S_DUE  call host_time_ms  push WAIT_MS  add  store
+  push S_PH  push PH_RECV  store
+  push M_RECV  call status
+end
+
+func listen
+  local h
+  push F_LISTEN  call host_providers  eqz
+  if
+    push STAT  push M_CANNOT  call scpy  drop
+    return
+  end
+  push SELF  push K_PORT  push 7457  call host_cas10_get  call net_listen  set h
+  get h  push 0  le
+  if
+    push STAT  push M_NOLISTEN  call scpy  drop
+    return
+  end
+  push S_LH  get h  store
+  push S_PH  push PH_WAIT  store
+  push M_WAIT  call status
+end
+
+// ── the window ──────────────────────────────────────────────────────
+func show
+  local p
+  local n
+  push OUT  push T_TITLE  call scpy  set p
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push OUT  get p  add  push T_CODE  call scpy  get p  add  set p
+  push OUT  get p  add  push CODEB  push 4  call mcopy
+  push OUT  get p  add  push 4  add  push 32  store8
+  push OUT  get p  add  push 5  add  push CODEB  push 4  add  push 4  call mcopy
+  push OUT  get p  add  push 9  add  push 32  store8
+  push OUT  get p  add  push 10  add  push CODEB  push 8  add  push 4  call mcopy
+  push OUT  get p  add  push 14  add  push 10  store8
+  get p  push 15  add  set p
+  push ADDRB  push 31  call net_addr  set n
+  get n  push 0  gt
+  if
+    push ADDRB  get n  add  push 0  store8
+    push OUT  get p  add  push T_AT  call scpy  get p  add  set p
+    push OUT  get p  add  push ADDRB  call scpy  get p  add  set p
+    push OUT  get p  add  push T_PORT  call scpy  get p  add  set p
+    push OUT  get p  add  push SELF  push K_PORT  push 7457  call host_cas10_get  call putnum  push OUT  sub  set p
+  else
+    push OUT  get p  add  push T_NOADDR  call scpy  get p  add  set p
+  end
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push OUT  get p  add  push STAT  call scpy  get p  add  set p
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push OUT  get p  add  push LAST  call scpy  get p  add  set p
+  push OUT  get p  add  push 10  store8
+  push OUT  get p  add  push 1  add  push 10  store8
+  get p  push 2  add  set p
+  push OUT  get p  add  push T_NEW  call scpy  get p  add  set p
+  push SELF  push BLOCK  push OUT  get p  call host_data_write  drop
+end
+
+// while the window is shown: the screen stays on (dim at most), the
+// listener is asked (so it stays), and what arrived is read
+export func receive_tick
+  push F_HOLD  call host_providers
+  if
+    push 10  call power_hold  drop
+  end
+  call load_code
+  push S_PH  load  push PH_START  eq
+  if
+    call listen
+  end
+  push S_PH  load  push PH_WAIT  eq
+  if
+    call accept
+  end
+  push S_PH  load  push PH_RECV  eq
+  if
+    call pump
+  end
+  call show
+end
+
+func renew
+  push S_PH  load  push PH_RECV  eq
+  if
+    return
+  end
+  call new_code
+  push LAST  push M_NEWCODE  call scpy  drop
+  call show
+end
+
+// n: a new pairing code (not while receiving)
+export func receive_key
+  param ch
+  get ch  push 110  eq  get ch  push 78  eq  or
+  if
+    call renew
+  end
+end
+
+// a tap on "[ new code ]" (the window's last line)
+export func receive_click
+  param col
+  param row
+  get row  push 6  eq
+  if
+    call renew
+  end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 360                               
+// h: 200                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 2                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 60 150 110               
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 250                        
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// code:                                
+// port: 7457                           
+// park: 1                              

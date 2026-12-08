@@ -1,0 +1,153 @@
+// cas9: 1
+// name: quiet
+// version: 0
+// category: stub
+// description: the quietest machine: user driven only, the least RAM and background work, so anything asked for runs at once
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| The quietest machine
+//| The person, 2026-11-29: "We are trying for the quietest machine
+//| possible. Lowest RAM and background as we can. User driven only, so
+//| that anytime something needs to happen it can be faster."
+//|
+//| THE RULE
+//| Nothing runs unless the person asked for it, directly (a key, a
+//| click, a command) or by leaving something open that shows what
+//| changes (a clock, sysinfo). No sweeps, no timers for their own sake,
+//| no work done in case it is needed. What is not running holds no RAM.
+//| Then whatever the person asks for has the whole machine: no
+//| background work in its way, the caches its own, RAM free.
+//| Tools to check it: the idle trace (make EXTRA_CFLAGS=-DNEOS_IDLE_TRACE:
+//| serial says each wake-up, which modules ran and what they called) and
+//| the boot log's "[mem] modules took N KB".
+//|
+//| WHERE IT STANDS (measured in QEMU, 2026-11-29)
+//|   quiet already
+//|   - no window open: the desktop wakes once a minute (the taskbar's
+//|     "up" clock), nothing else runs
+//|   - the guard, canary, watchdog and folder sync run only when
+//|     something changed or the person acted, at most once a second
+//|   - the network moves frames only while a module waits for an answer
+//|     (ip_pump); nothing on its own
+//|   - the core balance runs only if a module that can move ran
+//|   - the power flags are read only when sysinfo asks
+//|   - the other cores (4-core kernel) sleep in WFE until given work
+//|   not quiet yet
+//|   - USB: the main loop wakes every 10 ms to read the keyboard and
+//|     mouse (100 wake-ups a second, idle or not): the biggest noise
+//|   - RAM: every module is loaded at boot, 57 MB (see ramload)
+//|   - zeroed memory set aside at boot: 1.35 MB (the shell's buffers
+//|     about 750 KB, the network's receive buffers about 290 KB), held
+//|     whether used or not
+//|   - the guard reads all 280 modules' counters on each run; the folder
+//|     sync reads every module's group: sweeps, though rare ones
+//|   - boot loads and compiles 260 modules before the desktop shows
+//|
+//| THE STEPS (each tested and measured: wake-ups a second idle, RAM,
+//| time from a key to the screen)
+//| [ ] 1 USB on its interrupt, not every 10 ms: the USB controller wakes
+//|       the CPU (its interrupt as a WFI wake-up, still masked); idle
+//|       means no wake-ups at all. Same work as the USB split-timing fix
+//|       (CLAUDE.md, USB research step 2): one change does both.
+//| [ ] 2 Load only what runs: the ramload plan (index, load on first
+//|       call, put back when idle). Boot then loads the desktop and what
+//|       is open, not 260 modules: faster boot too.
+//| [ ] 3 Zeroed memory on use: the shell's and the network's big buffers
+//|       made when first needed (the network's when a connection opens),
+//|       given back when done.
+//| [ ] 4 No sweeps: the kernel keeps a list of what changed since the
+//|       last look (modules registered, clamps, refusals, saves); the
+//|       guard and folder sync read only those, not all 280.
+//| [ ] 5 The taskbar's minute clock: only while the taskbar shows it
+//|       (a setting to hide it makes the idle machine fully still).
+//| [ ] 6 Windows that show changing things (clock, sysinfo, bargraph)
+//|       tick only while visible: covered, hidden or minimised, they
+//|       stop.
+//| [ ] 7 Measure the answer: time from a key to its letter on screen,
+//|       from a click to the window, idle and busy; written here after
+//|       each step, so "faster" is a number.
+//| AIM: idle = no wake-ups at all (bar the minute clock if shown), RAM =
+//| what is open, a key on screen within one frame.
+//|
+//| MEASURED (fill in)
+//|   step  wake-ups/s idle  modules RAM  zeroed  key to screen  date
+//|   0     ~100 (USB)       57 MB        1.35 MB -              2026-11-29
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Quiet: user driven only, least RAM and background, faster

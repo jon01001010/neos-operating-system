@@ -1,0 +1,20 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (d double, f float, l 64-bit, i 32-bit)
+l d2i id 2147483647.5
+l d2i id -2147483648.5
+l d2i id -7.9
+l d2i id 0.3
+l d2u id 4294967295.5
+l d2u id 2147483648
+l d2u id -0.7
+l d2l ld 9223372036854774784
+l d2l ld -9223372036854775808
+l d2l ld -123456789012.75
+l d2ul ld 18446744073709549568
+l d2ul ld 9223372036854775808
+l d2ul ld 1.5
+l f2l lf -9.223372e18
+l f2l lf 12345678
+l f2ul lf 1.8e19
+l f2ul lf 0.99
+l trunc_sum idi 1.1 20
+l trunc_sum idi -3.3 30

@@ -1,0 +1,31 @@
+// name: cpu_step
+// version: 1
+// category: cpu
+// description: single-step driver — runs one instruction per call
+// public: cpu_step_once
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose single-step driver — runs one instruction per call
+//
+// extern i32 cpu_exec_step()
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_step — drive the CPU one instruction at a time
+// ══════════════════════════════════════════════════════════════════════
+//
+// Alternative to cpu_zzz's loop. Useful when something outside the CPU
+// (a UI app, a test harness, a debugger) wants to advance execution
+// manually instead of letting it run free.
+//
+// Returns whatever cpu_exec_step returned: 1 if more instructions
+// remain, 0 if HALT was hit.
+
+export func cpu_step_once -> i32
+  call cpu_exec_step
+end

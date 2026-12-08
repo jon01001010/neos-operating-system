@@ -1,0 +1,99 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (d double, i 32-bit)
+l d_sqrt dd 2
+l d_sqrt dd 0.01
+l d_sqrt dd 1e-320
+l d_sqrt dd -0
+l d_sqrt dd -1
+l d_sqrt dd inf
+l d_sqrt dd 1.7976931348623157e308
+l d_fabs dd -0
+l d_fabs dd -inf
+l d_fabs dd -1e-310
+l d_floor dd 2.5
+l d_floor dd -2.5
+l d_floor dd -0.5
+l d_floor dd -0
+l d_floor dd 4503599627370495.5
+l d_floor dd 1e300
+l d_floor dd -inf
+l d_ceil dd 2.5
+l d_ceil dd -2.5
+l d_ceil dd -0.5
+l d_ceil dd 0.0000001
+l d_ceil dd -4503599627370495.5
+l d_trunc dd 2.9
+l d_trunc dd -2.9
+l d_trunc dd -0.9
+l d_trunc dd 1e20
+l d_rint dd 0.5
+l d_rint dd 1.5
+l d_rint dd 2.5
+l d_rint dd -2.5
+l d_rint dd -0.5
+l d_rint dd -3.5
+l d_rint dd 0.49999999999999994
+l d_rint dd 4503599627370495.5
+l d_rint dd 4503599627370494.5
+l d_nearbyint dd 2.5
+l d_nearbyint dd 3.5
+l d_nearbyint dd -1.5
+l d_round dd 0.5
+l d_round dd 2.5
+l d_round dd -2.5
+l d_round dd -0.4
+l d_round dd 0.49999999999999994
+l d_round dd 4503599627370495.5
+l d_round dd -inf
+l d_copysign ddd 3 -0
+l d_copysign ddd -3 0
+l d_copysign ddd inf -1
+l d_copysign ddd 0 -5
+l d_fmod ddd 5.5 2
+l d_fmod ddd -5.5 2
+l d_fmod ddd 5.5 -2
+l d_fmod ddd 1e300 3
+l d_fmod ddd 0.3 0.1
+l d_fmod ddd 1 0
+l d_fmod ddd inf 2
+l d_fmod ddd 2 inf
+l d_fmod ddd -0 1
+l d_fmin ddd 1 2
+l d_fmin ddd nan 2
+l d_fmin ddd 2 nan
+l d_fmin ddd nan nan
+l d_fmin ddd -inf 1e308
+l d_fmax ddd 1 2
+l d_fmax ddd nan -7
+l d_fmax ddd -7 nan
+l d_fmax ddd inf -inf
+l cmp_bits idd 1 2
+l cmp_bits idd 2 1
+l cmp_bits idd 2 2
+l cmp_bits idd -0 0
+l cmp_bits idd nan 1
+l cmp_bits idd 1 nan
+l cmp_bits idd nan nan
+l cmp_bits idd -inf inf
+l cmp_bits idd 5e-324 0
+l cmp_bits idd -5e-324 -0
+l cmp3 idd 1 2
+l cmp3 idd 3 -3
+l cmp3 idd 0 -0
+l cmp3 idd nan 0
+l maxd ddd -0 0
+l maxd ddd 0 -0
+l maxd ddd nan 1
+l maxd ddd 1 nan
+l clamp dddd 5 0 1
+l clamp dddd -5 0 1
+l clamp dddd 0.5 0 1
+l clamp dddd nan 0 1
+l is_whole id 3
+l is_whole id 3.5
+l is_whole id -0
+l is_whole id inf
+l is_whole id nan
+l signbit_of id -0
+l signbit_of id 0
+l signbit_of id -nan
+l signbit_of id -1e-320

@@ -1,0 +1,33 @@
+// cas9: 1
+// name: hwin
+// version: 1
+// category: app
+// description: hostile (FOREIGN): absurd window footer values the desktop reads
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: hwin_tick
+
+export func hwin_tick
+  push 0  push 0 load  push 1  add  store
+end
+
+export func tick
+  call hwin_tick
+end
+
+export func t_ticks -> i32
+  push 0  load
+end
+
+// cas10: 1
+// open: 1
+// focus: 1
+// interval: 0
+// x: -2147483648
+// y: 2147483647
+// w: 2147483647
+// h: 2147483647
+// scale: 2147483647
+// layer: -1

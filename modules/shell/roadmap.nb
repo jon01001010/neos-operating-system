@@ -1,0 +1,436 @@
+// cas9: 1
+// name: roadmap
+// version: 0
+// category: stub
+// description: what a real-ish OS still needs, grouped, in a suggested order
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Roadmap (2026-11-24). (todo) = it has its own to-do entry.
+//|
+//| Suggested order: 1 IP stack, then TLS (real web pages need
+//| both); 2 saving that survives a power cut or a pulled card, and
+//| safe mode; 3 network time; 4 updates over the network, a module
+//| store; 5 USB storage, sound, Bluetooth.
+//|
+//| 1 Networking
+//|   IP stack: DHCP, ARP, IPv4, ICMP, UDP, DNS, TCP (network)
+//|   TLS (https): most sites need it; the big part is the crypto
+//|   HTTP client, then a browser: text first, then layout
+//|   NTP: the time (the Pi 3 keeps no date when off)
+//|   wired Ethernet (the 3B+'s LAN7515 sits on USB)
+//| 2 Reliability
+//|   saving that survives a power cut: write anew, then switch
+//|   safe mode: a word in cmdline.txt (like sd=emmc), only the
+//|     system's modules start
+//|   ROLLBACK AND REDO FOR THE WHOLE SYSTEM (wanted 2026-11-25).
+//|     (A module of its own: the rollback stub, to do list.)
+//|     Everything NEos changes while it runs is a dirty Cas10
+//|     footer key or a dirty data block (c10_dirty / src_dirty in
+//|     shell_host.c), written to the card by shell_cas10_flush. So
+//|     the flush is the one place to keep history:
+//|     - before writing, each change goes into a journal on the card
+//|       (JOURNAL folder): when, which module, which key or block,
+//|       the old value and the new one; a block too big to repeat
+//|       keeps its old text once per change
+//|     - undo: write the old values back, newest first, n steps or
+//|       to a time; redo: the new values again (undone steps kept
+//|       until a fresh change starts a new branch)
+//|     - restore points: a named mark in the journal ("before wifi
+//|       test"), and one at each boot and each update
+//|     - code too: the update merge keeps the file it replaced, the
+//|       forge's SAVE the one it overwrote, the trash the one it
+//|       deleted, all as journal entries, so undoing a delete or an
+//|       update is the same act as undoing a colour change
+//|     - from boot: a word in cmdline.txt (rollback=NAME) or the
+//|       safe mode menu goes back to a restore point before the
+//|       modules start, for a change that broke the desktop
+//|     - kept for so many days or so much space, oldest dropped
+//|     A window lists the journal (what changed, in which module)
+//|     with Undo / Redo and the restore points. Goes with the trash
+//|     and with record/replay of calls (that log is calls, this one
+//|     is state).
+//|   a crash screen and a log viewer (now only serial says why)
+//|   a module that faulted restarted, its window not left dead
+//| 3 Running from RAM (seen 2026-11-24: the card pulled out, the
+//|   desktop went on, everything was in memory)
+//|   card out: a save that fails marks the card gone; changes
+//|     are kept in memory, the bar says "not saved", and all are
+//|     written when the card is back (no card-detect wire on the
+//|     Pi 3, so it is noticed at the next save: nothing polled)
+//|   card swap: save everything to another card (a backup), or
+//|     load modules from another card, while running
+//|   diskless: run with no card at all (kiosk, or try things
+//|     with nothing saved)
+//|   blocks left on the card (firmware) fail cleanly without it
+//| 4 Security
+//|   network rights per module in its footer, like mmio
+//|   secrets (wifi passwords) kept encrypted
+//|   signed modules, so an update cannot be tampered with
+//|   a screen lock, or users if more than one person uses it
+//|   DOMAINS (built 2026-11-25, kernel.h "Domains"; fail safe: 0 is
+//|     nobody, the default; the system is a random number each boot
+//|     from the hardware RNG, never shown to a module): code from
+//|     elsewhere gets a domain of its own and sees only its own
+//|     functions and what the system shared with it; a system name
+//|     does not exist for it. Proven by tests/test_domains.c (make
+//|     check) and in QEMU (a module in domain 5 could not reach
+//|     host_power). Next: the browser puts each page in a domain,
+//|     users each get one, the terminal says "no such function"
+//|     instead of "the call stopped" for a refused call
+//|   A DOMAIN FROM WHERE THE FILE CAME FROM (built 2026-11-25):
+//|     MODULES is the system (loaded first); FOREIGN holds files from
+//|     elsewhere, each loaded into a fresh domain every boot before
+//|     its code runs, never able to take a loaded name; never a footer
+//|     key. host_mod_trust(name) is the user's explicit act that moves
+//|     one into MODULES.
+//|   DECIDED 2026-11-26: NO STARTER KIT. A fenced module (FOREIGN) gets
+//|   no function at all: each one shared would be a way
+//|   in. To do anything, a module is trusted by the person (host_mod_trust)
+//|   or stays fenced. Kept below only as what was considered:
+//|   THE STARTER KIT FOR FOREIGN MODULES (to think over, 2026-11-25):
+//|     today a FOREIGN module loads by itself into its own domain but
+//|     can do nothing useful: drawing, its own data blocks and footer,
+//|     time, keys are all system functions it cannot see. Idea:
+//|     - a safe set shared with every foreign domain automatically:
+//|       drawing (already clipped to its window), its window's size,
+//|       its own keys and clicks, time, random numbers, and its OWN
+//|       data and footer (host_data_*, host_cas10_*: those take a
+//|       module name, so for a caller outside the system they accept
+//|       only its own name)
+//|     - never in it: network, other modules' data, hardware (mmio,
+//|       fw_tags), delete / unload / power, the terminal
+//|     - more by asking: its header says `wants: network` (or others);
+//|       NEos asks the person once ("x wants the network: allow?") and
+//|       shares just that; or host_mod_trust makes it the system's
+//|     WHY NOT AN EMULATOR: untrusted code that runs as a real module
+//|       in its own domain beats a sandbox machine: native speed, no
+//|       second system inside, a window like any other, sharing by
+//|       single functions instead of all-or-nothing bridges. It must
+//|       also not hog the machine: per foreign domain a CPU share
+//|       (the per-call budget, the clamp's calls-per-second), a
+//|       memory cap (memory: pages), and a card-space cap
+//|   CHANGES STOP AT THE DOMAIN (built 2026-11-25): outside the
+//|     system a module changes only its own domain's modules (footer,
+//|     blocks, file); kernel_write_check refuses the rest, even when a
+//|     writing function was shared with it
+//|   THE SYSTEM SEPARATED TOO (idea 2026-11-25): MODULES need not be
+//|     one big trusted domain. Least privilege inside the system:
+//|     - each module in a domain of its own, given exactly the
+//|       functions its `// extern` lines name: those lines already
+//|       list everything a module calls, so its rights come from its
+//|       own header automatically (a capability list it already has)
+//|     - a root set keeps the whole view: the kernel's services and
+//|       the modules that call by a name chosen while running
+//|       (host_call / host_post / plans): desktop, winedit, terminal,
+//|       folder, runner, repl, wallpaper, sys_canary, the cortex, the
+//|       forge, the guard; later trash and rollback
+//|     - then a bug in the PNG decoder, the browser's parser or the
+//|       wifi stack reaches only what that module itself declared:
+//|       png cannot power off, notes cannot touch wifi, cyw43 sees
+//|       sdio_* and wifi_say and its mmio, nothing else
+//|     Needs: sharing between any two domains (today only a system
+//|     function can be shared); the shell sharing each extern's
+//|     provider into the caller's domain at load; a check that a
+//|     module's file was not changed to add externs it should not
+//|     have (MODULES is the user's folder, so its files are trusted,
+//|     but an update or the forge changing externs should say so).
+//|   Next: whatever downloads or saves a page
+//|     writes it into FOREIGN; a "Trust" button in the module's
+//|     window; a rollback never promotes
+//|   THE TWO RULES DOMAINS STAND ON (keep them true as NEos grows;
+//|     a side door in either and domains leak through it):
+//|     1 every call between modules goes through the kernel by name
+//|       (kernel_call / kernel_post / kernel_provider), host
+//|       functions included; no new path may call a module's code
+//|       directly, pass a function pointer, or let a host function
+//|       act for a caller under another identity (host_call keeps
+//|       the caller's domain: g_cur stays the caller)
+//|     2 a module touches only its own memory, also when NB is
+//|       compiled to native ARM code: every load and store checked
+//|       against its own memory (the native compiler's bounds), the
+//|       bridge copying buffers between modules the only crossing
+//|   How to keep them honest: a test per rule in make check (a
+//|     module that tries every way out: a call by name, by
+//|     host_call, host_post, a cortex plan, the terminal's call;
+//|     loads and stores past its memory, interpreted and native)
+//|     that must all fail; review every new host function for
+//|     "does it act on another module for its caller?"
+//| 5 Hardware
+//|   DRIVER STRATEGY (decided 2026-11-25): only the drivers the chosen
+//|     hardware needs, taken from existing drivers (Linux first) ONE AT
+//|     A TIME, each becoming an ordinary NB module: its own domain, its
+//|     mmio rights in its footer, restartable. (License set aside for
+//|     now: see the licensing note when it is decided.)
+//|     How: a Linux compatibility layer (the slice of Linux internals
+//|     drivers use: kmalloc, locks, timers, interrupts, register I/O,
+//|     DMA, the device model), grown only as each driver needs it, as
+//|     FreeBSD's LinuxKPI and Genode's DDE do; each driver compiled by
+//|     clang to WebAssembly (wasm32), then to NB by the pipeline
+//|     (wasm2c2nb), so C comes through whole and the driver stays
+//|     sandboxed. Standards first (xHCI, NVMe, SDHCI, I2C-HID, the USB
+//|     classes), coprocessors for the radios (ESP32, modem), the boot
+//|     firmware for the screen.
+//|     THE KIT TO ASSEMBLE (surveyed 2026-11-25; portable C, brought
+//|     in through clang -> wasm32 -> NB; licenses noted, not decided):
+//|       libfdt       device tree: discover the board (BSD/GPL)
+//|       CherryUSB    USB host with DWC2 (the Pi 3B+) AND xHCI (Pi 4/5,
+//|                    i.MX8MP, RK35xx); HID, MSC, CDC, USB network
+//|                    adapters, UVC, UAC; one OS layer to write
+//|                    (Apache). Fallback / reference: coreboot's
+//|                    libpayload USB (polled, xHCI, BSD)
+//|       storage      SD from Zephyr / U-Boot; NVMe from libpayload or
+//|                    Zephyr; FatFs; littlefs or lwext4 (BSD subset)
+//|       lwIP         TCP/IP, DHCP, DNS (BSD)
+//|       Mbed TLS     TLS 1.2/1.3 for HTTPS (Apache)
+//|       wpa_supplicant (hostap, BSD) WPA2/WPA3, from Zephyr's port;
+//|                    its handshake code could replace cyw43's own
+//|       Zephyr drivers for I2C / SPI / GPIO / regulators / fuel
+//|                    gauges / codecs / touch (gt911, ft5336) (Apache)
+//|       U-Boot       boot: hands over the screen (simple-framebuffer)
+//|                    and the device tree; TF-A for PSCI (power, cores)
+//|       models       seL4 sDDF (shared-memory queues between driver
+//|                    and client: close to NEos modules), Zephyr's
+//|                    device model; Circle and Linux as hardware facts
+//|       later        Linux drivers through a dde_linux-style layer
+//|                    (Genode) for what has no portable driver: wifi
+//|                    chips, GPUs, DSI panels; ACPICA only for ACPI
+//|                    laptops
+//|     Order: libfdt; the driver interface (sDDF-style queues);
+//|     CherryUSB (DWC2 on the Pi first, then xHCI); storage; lwIP;
+//|     Mbed TLS; wpa_supplicant.
+//|     First experiment: one small Linux driver for hardware NEos
+//|     already knows (bcm2835-rng, then i2c-bcm2835 with its
+//|     interrupt) through clang -> wasm32 -> NB, to measure how much of
+//|     the compatibility layer it really needs and how fast it runs.
+//|   USB that is reliable (the keyboard sometimes does not
+//|     enumerate), then USB sticks and drives
+//|   sound: PWM out, HDMI audio, volume (todo)
+//|   Bluetooth: the same CYW43455, its own firmware, over a UART
+//|   power: screen blank, sleep, CPU speed, a proper shut down
+//|   GPIO, I2C, SPI as modules (keypad todo)
+//|   an on-screen keyboard if the panel is touch; fit (todo)
+//| 6 Getting software
+//|   updates over the network instead of a zip copied by hand
+//|   a module store: browse, download, install (a module is
+//|     already a file that loads itself)
+//| 7 Everyday apps
+//|   text editor, image viewer, music and video, calculator,
+//|   calendar and alarms, downloads
+//| 8 Text
+//|   Unicode everywhere, fonts beyond English (accents, emoji)
+//| 9 Polish
+//|   notifications, one settings place, shortcuts everywhere,
+//|   accessibility (zoom, large text, contrast), loading screen
+//|   (todo), faster boot (todo), sort and search (filesort todo)
+//| 
+//| WAYS IN, OTHER THAN THE KERNEL ITSELF (reviewed 2026-11-26).
+//| Domains hold: a 32-bit number cannot be passed as 64 bits, only
+//| the system may place modules or make domains, and its number is
+//| never shown. What remains, most likely first:
+//| - THE AGENT has the system's rights and no limit, and it reads web
+//|   pages and tool output: text it reads could steer it (prompt
+//|   injection) into trusting a module, deleting, sending data out.
+//|   To think over: the agent in a domain of its own, with the
+//|   terminal shared, and a person's yes for trust/delete/power.
+//| - KERNEL FUNCTIONS (host_*, C) handle pointers and lengths from
+//|   modules; a bounds bug in one is a way into the whole machine.
+//|   Each function must check its caller where it matters: done for
+//|   host_mod_trust (it moved the file before the domain was refused).
+//|   Nothing is shared with fenced modules (decided: no starter kit),
+//|   so this is about the system's own modules and their callers.
+//| - THE NATIVE COMPILER and the interpreter keep a module inside its
+//|   memory; all modules run at the kernel's privilege (no MMU wall
+//|   between them), so a bug there is a way in too. The MMU could
+//|   give each domain its own pages later.
+//| - WHATEVER LANDS IN MODULES/ is the system at the next boot: the
+//|   card, an update zip, the agent. No signatures yet. Signed modules
+//|   (a key only the person holds) would close it. THE FORGE: from
+//|   2026-11-26 what it made was fenced (FOREIGN/, could not draw until
+//|   trusted). DECIDED 2026-11-29: full trust again. Only the person
+//|   (keys, mouse, the serial cable) and the agent they talk to reach it:
+//|   a fenced module cannot call host_load_source or the IDE, nor write
+//|   its blocks, and nothing listens on the network. Fencing it guarded
+//|   against nothing. What it makes is the system's, saved in MODULES/;
+//|   it still may not replace a system module it did not make. If an
+//|   outside way in ever appears (a listener, a shared function), fence
+//|   the forge again.
+//| - READING is not fenced like changing: host_data_read reads any
+//|   module's blocks (for system modules). Secrets (wifi keys, the
+//|   API key) belong outside blocks, or encrypted.
+//| - FROM OUTSIDE: the parsers that read what arrives (EAPOL in
+//|   cyw43, lwIP, Mbed TLS, the browser's HTML). The NB ones are kept
+//|   in their module's memory; lwIP and Mbed TLS are C in the kernel.
+//|   TLS checks the certificate but not its dates (no clock yet).
+//| - HARDWARE: devices with DMA (USB, SD) can write any memory; only
+//|   system modules reach their registers.
+//|
+//| THE FAR FUTURE (the person, 2026-12-05; nearest first)
+//| Small and IoT style is the BEGINNING, not the end (the person): the
+//| Pi and the watch prove the idea; NEos grows to laptops and hardware
+//| of its own, the same modules everywhere.
+//| 1 A kernel that never changes: every piece of C out into modules
+//|   (kernelout: network, TLS, drawing, storage, USB, the NB toolchain),
+//|   ~60 KB left at EL1; every module at EL0 in its own domain (rings);
+//|   signed readable text (hardening).
+//| 2 Load on demand everywhere: nothing in RAM unless running; one
+//|   module larger than RAM (its pages on the card); all four cores.
+//| 3 The real browser: any page (HTML, CSS, JS) rebuilt as a module as
+//|   it comes: HTML parser, CSS cascade, layout, DOM; page code fenced.
+//| 4 Translation on the device: the pipeline's translators run as NB,
+//|   so C, JS, Python, CSS become modules on the Pi, no computer.
+//| 5 A local model: a small language model in NB, the agent offline
+//|   (gguf).
+//| 6 Pi and watch as one system: modules, state and windows move
+//|   between them; the ESP32 extends the Pi (iot).
+//| 7 Hardware breadth: Bluetooth, sound, motion, keypads, flipper.
+//| 8 Time travel: undo, restore points, trash (rollback, trash); the
+//|   whole system saved and restored (recovery).
+//| 9 NEos ON AN FPGA (the person): NB run by hardware. Start: the
+//|   pipeline's nb2verilog.js (an older dialect: brought up to the
+//|   kernel's NB words first) and its verilog_tests; then a small CPU
+//|   whose instructions are NB's (stack, locals, calls through a
+//|   hardware trampoline: the kernel's call table in logic), memory per
+//|   module checked by the hardware (the domains as gates). Run in a
+//|   simulator (iverilog, verilator) against the interpreter call by
+//|   call, as the pipeline does, then on a board (an iCE40 or ECP5 with
+//|   open tools, or a larger one for a screen). The kernel's C shrinks
+//|   to what the FPGA cannot do.
+//| 10 NEos ON A LAPTOP, drivers all in .nb (the person): an x86-64 port
+//|   (UEFI boot: the firmware gives the screen (GOP) and the memory
+//|   map), the kernel and interpreter as on the Pi (a native x86-64
+//|   compiler beside nb_native.c's AArch64 later). Every driver a
+//|   module, through hardware grants (hwgrant: a module named for its
+//|   ports and memory, DMA through a kernel service; IOMMU on a laptop
+//|   makes it safe): PCI listing, the keyboard and touchpad (PS/2 or
+//|   I2C-HID), NVMe or SATA (AHCI) storage, xHCI USB (the HID parsing
+//|   already planned as NB), the screen (GOP framebuffer first, the GPU
+//|   much later), wired network, then wifi (Intel's needs its firmware
+//|   loaded: a large data block, as cyw43's is). Pick ONE laptop model
+//|   first, as with the Pi: drivers only for the hardware in use.
+//| 11 A REAL ECOSYSTEM (the person: "user made modules, the way JS,
+//|   Java and Python all have them"): a place to publish and find
+//|   modules, as npm, Maven and PyPI are. NEos's own way: a module is
+//|   readable text (never shipped compiled), named functions, no
+//|   `requires:` line (the kernel finds a function by name), so the
+//|   index lists what each module PROVIDES and what it CALLS, and a
+//|   missing function is fetched by name. Versions in the cas9 header,
+//|   the publisher's key signing the text (hardening), every download
+//|   FOREIGN (fenced) until the person trusts it; a page per module
+//|   (its info block, footer keys, source). Made from any language
+//|   through the pipeline (C, JS, Python), so their libraries can come.
+//|   Served from a computer first, then by NEos itself (http.nb).
+//| UEFI CHECKED IN QEMU (2026-12-05, tools/uefi/run.sh): a 7.7 KB
+//|   AArch64 UEFI app (probe.c, clang + lld-link) booted by AAVMF (edk2)
+//|   in QEMU virt: the screen (GOP: 800x600, its framebuffer address)
+//|   painted, the disk read (Block I/O, sector 0), a key from a USB
+//|   keyboard (ConIn). So one route serves the PineTab2, ARM laptops and
+//|   servers: NEos as a UEFI app keeping the firmware's services, so the
+//|   screen, the disk and the keyboard work before any driver of ours.
+//| UEFI TAKEOVER CHECKED (2026-12-05, run.sh; FW=uboot for U-Boot 2025.10,
+//|   the PineTab2's kind of firmware): under edk2 and U-Boot alike the
+//|   probe reads the memory map (U-Boot: 979 MB free of 1 GB, 978 MB in
+//|   one piece; ~1 GB NEos's after taking over), finds the firmware's
+//|   tables (U-Boot: the device tree, walked: every device with its
+//|   compatible, as the PineTab2's will list touch, eMMC, the battery
+//|   chip; edk2: ACPI + SMBIOS instead), then ExitBootServices: the
+//|   firmware gone, NEos alone draws on its screen and writes to the
+//|   serial port. Learned: U-Boot's screen needs a display it has a
+//|   driver for (bochs, not ramfb) and its disk reads need a buffer
+//|   aligned to the block size (512); edk2 did not ask for either.
+//| TO DO, devices (the person has the PineTab2):
+//| - PineTab2 (RK3566): boot NEos as a UEFI app through U-Boot's UEFI
+//|   (or Tow-Boot): GOP screen, block I/O, USB keyboard from the
+//|   firmware first. Then ours, one at a time: touch (I2C), SD/eMMC,
+//|   USB, battery (RK817); wifi (BES2600) last, or USB Ethernet / an
+//|   ESP32 as the network meanwhile; a display driver only if the
+//|   firmware's screen is not enough.
+//| - ULX3S (Radiona, ECP5, open tools yosys + nextpnr-ecp5): for item 9.
+//|   The one to buy: the 85F, Mouser CS-ULX3S-03 (392-CS-ULX3S-03),
+//|   or Crowd Supply's 85F. CS-ULX3S-01 is not it (the small one,
+//|   likely the 12F: too small for an NB CPU with a screen). The ESP32
+//|   (ESP32-WROOM-32) comes fitted, with Web-JTAG loaded (the board's
+//|   manual); it can be the network.
+//| - Order of the easiest ports: Pi Zero 2 W (the Pi 3's chip: almost
+//|   the same NEos), QEMU ARM64 virt with virtio (servers, the cloud:
+//|   the UEFI probe's route), ESP32-P4 (a bigger watch-class board, the
+//|   watch port), ARM laptops (Pinebook Pro, MNT Reform: UEFI via
+//|   U-Boot), an x86 ThinkPad (item 10), the FPGA (item 9).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Roadmap: networking, reliability, running from RAM, security, hardware, software, apps

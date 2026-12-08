@@ -1,0 +1,46 @@
+f f_floor 2.5
+f f_floor -2.5
+f f_floor -0.25
+f f_floor 0.0
+f f_floor 16777216
+f f_floor -1e30
+f f_ceil 2.5
+f f_ceil -2.5
+f f_ceil -0.25
+f f_ceil 0.75
+f f_trunc 2.75
+f f_trunc -2.75
+f f_trunc -0.5
+f f_rint 2.5
+f f_rint 3.5
+f f_rint -2.5
+f f_rint -0.4
+f f_rint 0.6
+f f_rint -1.5
+f f_rint 8388607.5
+f f_copysign 3 -1
+f f_copysign -3 1
+f f_copysign 2 -0.0
+f f_abs -7.25
+f f_sqrt 2
+f f_poly 1.5 2 3
+f f_poly -4 0.5 1
+g f_f2u 3.7
+g f_f2u 3000000000
+g f_f2u 4294967040
+g f_f2i -3.7
+g f_f2i 123456.9
+g f_tobits 1.0
+g f_tobits -0.0
+g f_cmp 1 2
+g f_cmp 2 2
+g f_cmp 3 2
+f f_minmax 1 2 3
+f f_minmax 5 -2 9
+u f_u2f 7
+u f_u2f -1
+u f_u2f -2147483647
+u f_u2f 16777217
+u f_bits 1065353216
+u f_inf 1
+u f_inf 0

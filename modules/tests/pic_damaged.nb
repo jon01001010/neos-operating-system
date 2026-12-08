@@ -1,0 +1,96 @@
+// cas9: 1
+// name: pic_damaged
+// version: 1
+// category: picture
+// description: test picture: a PNG file with a changed byte in its data
+// format: png
+// decoder: png
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A picture. This file has no code: the data block `image` is a PNG
+// file (20x14, RGB, 8 bits, 315 bytes) written as hexadecimal text, and
+// the header names the module that decodes and draws it. Made by
+// tools/png2nb.py.
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000000140000000e0802000000a0a6ab
+//| a70000010249444154780163606060e061359760e0536110356090b16150f660
+//| d00a61304c60b0c861b0af60706b61f09dc0103287217a0543d21686cc030c05
+//| 6718ca6f30d43d61686564e097076a260f310135938d9819e4ecd83884c9432c
+//| 203318d8c945deb379bc174978af54f1de60e0bdddc67b9f87f7d110ef3309de
+//| 9773bc6f55783f6cf17e31c1fbfd1cef6f2bbcff6ef16639e0cd7dc65be886b7
+//| e4136f054686a85d0315602e3db000980c4324071879c136cd8c679aadc43417
+//| 9569de06d3826ca6457a4c4b0899969e302d2f675a69c5b49a9669cd13a675cd
+//| 993671c5b4195ba6cd3f306dd999696b6f4cdbf264da6e4686a5a10315609991
+//| a4a72d68d002000d406655a8b4804a0000000049454e44ae426082
+// end image
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 204                               
+// h: 174                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: image                          
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// expect_status: -6                    

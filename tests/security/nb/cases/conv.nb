@@ -1,0 +1,19 @@
+func c1 -> i32
+  pushf 3000000000.0
+  f2i
+end
+func c3 -> i32
+  push -2147483648
+  push -1
+  div
+end
+func c4 -> i32
+  push 2147483647
+  push 1
+  add
+end
+func c5 -> i32
+  push -2147483648
+  push -1
+  mod
+end

@@ -1,0 +1,852 @@
+// cas9: 1
+// name: crypto
+// version: 1
+// category: service
+// description: SHA-1, HMAC-SHA1, the 802.11 PRF, PBKDF2 and AES key unwrap: what WPA2 needs, checked by crypto_selftest
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 1000000000
+// init:
+// public: crypto_sha1 crypto_hmac_sha1 crypto_prf crypto_pmk crypto_aes_unwrap crypto_selftest
+// host:
+// extern i32 host_providers(i32)
+// extern i32 host_pbkdf2(i32, i32, i32, i32, i32)
+//
+// What the WPA2 key handshake needs, and nothing else yet:
+//   crypto_sha1(buf, n, out, 20)                     SHA-1 (FIPS 180)
+//   crypto_hmac_sha1(key, klen, msg, n, out, 20)     HMAC (RFC 2104)
+//   crypto_prf(key, klen, ab, n, out, outlen)        the 802.11 PRF:
+//       HMAC-SHA1(key, ab || i) for i = 0, 1, ...; ab is the label,
+//       a 0 byte and the data, as 802.11 writes A || 0 || B
+//   crypto_pmk(pass, plen, ssid, slen, out, 32)      PBKDF2-HMAC-SHA1,
+//       4096 rounds: the network's key from its password and name
+//   crypto_aes_unwrap(kek, 16, data, n, out, n - 8)  AES-128 key unwrap
+//       (RFC 3394): 0, or -1 if the data does not check
+//   crypto_selftest()   the published test vectors (SHA-1 "abc", RFC
+//       2202, the 802.11 PRF and PSK vectors, RFC 3394): 0 if all
+//       pass, else a bit for each that failed (1 SHA-1, 2 HMAC, 4 PRF,
+//       8 PBKDF2, 16 unwrap). In the terminal: call crypto_selftest
+// The algorithms are from their public specifications.
+
+const W 1024
+const H 1400
+const LEN 1420
+const BN 1424
+const TABLES 1428
+const BLK 1440
+const K0 1520
+const PADB 1600
+const IST 1680
+const OST 1700
+const TMPH 1720
+const U 1760
+const T 1780
+const SALTB 1800
+const PRFB 1920
+const SBOX 2304
+const ISBOX 2560
+const RK 2816
+const ST 3008
+const AW 3040
+const RW 3072
+const TA 4096
+const TB 4608
+const TC 5120
+
+string F_PBKDF2 "host_pbkdf2"
+string X_ABC "abc"
+string X_SHA "a9993e364706816aba3e25717850c26c9cd0d89d"
+string X_HI "Hi There"
+string X_HMAC "b617318655057264e28bc0b6fb378c8ef146be00"
+string X_PREFIX "prefix"
+string X_PRF "bcd4c650b30b9684951829e0d75f9d54b862175ed9f00606e17d8da35402ffee75df78c3d31e0f889f012120c0862beb67753e7439ae242edb8373698356cf5a"
+string X_PASS "password"
+string X_IEEE "IEEE"
+string X_PSK "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"
+string X_KEK "000102030405060708090a0b0c0d0e0f"
+string X_WRAP "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5"
+string X_KEY "00112233445566778899aabbccddeeff"
+
+// ── SHA-1 ───────────────────────────────────────────────────────────
+func rol -> i32
+  param x
+  param n
+  get x  get n  shl  get x  push 32  get n  sub  shr_u  or
+end
+
+func be32 -> i32
+  param p
+  get p  load8  push 24  shl
+  get p  push 1  add  load8  push 16  shl  or
+  get p  push 2  add  load8  push 8  shl  or
+  get p  push 3  add  load8  or
+end
+
+func put32 
+  param p
+  param v
+  get p  get v  push 24  shr_u  store8
+  get p  push 1  add  get v  push 16  shr_u  push 255  and  store8
+  get p  push 2  add  get v  push 8  shr_u  push 255  and  store8
+  get p  push 3  add  get v  push 255  and  store8
+end
+
+func sha_block
+  local i
+  local t
+  local a
+  local b
+  local c
+  local d
+  local e
+  local f
+  local k
+  block loop
+    get i  push 16  ge  branch 1
+    push W  get i  push 4  mul  add  push BLK  get i  push 4  mul  add  call be32  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  block loop
+    get i  push 80  ge  branch 1
+    push W  get i  push 3  sub  push 4  mul  add  load
+    push W  get i  push 8  sub  push 4  mul  add  load  xor
+    push W  get i  push 14  sub  push 4  mul  add  load  xor
+    push W  get i  push 16  sub  push 4  mul  add  load  xor  set t
+    push W  get i  push 4  mul  add  get t  push 1  call rol  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push H  load  set a
+  push H  push 4  add  load  set b
+  push H  push 8  add  load  set c
+  push H  push 12  add  load  set d
+  push H  push 16  add  load  set e
+  push 0  set i
+  block loop
+    get i  push 80  ge  branch 1
+    get i  push 20  lt
+    if
+      get b  get c  and  get b  push -1  xor  get d  and  or  set f
+      push 0x5A827999  set k
+    else
+      get i  push 40  lt
+      if
+        get b  get c  xor  get d  xor  set f
+        push 0x6ED9EBA1  set k
+      else
+        get i  push 60  lt
+        if
+          get b  get c  and  get b  get d  and  or  get c  get d  and  or  set f
+          push 0x8F1BBCDC  set k
+        else
+          get b  get c  xor  get d  xor  set f
+          push 0xCA62C1D6  set k
+        end
+      end
+    end
+    get a  push 5  call rol  get f  add  get e  add  get k  add  push W  get i  push 4  mul  add  load  add  set t
+    get d  set e
+    get c  set d
+    get b  push 30  call rol  set c
+    get a  set b
+    get t  set a
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push H  push H  load  get a  add  store
+  push H  push 4  add  push H  push 4  add  load  get b  add  store
+  push H  push 8  add  push H  push 8  add  load  get c  add  store
+  push H  push 12  add  push H  push 12  add  load  get d  add  store
+  push H  push 16  add  push H  push 16  add  load  get e  add  store
+end
+
+func sha_init
+  push H  push 0x67452301  store
+  push H  push 4  add  push 0xEFCDAB89  store
+  push H  push 8  add  push 0x98BADCFE  store
+  push H  push 12  add  push 0x10325476  store
+  push H  push 16  add  push 0xC3D2E1F0  store
+  push LEN  push 0  store
+  push BN  push 0  store
+end
+
+func sha_byte
+  param v
+  push BLK  push BN  load  add  get v  store8
+  push BN  push BN  load  push 1  add  store
+  push BN  load  push 64  eq
+  if
+    call sha_block
+    push BN  push 0  store
+  end
+end
+
+func sha_add
+  param p
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  call sha_byte
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LEN  push LEN  load  get n  add  store
+end
+
+func sha_done
+  param out
+  local l
+  local i
+  push LEN  load  set l
+  push 0x80  call sha_byte
+  block loop
+    push BN  load  push 56  eq  branch 1
+    push 0  call sha_byte
+    jump 0
+  end end
+  get l  push 29  shr_u  set i
+  push 0  call sha_byte  push 0  call sha_byte  push 0  call sha_byte  push 0  call sha_byte
+  push BLK  push 56  add  get i  call put32
+  push BLK  push 60  add  get l  push 3  shl  call put32
+  call sha_block
+  push BN  push 0  store
+  push 0  set i
+  block loop
+    get i  push 5  ge  branch 1
+    get out  get i  push 4  mul  add  push H  get i  push 4  mul  add  load  call put32
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func sha1
+  param p
+  param n
+  param out
+  call sha_init
+  get p  get n  call sha_add
+  get out  call sha_done
+end
+
+// ── HMAC-SHA1, its key's two pads hashed once ───────────────────────
+func copy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func hmac_key
+  param key
+  param klen
+  local i
+  block loop
+    get i  push 64  ge  branch 1
+    push K0  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get klen  push 64  gt
+  if
+    get key  get klen  push K0  call sha1
+  else
+    push K0  get key  get klen  call copy
+  end
+  push 0  set i
+  block loop
+    get i  push 64  ge  branch 1
+    push PADB  get i  add  push K0  get i  add  load8  push 0x36  xor  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call sha_init
+  push PADB  push 64  call sha_add
+  push IST  push H  push 20  call copy
+  push 0  set i
+  block loop
+    get i  push 64  ge  branch 1
+    push PADB  get i  add  push K0  get i  add  load8  push 0x5C  xor  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call sha_init
+  push PADB  push 64  call sha_add
+  push OST  push H  push 20  call copy
+end
+
+func hmac_msg
+  param msg
+  param n
+  param out
+  push H  push IST  push 20  call copy
+  push LEN  push 64  store
+  push BN  push 0  store
+  get msg  get n  call sha_add
+  push TMPH  call sha_done
+  push H  push OST  push 20  call copy
+  push LEN  push 64  store
+  push BN  push 0  store
+  push TMPH  push 20  call sha_add
+  get out  call sha_done
+end
+
+// ── the 802.11 PRF and PBKDF2 ───────────────────────────────────────
+func prf
+  param key
+  param klen
+  param ab
+  param n
+  param out
+  param outlen
+  local i
+  local k
+  get key  get klen  call hmac_key
+  get n  push 150  gt
+  if
+    push 150  set n
+  end
+  push PRFB  get ab  get n  call copy
+  block loop
+    get i  push 20  mul  get outlen  ge  branch 1
+    push PRFB  get n  add  get i  store8
+    push PRFB  get n  push 1  add  push U  call hmac_msg
+    get outlen  get i  push 20  mul  sub  set k
+    get k  push 20  gt
+    if
+      push 20  set k
+    end
+    get out  get i  push 20  mul  add  push U  get k  call copy
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func pbkdf2
+  param pass
+  param plen
+  param salt
+  param slen
+  param iter
+  param out
+  param dklen
+  local bi
+  local j
+  local i
+  local k
+  get pass  get plen  call hmac_key
+  get slen  push 64  gt
+  if
+    push 64  set slen
+  end
+  push 1  set bi
+  block loop
+    get bi  push 1  sub  push 20  mul  get dklen  ge  branch 1
+    push SALTB  get salt  get slen  call copy
+    push SALTB  get slen  add  get bi  call put32
+    push SALTB  get slen  push 4  add  push U  call hmac_msg
+    push T  push U  push 20  call copy
+    push 1  set j
+    block loop
+      get j  get iter  ge  branch 1
+      push U  push 20  push U  call hmac_msg
+      push 0  set i
+      block loop
+        get i  push 20  ge  branch 1
+        push T  get i  add  push T  get i  add  load  push U  get i  add  load  xor  store
+        get i  push 4  add  set i
+        jump 0
+      end end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get dklen  get bi  push 1  sub  push 20  mul  sub  set k
+    get k  push 20  gt
+    if
+      push 20  set k
+    end
+    get out  get bi  push 1  sub  push 20  mul  add  push T  get k  call copy
+    get bi  push 1  add  set bi
+    jump 0
+  end end
+end
+
+// ── AES-128, decryption only (for key unwrap) ───────────────────────
+func xtime -> i32
+  param a
+  get a  push 1  shl  get a  push 0x80  and
+  if
+    push 0x1B  xor
+  end
+  push 255  and
+end
+
+func gmul -> i32
+  param a
+  param b
+  local r
+  block loop
+    get b  eqz  branch 1
+    get b  push 1  and
+    if
+      get r  get a  xor  set r
+    end
+    get a  call xtime  set a
+    get b  push 1  shr_u  set b
+    jump 0
+  end end
+  get r
+end
+
+func rol8 -> i32
+  param x
+  param n
+  get x  get n  shl  get x  push 8  get n  sub  shr_u  or  push 255  and
+end
+
+// the S-box and its inverse, made once: p runs through the field by
+// multiplying by 3, q through the inverses by dividing by 3
+func tables
+  local p
+  local q
+  local x
+  push TABLES  load
+  if
+    return
+  end
+  push 1  set p
+  push 1  set q
+  block loop
+    get p  get p  push 1  shl  xor  get p  push 0x80  and
+    if
+      push 0x1B  xor
+    end
+    push 255  and  set p
+    get q  get q  push 1  shl  xor  set q
+    get q  get q  push 2  shl  xor  set q
+    get q  get q  push 4  shl  xor  push 255  and  set q
+    get q  push 0x80  and
+    if
+      get q  push 0x09  xor  set q
+    end
+    get q  get q  push 1  call rol8  xor  get q  push 2  call rol8  xor  get q  push 3  call rol8  xor  get q  push 4  call rol8  xor  push 0x63  xor  set x
+    push SBOX  get p  add  get x  store8
+    push ISBOX  get x  add  get p  store8
+    get p  push 1  eq  branch 1
+    jump 0
+  end end
+  push SBOX  push 0x63  store8
+  push ISBOX  push 0x63  add  push 0  store8
+  push TABLES  push 1  store
+end
+
+func aes_key
+  param key
+  local i
+  local t0
+  local t1
+  local t2
+  local t3
+  local x
+  local rc
+  call tables
+  push RK  get key  push 16  call copy
+  push 1  set rc
+  push 4  set i
+  block loop
+    get i  push 44  ge  branch 1
+    push RK  get i  push 4  mul  add  push 4  sub  set x
+    get x  load8  set t0
+    get x  push 1  add  load8  set t1
+    get x  push 2  add  load8  set t2
+    get x  push 3  add  load8  set t3
+    get i  push 3  and  eqz
+    if
+      push SBOX  get t1  add  load8  get rc  xor  set x
+      push SBOX  get t2  add  load8  set t1
+      push SBOX  get t3  add  load8  set t2
+      push SBOX  get t0  add  load8  set t3
+      get x  set t0
+      get rc  call xtime  set rc
+    end
+    push RK  get i  push 4  mul  add  set x
+    get x  get x  push 16  sub  load8  get t0  xor  store8
+    get x  push 1  add  get x  push 15  sub  load8  get t1  xor  store8
+    get x  push 2  add  get x  push 14  sub  load8  get t2  xor  store8
+    get x  push 3  add  get x  push 13  sub  load8  get t3  xor  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func add_round
+  param r
+  local i
+  block loop
+    get i  push 16  ge  branch 1
+    push ST  get i  add  push ST  get i  add  load8  push RK  get r  push 16  mul  add  get i  add  load8  xor  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// InvShiftRows then InvSubBytes
+func inv_rows
+  local r
+  local c
+  push TA  push ST  push 16  call copy
+  block loop
+    get r  push 4  ge  branch 1
+    push 0  set c
+    block loop
+      get c  push 4  ge  branch 1
+      push ST  get r  add  get c  push 4  mul  add
+      push ISBOX  push TA  get r  add  get c  get r  sub  push 4  add  push 3  and  push 4  mul  add  load8  add  load8
+      store8
+      get c  push 1  add  set c
+      jump 0
+    end end
+    get r  push 1  add  set r
+    jump 0
+  end end
+end
+
+func inv_mix
+  local c
+  local p
+  local a0
+  local a1
+  local a2
+  local a3
+  block loop
+    get c  push 4  ge  branch 1
+    push ST  get c  push 4  mul  add  set p
+    get p  load8  set a0
+    get p  push 1  add  load8  set a1
+    get p  push 2  add  load8  set a2
+    get p  push 3  add  load8  set a3
+    get p  get a0  push 14  call gmul  get a1  push 11  call gmul  xor  get a2  push 13  call gmul  xor  get a3  push 9  call gmul  xor  store8
+    get p  push 1  add  get a0  push 9  call gmul  get a1  push 14  call gmul  xor  get a2  push 11  call gmul  xor  get a3  push 13  call gmul  xor  store8
+    get p  push 2  add  get a0  push 13  call gmul  get a1  push 9  call gmul  xor  get a2  push 14  call gmul  xor  get a3  push 11  call gmul  xor  store8
+    get p  push 3  add  get a0  push 11  call gmul  get a1  push 13  call gmul  xor  get a2  push 9  call gmul  xor  get a3  push 14  call gmul  xor  store8
+    get c  push 1  add  set c
+    jump 0
+  end end
+end
+
+// the block at ST decrypted in place with the key in RK
+func aes_dec
+  local r
+  push 10  call add_round
+  push 9  set r
+  block loop
+    get r  push 1  lt  branch 1
+    call inv_rows
+    get r  call add_round
+    call inv_mix
+    get r  push 1  sub  set r
+    jump 0
+  end end
+  call inv_rows
+  push 0  call add_round
+end
+
+// RFC 3394: n bytes of wrapped data (a multiple of 8, 24 to 512) into
+// n - 8 bytes at out; 0, or -1 if the check value is wrong
+func unwrap -> i32
+  param kek
+  param data
+  param n
+  param out
+  local m
+  local j
+  local i
+  local t
+  get n  push 24  lt  get n  push 520  gt  or  get n  push 7  and  or
+  if
+    push -1  return
+  end
+  get kek  call aes_key
+  get n  push 8  div_u  push 1  sub  set m
+  push AW  get data  push 8  call copy
+  push RW  get data  push 8  add  get m  push 8  mul  call copy
+  push 5  set j
+  block loop
+    get j  push 0  lt  branch 1
+    get m  set i
+    block loop
+      get i  push 1  lt  branch 1
+      get m  get j  mul  get i  add  set t
+      push AW  push 7  add  push AW  push 7  add  load8  get t  push 255  and  xor  store8
+      push AW  push 6  add  push AW  push 6  add  load8  get t  push 8  shr_u  push 255  and  xor  store8
+      push ST  push AW  push 8  call copy
+      push ST  push 8  add  push RW  get i  push 1  sub  push 8  mul  add  push 8  call copy
+      call aes_dec
+      push AW  push ST  push 8  call copy
+      push RW  get i  push 1  sub  push 8  mul  add  push ST  push 8  add  push 8  call copy
+      get i  push 1  sub  set i
+      jump 0
+    end end
+    get j  push 1  sub  set j
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 8  ge  branch 1
+    push AW  get i  add  load8  push 0xA6  ne
+    if
+      push -1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get out  push RW  get m  push 8  mul  call copy
+  push 0
+end
+
+// ── what other modules call ─────────────────────────────────────────
+export func crypto_sha1 -> i32
+  param p
+  param n
+  param out
+  param outlen
+  get p  get n  get out  call sha1
+  push 20
+end
+
+export func crypto_hmac_sha1 -> i32
+  param key
+  param klen
+  param msg
+  param n
+  param out
+  param outlen
+  get key  get klen  call hmac_key
+  get msg  get n  get out  call hmac_msg
+  push 20
+end
+
+export func crypto_prf -> i32
+  param key
+  param klen
+  param ab
+  param n
+  param out
+  param outlen
+  get key  get klen  get ab  get n  get out  get outlen  call prf
+  get outlen
+end
+
+export func crypto_pmk -> i32
+  param pass
+  param plen
+  param ssid
+  param slen
+  param out
+  param outlen
+  // the device's own PBKDF2 if it has one (the watch: mbedtls in C, the
+  // interpreter took ~80 s); the same result
+  push F_PBKDF2  call host_providers
+  if
+    get pass  get plen  get ssid  get slen  get out  call host_pbkdf2  push 32  eq
+    if
+      push 32  return
+    end
+  end
+  get pass  get plen  get ssid  get slen  push 4096  get out  push 32  call pbkdf2
+  push 32
+end
+
+export func crypto_aes_unwrap -> i32
+  param kek
+  param klen
+  param data
+  param n
+  param out
+  param outlen
+  get kek  get data  get n  get out  call unwrap
+end
+
+// ── the self test ───────────────────────────────────────────────────
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func hexv -> i32
+  param c
+  get c  push 58  lt
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 32  or  push 87  sub
+end
+
+// hex text at h into bytes at d; how many
+func unhex -> i32
+  param d
+  param h
+  local i
+  block loop
+    get h  get i  push 2  mul  add  load8  eqz  branch 1
+    get d  get i  add
+    get h  get i  push 2  mul  add  load8  call hexv  push 4  shl
+    get h  get i  push 2  mul  add  push 1  add  load8  call hexv  or  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// 1 if the n bytes at p differ from the hex text h
+func differs -> i32
+  param p
+  param h
+  local n
+  local i
+  push TC  get h  call unhex  set n
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  push TC  get i  add  load8  ne
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+export func crypto_selftest -> i32
+  local bad
+  local i
+  local n
+  // SHA-1 of "abc" (FIPS 180)
+  push X_ABC  push 3  push TA  call sha1
+  push TA  push X_SHA  call differs
+  if
+    get bad  push 1  or  set bad
+  end
+  // HMAC-SHA1, RFC 2202 case 1: key 20 x 0x0b, "Hi There"
+  block loop
+    get i  push 20  ge  branch 1
+    push TB  get i  add  push 0x0B  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push TB  push 20  call hmac_key
+  push X_HI  push 8  push TA  call hmac_msg
+  push TA  push X_HMAC  call differs
+  if
+    get bad  push 2  or  set bad
+  end
+  // the 802.11 PRF, 64 bytes: same key, "prefix", 0, "Hi There"
+  push TA  push 256  add  push X_PREFIX  push 6  call copy
+  push TA  push 262  add  push 0  store8
+  push TA  push 263  add  push X_HI  push 8  call copy
+  push TB  push 20  push TA  push 256  add  push 15  push TA  push 64  call prf
+  push TA  push X_PRF  call differs
+  if
+    get bad  push 4  or  set bad
+  end
+  // the 802.11 PSK vector: "password", SSID "IEEE"
+  push X_PASS  push 8  push X_IEEE  push 4  push 4096  push TA  push 32  call pbkdf2
+  push TA  push X_PSK  call differs
+  if
+    get bad  push 8  or  set bad
+  end
+  // RFC 3394 4.1: 128-bit key data, 128-bit KEK
+  push TB  push X_KEK  call unhex  drop
+  push TB  push 64  add  push X_WRAP  call unhex  set n
+  push TB  push TB  push 64  add  get n  push TA  call unwrap
+  if
+    get bad  push 16  or  set bad
+  else
+    push TA  push X_KEY  call differs
+    if
+      get bad  push 16  or  set bad
+    end
+  end
+  get bad
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

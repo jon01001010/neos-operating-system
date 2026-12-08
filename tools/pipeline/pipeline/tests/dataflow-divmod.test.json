@@ -1,0 +1,10 @@
+{
+  "name": "dataflow-divmod-multi-output",
+  "description": "Phase-3++ dataflow v3 with multi-output nodes. A single DIVMOD node produces both quotient (out0) and remainder (out1). Downstream graph: q*7 + r should equal 100. Also prints q=14 and r=2 from taps on DIVMOD's two outputs. Proves outputs are channels, plural — the silicon-shaped primitive.",
+  "pipeline": [
+    "cp examples-flow/flow_graph.nb examples-flow/flow_ops.nb examples-flow/flow_engine.nb examples-flow/flow_zzz_divmod_demo.nb $WORK/",
+    "for m in flow_graph flow_ops flow_engine flow_zzz_divmod_demo; do node nbasm.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/flow_graph.json $WORK/flow_ops.json $WORK/flow_engine.json $WORK/flow_zzz_divmod_demo.json",
+  "expect_lines": [73737, 1, 14, 2, 93939]
+}

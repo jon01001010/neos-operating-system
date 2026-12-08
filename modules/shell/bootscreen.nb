@@ -1,0 +1,513 @@
+// cas9: 1
+// name: bootscreen
+// version: 2
+// category: service
+// description: the boot screen: the NEos picture fades in at power-on, stays while NEos starts, fades out as the desktop appears
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: boot_phase
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_mod_domain_of(i32)
+// extern i32 host_time_ms()
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_present()
+//
+// The boot screen. It starts first (ramload's footer `first: png
+// bootscreen`: the shell loads those before every other module), and
+// the shell tells it how the boot goes through boot_phase (any module
+// that has it is told; the shell puts what it drew on the screen after
+// each call):
+//
+//   boot_phase(0, 0, total)   the first modules have started: fill the
+//                             screen with screen_bg, open the picture,
+//                             draw the first step of the fade in
+//   boot_phase(1, n, total)   n of total module files read, or started:
+//                             the next step if step_ms has passed (no
+//                             timer: the boot's own steps pace it)
+//   boot_phase(2, 0, total)   every module has started: the rest of the
+//                             fade in, hold_ms at full, then the fade out;
+//                             returns the ms until it wants the next call,
+//                             0 when done (the desktop then draws)
+//
+// The picture is a PNG module (block `image`, as png2nb and wrap make
+// them; this module's own by default): footer `picture` names it, so a
+// new boot picture is a PNG dropped in DROP and its name here. png.nb
+// decodes it once and draws each step with png_paint_blend: every
+// colour moved toward screen_bg by the step's alpha in thousandths
+// (footer `fade`, the fade out the same list backwards), rounded half
+// to even as the person's frames were made. Not there, or not a
+// picture: nothing is drawn, the boot goes on as before.
+
+string SELF "bootscreen"
+string K_PIC "picture"
+string K_BG "screen_bg"
+string K_FADE "fade"
+string K_STEP "step_ms"
+string K_HOLD "hold_ms"
+string FN_OPEN "png_open"
+string FN_STAT "png_stat"
+string FN_BLEND "png_paint_blend"
+
+// the state: on, step shown, when, when full, fade out, entries, place
+const ON 0
+const STEP 4
+const AT 8
+const FULL 12
+const OUT 16
+const N 20
+const PX 24
+const PY 28
+const PW 32
+const PH 36
+const RGB 40
+const STEPMS 44
+const HOLD 48
+const FADE 64
+const FADE_MAX 24
+const PICNAME 192
+const ARGS 256
+
+func num -> i32
+  param key
+  param idx
+  param def
+  push SELF  get key  get idx  get def  call host_cas10_num
+end
+
+// png_stat(i) of the picture opened
+func stat -> i32
+  param i
+  push ARGS  get i  store
+  push FN_STAT  push ARGS  push 1  push 0  call host_call
+end
+
+// step s: the picture at fade entry s over the background
+func draw
+  param s
+  push ARGS  push PICNAME  store
+  push ARGS  push PX  load  store 4
+  push ARGS  push PY  load  store 8
+  push ARGS  push PW  load  store 12
+  push ARGS  push PH  load  store 16
+  push ARGS  push FADE  get s  push 4  mul  add  load  store 20
+  push ARGS  push RGB  load  store 24
+  push FN_BLEND  push ARGS  push 7  push 1  call host_call  drop
+  call host_draw_present
+  push STEP  get s  store
+  push AT  call host_time_ms  store
+  get s  push N  load  push 1  sub  eq
+  push FULL  load  eqz  and
+  if
+    push FULL  push AT  load  store
+  end
+end
+
+func open
+  local i
+  local v
+  local w
+  local h
+  push ON  push 0  store
+  push PICNAME  push 0  store8
+  push SELF  push K_PIC  push PICNAME  push 40  call host_cas10_str  push 1  lt
+  if
+    push PICNAME  push SELF  load  store
+    push PICNAME  push 4  add  push SELF  push 4  add  load  store
+    push PICNAME  push 8  add  push SELF  push 8  add  load16  store16
+    push PICNAME  push 10  add  push 0  store8
+  end
+  push PICNAME  call host_mod_domain_of  push -1  eq
+  if
+    return
+  end
+  // the fade: thousandths, 0 first, full last
+  block loop
+    get i  push FADE_MAX  ge  branch 1
+    push K_FADE  get i  push -1  call num  set v
+    get v  push 0  lt  branch 1
+    get v  push 1000  gt
+    if
+      push 1000  set v
+    end
+    push FADE  get i  push 4  mul  add  get v  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  push 2  lt
+  if
+    push FADE  push 0  store
+    push FADE  push 4  add  push 1000  store
+    push 2  set i
+  end
+  push N  get i  store
+  push STEPMS  push K_STEP  push 0  push 33  call num  store
+  push HOLD  push K_HOLD  push 0  push 0  call num  store
+  push RGB  push K_BG  push 0  push 0  call num  push 16  shl
+  push K_BG  push 1  push 0  call num  push 8  shl  or
+  push K_BG  push 2  push 0  call num  or  store
+  // the picture, decoded once (png keeps it)
+  push ARGS  push PICNAME  store
+  push FN_OPEN  push ARGS  push 1  push 1  call host_call  push 1  ne
+  if
+    return
+  end
+  push 11  call stat  set w
+  push 12  call stat  set h
+  get w  push 1  lt  get h  push 1  lt  or
+  if
+    return
+  end
+  push PW  get w  store
+  push PH  get h  store
+  push PX  call host_draw_width  get w  sub  push 2  div  store
+  push PY  call host_draw_height  get h  sub  push 2  div  store
+  // the whole screen in the background colour, once
+  push RGB  load  push 16  shr_u  push 255  and
+  push RGB  load  push 8  shr_u  push 255  and
+  push RGB  load  push 255  and  call host_draw_fill
+  push 0  push 0  call host_draw_width  call host_draw_height  call host_draw_rect
+  push ON  push 1  store
+  push FULL  push 0  store
+  push OUT  push 0  store
+  push 1  call draw
+end
+
+export func boot_phase -> i32
+  param phase
+  param done
+  param total
+  local last
+  local wait
+  get phase  eqz
+  if
+    call open
+    push 0
+    return
+  end
+  push ON  load  eqz
+  if
+    push 0
+    return
+  end
+  push N  load  push 1  sub  set last
+  // the next fade-in step when it is time
+  push OUT  load  eqz  push STEP  load  get last  lt  and
+  if
+    push AT  load  push STEPMS  load  add  call host_time_ms  sub  set wait
+    get wait  push 0  gt
+    if
+      get phase  push 2  eq
+      if
+        get wait
+        return
+      end
+      push 0
+      return
+    end
+    push STEP  load  push 1  add  call draw
+    get phase  push 2  eq
+    if
+      push STEPMS  load
+      return
+    end
+    push 0
+    return
+  end
+  get phase  push 2  ne
+  if
+    push 0
+    return
+  end
+  // all started: hold at full, then the fade out
+  push OUT  load  eqz
+  if
+    push FULL  load  push HOLD  load  add  call host_time_ms  sub  set wait
+    get wait  push 0  gt
+    if
+      get wait
+      return
+    end
+    push OUT  push 1  store
+  end
+  push AT  load  push STEPMS  load  add  call host_time_ms  sub  set wait
+  get wait  push 0  gt
+  if
+    get wait
+    return
+  end
+  push STEP  load  push 1  sub  call draw
+  push STEP  load  eqz
+  if
+    push ON  push 0  store
+    push 0
+    return
+  end
+  push STEPMS  load
+end
+
+// data info
+//| Boot screen (built 2026-12-03)
+//| NEos fades in at power-on, stays while NEos starts, and fades
+//| out as the desktop appears. The person's design: 30 frames,
+//| neos_boot_00..29.png (410x502, the watch's screen; kept out of
+//| the repo, they are the source): one picture ("NEos", N and E
+//| orange, "os" light grey) on 38 38 38, blended toward it:
+//| frame 0 empty, 1-9 fade in, 10-20 full, 21-29 the mirror.
+//| Checked per pixel: frame_i = bg + a_i * (peak - bg), a_i the
+//| smoothstep of i/10 (3t^2 - 2t^3: footer `fade`, thousandths),
+//| rounded half to even: every pixel within 1 (the frames' own
+//| rounding), the full picture exact.
+//| tools/bootscreen_pic.py FRAMES checks that and writes block
+//| `image`: the full picture as a PNG (4.4 KB), cropped to the
+//| smallest box centred on the screen that holds it, so centred on
+//| any screen it sits where the person put it.
+//| 
+//| How it is drawn: modules before kernel. The shell has two
+//| general pieces: the modules named in ramload's footer `first`
+//| (png bootscreen) load before every other module, and the module
+//| that provides boot_phase is told the boot's phases (0 start, 1
+//| a module read or started, 2 all started: called until it returns
+//| 0), with what it drew put on the screen after each call (the
+//| port's screen_put: the Pi's framebuffer, the watch's panel).
+//| This module does the rest: the background, png_open, and each
+//| step through png_paint_blend. The fade in moves on between
+//| modules being read when step_ms has passed (no timer), the
+//| rest of it, hold_ms at full and the fade out come at phase 2.
+//| After the boot png and bootscreen are parked (park: 1).
+//| No card, no module, not a picture: no boot screen, the boot
+//| goes on as before.
+//| 
+//| Footer:
+//|   picture    the picture module drawn (default: this one); a new
+//|              boot picture: a PNG dropped in DROP, its name here
+//|   screen_bg  the colour of the screen around it
+//|   fade       alpha per step, thousandths, 0 first, full last;
+//|              the fade out is the same list backwards
+//|   step_ms    between steps (33: the person's frames at 30 a s)
+//|   hold_ms    at least this long at full before the fade out
+//| 
+//| Later, if wanted: a bar or the phase (card, update merge,
+//| modules) and errors on the screen (today only serial says
+//| why); the bootspeed timeline. The update merge after a new zip
+//| comes before the first modules: no boot screen during it.
+// end info
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000001100000004e0802000000679bde
+//| 71000010e34944415478daed9d7b5053d7bec7f7ce9b8400494820682480cad3
+//| 0411100439a5be7a9cf62a28458f4eeba3b7f5d83ae363c6e96d45c74e9db6d3
+//| faa01ecf9d61e8b49e9eaa7028787df4189d1ea80fb458522128088d9240cc83
+//| 00e1919027b97f640e975181bd57761ef6aecf1fcc887badbdf7627df75abfb5
+//| 7ebfdf42e7cf9f8f4ce27ffe389814e1444039220ffddbc310842096cfb69d5a
+//| 3a8cb7d47fdf679e686501dccecb77f711462b29af8e8740820312b1d5fd39d5
+//| c2a4b861b342a06030c1a58f6f4d1a83cd0a8182c1cab6240b873e0e5b160205
+//| 838950aafb9d140b6c5908140c5636cdb70a9970908140c160834672ef5a6086
+//| 8d0b8182c1cada386b7c980bb62f040a06136414d92d81830c040a0633ab44b6
+//| 34ae133631040a062bfba470908140c1606649b43d37ca0e5b1902058395bd70
+//| 908140c16047c273ae14d96043437e1f50fc708fdd12f38fbd74d7efd427d3e5
+//| 4652cef1614f82230c612484b9d6c659615b43e0088395f716982f76d3ede328
+//| 6cf1e0243434542c168bc5623e9fcfe3f1b85c2e8bc5a2d168341a8d42a1381c
+//| 0ebbdd6eb7db474646fafbfb070606743a5d7777b75aadb65a03ff298c888810
+//| 8bc53131317c3e9fcfe7b3d9ecd0d050269349a552c964328aa2369bcd6ab55a
+//| ad569bcd363a3adad7d7a7d7ebf57abdc160d0ebf576bb3de80413c31cdf38cf
+//| 7a9ab8d83208011f4b0a252929293d3d5d2a954645454d73a54739088270b9dc
+//| d8d8d889dfbbdd6e954ad5d2d272efdebd478f1eb9ddfe9b7653a954cf93a7a5
+//| a571b9dce92f0e09090909797edf73bbdd5aadf6d1a3474aa5b2b3b3b3b7b777
+//| fab7a0f8ed0d77a45a6a1e31cc0e38c8041e8140f0f2cb2f2f5dba94cd667b53
+//| 0f8aa29e7169cd9a357abdbebebefefaf5eba3a3a3be7ef8d5ab57e7e4e43099
+//| 4cef6b4351342626262626263f3f1f4110b3d9dcdedededadadadada3a303010
+//| 48c170e9e35b13c7fed2c684fd35b05259b76e5d4e4e0e8a12fce58a8a8adab0
+//| 61437171f1d5ab572f5dba64b1101fe2c162b14a4b4b0b0a0a48245fd9de2c16
+//| 2b33333333331341909e9e1eb95cdedcdcdcdddd1d00c12008b22dc9f25d1763
+//| d046821dd7ff50a9d4f5ebd7af5cb9924c26fbee2e341aedd5575f2d2c2cacaa
+//| aa6a686820b0e69494949d3b77868585f9adc544229148245ab366cddebd7b8d
+//| 46630004c3a2ba77a45a3e9187c2eeeb67e2e2e2de79e79d9898183ffda159ac
+//| 6ddbb62d5ab4a8b2b2726868c8fb0a0b0a0ab66eddea53a963c4df1ffb3fcdb3
+//| c6c0d832ff929b9b5b5656e637b54c20954a3ffae8a33973e678594f7676f6f6
+//| eddb83412d8409a6e1090deb904d72bf0763cbfcc86bafbdb663c70e0a851290
+//| bb73389c03070ea4a5a579631abdf5d65b845b5c0116ccb11616f60545185be6
+//| 3756af5e5d525212d8dec6603076efde9d989808567ccb962d0c0623789a9418
+//| c13c34512ea9e8182f26a3c81e185be67b0a0a0a366cd8100c4f42a3d1f6ecd9
+//| 231289f0164c4d4d4d4d4d0daa5625cc86296f653931db262b45b60530b6cc97
+//| 88c5e22d5bb604cff33099cc5dbb76e11d2b962d5b166c0d4b98607a46c9ff50
+//| e2d8c8df970e07191fce8276eedc1928bb652aa2a3a3df7cf34d5c6fb170e1c2
+//| 606b5b22dbf42f6dccb5f1d6103226732637cabe24dadea8a3bde8bd938c220f
+//| 37f6f9a8f294737c002fefe2e2e2e8e8e8206cabbcbcbc5bb76eb5b5b561b938
+//| 3131116065cce572b5b5b5b5b7b7abd5eafefefee1e161bbddee743aa9542a95
+//| 4a65b3d91111115c2e372626462814c6c5c5454646064c30462be96f0f43b067
+//| f1db2b35ff0e04136c444747af58b1c29b1a4647477ffef9e7b6b6b6dede5e93
+//| c9e47038e874bac78b6ce1c2858b162df266ecdab469d3871f7e383e3ef3f43d
+//| 2121016fe5b76eddaaaaaa32994ccffe97c779d46c36eb74bac9bf0f0b0b9b3b
+//| 776e6a6a6a5a5a9a5028f4ab601004a96c676e9c3b1646c3f4555cc075ae12d9
+//| 643d74d8cb0964fdfaf5c05b160e87e3fcf9f33299ec2907deb1b1318d46a3d1
+//| 681a1b1b2322225e7ffd758fe71500b366cdcacfcfbf7efdfa8c574eef0ffa2c
+//| 3ffcf0c3b973e7f03ecff0f0b05c2e97cbe50882080482acacaccccccc69b44a
+//| f0c6e5b01dad68c7e12db65b6226436f4ce2888c8cf4f841016032990e1f3e7c
+//| f1e2c5e9dddd4d2653454545454585cb05b837b06ad52a2c9771381cec758e8c
+//| 8c7cfffdf75eb69ec160b87cf9f2e1c387f7efdf7fe1c285e73a5f12bfd3ffed
+//| c310c318d66ae3616c19a12c5fbe1ccc31d16c367ff2c9276ab51ae3f5376fde
+//| acacac047b489148949c9c8cc5e8c75e67575797c3e120aa19753a5d4d4dcdde
+//| bd7bcbcbcb1f3c78e05bc1585de85ff1b824ef5a60a691e091320480a2e89225
+//| 4bc0ca9e3e7d5aabd5e235186edebc096cfdcfbc9a82676269b3119f37627c7c
+//| bcb9b9f9d34f3f9df0bc447ce44b56ad0c518d607d5b2173fc4ff3e020430009
+//| 090911111100051f3e7c78e7ce1d903f74753558c4e5c2850b671c09718d1862
+//| b1d83f8dec13c1b8dcc8970a1c87e6ed48b5b0a87090f1968c8c0cb08267cf9e
+//| 05367b6432194041369b3d6fdebce9afc1155123140a972e5dfaa20a064190cb
+//| 2a7afb20d625380e7d7c5b123c52c65bc0fcb53c01bac037059e953d75b8eab3
+//| 4c9e086161fbf6ed454545be763cf39560dc08721ccfc9ac5b13c7b8f0dc322f
+//| 2093c993a3edb10336199b40afd74f0e48c44e7c7cfcf4173c79f2045f572691
+//| 8a8a8abefcf2cb77df7db7b0b070ce9c39542a95f076f6a1f7c44f4f68bff451
+//| 33f99866a22caafbcfa9962330b60c9459b36679f254e0a5a5a5c5cb5bb7b4b4
+//| 009810717171d35f0036ee31188cc58b172f5ebc184110b7db3d3030e0490de3
+//| f9e9c19b1502dfba1b1d6d619d5d6ec278f18679d6af3b984f2c308019048140
+//| 00321170bb7b7b7bbdbc754f4f0f40290e8743a1509cce297d70954aa5d96c66
+//| b158c00f86a2288fc7e3f1784fad620f0c0cf4f6f6aad56a954ad5d5d5f5dcfd
+//| 96c00846de47add7d00a6761cafbe439b7ecbf7e66c3de0f005e9fa8890915ae
+//| ac5c040a0645512e976b3018a6bac0e57235353515161612de565c2e97cbe54a
+//| 2412cf3f0707071f3c78a05028140ac5c8c84820058320c8b156d61f62ec246c
+//| dbf96be2ac95ed4ce530190a00a01300947acab10ad88c71bbdd00616a3c1e6f
+//| 1ac120082293c95e7ae9255f07c071389cbcbcbcbcbc3c97cb75fffefdc6c6c6
+//| a6a6a6a9863e9f0ba6d344b9aca2bf26c6346b24a3c81ea9f9bd1b612f504f0d
+//| 92dcca6049ba084986343e3e6eb3d90096a7a64aae37d9ee6f6868f0c52033d5
+//| c28944229148241b376ebc72e5cad5ab579fdd0bf287c170428123b66cc56c9b
+//| 840763cb7003b6224454a2d7b1b131805274facc7eb7555555d38f42be203c3c
+//| bcb4b4f4b3cf3e7bd685c71f82e91d2557e38a2d938e4201e0056c898c28c180
+//| d583e5992d16cbf1e3c767342d7c6416befffefb2b57aef4b760100439d5c61c
+//| 73629d89e64439f2a2e1b965b86de817ee9931e662d668341f7ffc3121e61640
+//| ab6edebc79f29cd04f82315a49b83291c373cbf002b6b740d4be38583dd8bdc5
+//| b45aedc18307ebebebfd99ef7c8237de786362a3c97f9b1e95edcc213bd6af60
+//| 1ad7b90a9e5be69bcee70bc1cc68be7b2f72abd5faf5d75f979595ddbd7bd7cf
+//| b22193c95bb66cf18ce1fe13cc8803ad78806325670f8c2dc303d87a172109f0
+//| 49241216f39d90a502b55a7df2e4c97dfbf6d5d5d5f97392161f1fefd9b7f16b
+//| 6291bf7786bc99382608c1b4641617e62a82b16598c1b55d3d0121b932a2a2a2
+//| c02ca8fefe7ec019bed158575757575727140aa552697272f2fcf9f3bdf109c0
+//| c2b265cb5a5a5afc2a18ab0b3dd5c63a9c8575c503a38b0004c1efdb3bd1d769
+//| 349a979bfd0019fa907f3b7a79f9d65aad56abd55eb9720545513e9f1f1b1b2b
+//| 128984426154549440202064fcfc3f33212d8dc160f83b75d53f948c6d499658
+//| 364c154b30609b15288ace9e3ddb1bf77e60c10c0e0e4ee34806203f83c16030
+//| 18eedebd3b79c2191919191919191d1d1d1515e59113b00b338542494848f0b7
+//| 605c6ea45cc13ab66418767162d1683476bb1d6037462a957a299809a72c5c3c
+//| 7efcd80f769d5aad9e9ca8804c26272727e7e4e4e4e5e501e4d6118bc501700d
+//| fe014f6c1904eb97c8e552a9540005737272bcb9af402098d151ffb978a952e0
+//| 566a6b6babacac2c2b2b1b1c1c0478d90008c68d20c75a58b08b134e67672740
+//| 29a15038632cd734002728037b5aa2e8ededfdeaabaff096e2703881093eb9ae
+//| a5dd3550611727164f363a004a4b4bc10a868787bff2ca2b0005474747bbbaba
+//| 02db5c0a85c26cc6b73f4ea7d30316ad75140e3244f3db6fbf3d374bea8c2427
+//| 2767676703142c292901dbfa94cbe558b2c5fa76a6e3760f0fe3b3a529144ac0
+//| 04f3ab91fa2f0d4cac4c700fb87dfb3658d9ad5bb7e24dcd9a9b9b5b50500076
+//| bbc6c6462c971d3c78302b2bcb476726a3288a2bb926822076bb3d90f1c0c75a
+//| 58e330b912a15cbb760deccbcd62b13ef8e003ec0bc4b9b9b96fbffd36b0fdf0
+//| 543ac9a9983b77eeae5dbbbef8e28bb56bd7f2783c62db2a3d3d1deff068b158
+//| 02b95ad53544b9a462fc87f8c5decef7e971171eb0c7a8198dc6e6e6e6acac2c
+//| 80bb70389c43870ed5d5d53d37706ab2dd525252023cb6200882379559646464
+//| 7171715151514747c72fbffcd2dcdcecfd8e2797cbc575588d0783c110e0e5dd
+//| 7205f38f73ac5498f782386a6a6a323232c012f8d368b4d2d2d2d5ab57dfb973
+//| e7fefdfb4f1d7721168ba552696666a637e98b341a0d582a3314459393939393
+//| 93376fdeec19a3dadbdb954a25de63cd29144a4e4ecec68d1bd96c36c0c30758
+//| 309ed8b24df3c66047270aad567bedda35b0c52b0f6c367bc58a155e1e323315
+//| 67ce9c014efb3fa11c91482412893ca7000c0e0eaa542a4ffe24a3d1383c3c3c
+//| 3c3c6cb1589c4ea7c3e1209148341a2d2424c4b3df9f9898289148c2c3c3c16e
+//| ddd1d111f80dc4bfb6318be3ac211468cd10466d6d6d46460658e2259fd2d8d8
+//| a8502888ad93c3e1e0b5dd814d2fa3d118f8c990d14afae66108ece50462b55a
+//| 4f9d3a45a0a71621e8f5fa6fbef9e6c56dd5fafa7ac49ff130d3f0159ed83208
+//| 161e3f7efcedb7df06cff38c8d8d9d3c7992a81402fe676868e8c68d1bc12218
+//| bcb165108c5fc49a9a9a60781287c371fcf871eca73505215555551eb507cbfa
+//| d4df3b43f46370b18c602e5cb8505b5b1bd867b0d96ce5e5e51d1d1d2f6e33de
+//| be7d7b62652f58faa827b60c7671c2397ffe7c454545a0ec1993c974e4c891d6
+//| d6d617b701dbdbdb27bb6906d147bd46c9c07e6e19043b376fde3c72e488ffd3
+//| 1429148a43870e811d861124fcfaebaf478f1e9d1c911a448271b99113ad7090
+//| f1094aa5f2c081033299cccb3d108c582c96d3a74f7ffef9e70031274182d3e9
+//| acaeae3e71e2c453f1dbc115c8f54f35fd3f5328291c982a9678ec76fb77df7d
+//| f7e38f3fae5bb72e3b3bdb4789ff1c0ec7b56bd72e5ebc88d773feb9ecdfbf5f
+//| 2a954aa5d2a4a4240ac54f7dd5ed76cbe5f2b367cf3e37ea3bb804e3892dab7c
+//| 6908f66f1fa1d3e94e9d3a555b5b5b5858989f9f1f1a4ad809560683a1a1a1e1
+//| a79f7e2230adab4ea7d3e97432998c4ea7a7a6a67a12c41092e966aa81b1a9a9
+//| 49269369349aa9ae09ba50e11b5a5a93819a2d70c0ceed3bb45aed993367aaab
+//| ab535252d2d3d3251209f0794c3d3d3df7eeddbb77ef9e52a9f45d7e3d9bcd26
+//| 97cb3d11722c162b3e3e3e2121c1f313c025eca957d0e9749ef3615a5b5b675c
+//| 1d41673c9b13f2ff01369b1d1717171b1bcbe7f3793c1e97cb0d0d0da552a934
+//| 1a8d4c263b9d4ebbdd6eb7db474646060606fafbfb753a5d7777b74aa50af85e
+//| 249bcd1608047c3edff333323292c96432180cfabf2193c92e97cbf30a66b379
+//| 7474d46432198dc6bebe3e8d46a352a970e540848281407000f70a2110281808
+//| 040a06020938ff0b344ec3306efd38200000000049454e44ae426082
+// end image
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info image                     
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// picture: bootscreen                  
+// screen_bg: 38 38 38                  
+// fade: 0 28 104 216 352 500 648 784 896 972 1000
+// step_ms: 33                          
+// hold_ms: 330                         
+// park: 1                              

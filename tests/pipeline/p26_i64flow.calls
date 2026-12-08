@@ -1,0 +1,27 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (l 64-bit, i 32-bit)
+l apply lil 0 4611686018427387904
+l apply lil 1 3037000499
+l apply lil 2 -9223372036854775808
+l apply lil 5 -7
+l apply_all ll 4294967296
+l apply_all ll -3
+l fib li 20
+l fib li 1
+l fib_loop li 93
+l fib_loop li 0
+l first_pow ll 0
+l first_pow ll 1000000000000
+l first_pow ll 18446744073709551615
+l table li 0
+l table li 1
+l table li 2
+l table li 3
+l table li 4
+l table li 5
+l table li -9
+l gcd lll 1071 462
+l gcd lll 18446744073709551615 6148914691236517205
+l gcd lll 0 9
+l powmod llll 2 64 18446744073709551557
+l powmod llll 3 1000 1000000007
+l powmod llll 7 0 1

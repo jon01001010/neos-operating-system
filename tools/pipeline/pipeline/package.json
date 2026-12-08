@@ -1,0 +1,22 @@
+{
+  "name": "neos-pipeline",
+  "version": "1.34.0",
+  "description": "Off-device cross-language pipeline: JS/Python/JSON/HTML/CSS \u2192 .pars JSON AST \u2192 typed \u2192 NB \u2192 ARM/Verilog. Three-stage compiler with Cas9 round-trip discipline. Module-standalone .nb output declares its substrate dependencies.",
+  "private": true,
+  "dependencies": {
+    "acorn": "^8.16.0",
+    "parse5": "^7.3.0",
+    "postcss": "^8.5.14"
+  },
+  "scripts": {
+    "test": "CAS9_MODE=strict node test.js",
+    "cross-check": "node cross_check.js examples-module-cpu/",
+    "build-native": "gcc -Ikernel_src nbparse_native.c kernel_src/nb_parse.c kernel_src/nb_emit_bytecode.c -o nbparse_native",
+    "test-html": "node html2json.js sample.html > /tmp/h.json && node json2html.js /tmp/h.json",
+    "test-css": "node css2json.js sample.css > /tmp/c.json && node json2css.js /tmp/c.json",
+    "pretest": "[ -d node_modules ] || npm install --silent",
+    "postinstall": "[ -f nbparse_native ] || (gcc -Ikernel_src nbparse_native.c kernel_src/nb_parse.c kernel_src/nb_emit_bytecode.c -o nbparse_native 2>/dev/null || true)",
+    "check-tools": "node check_tools.js",
+    "test-dev": "node test.js"
+  }
+}

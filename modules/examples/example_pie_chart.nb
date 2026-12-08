@@ -1,0 +1,867 @@
+// cas9: 1
+// name: example_pie_chart
+// version: 1
+// category: example
+// description: Pie Chart - arc, rgba demo
+// format: nb
+// decoder: kernel
+// init: example_pie_chart__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named pie_chart.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern i32 host_pointer(i32)
+// extern void host_draw_stroke(i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_audio_beep(i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_tri(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global PI f32 0
+global hover f32 0
+
+global example_pie_chart__ran 0
+export func example_pie_chart__globals_init
+ call _rf call host_time_ms global_set _t0 pushf 3.14159265 global_set PI pushf -1 global_set hover
+end
+
+export func example_pie_chart_init
+ push 0 pushf 35 call _an push 0 pushf 0 pushf 35 call _as push 0 pushf 1 pushf 255 call _as push 0 pushf 2 pushf 100 call _as push 0 pushf 3 pushf 80 call _as push 0
+ pushf 4 pushf 0 call _as push 0 pushf 5 pushf 25 call _as push 0 pushf 6 pushf 80 call _as push 0 pushf 7 pushf 200 call _as push 0 pushf 8 pushf 120 call _as push 0
+ pushf 9 pushf 0 call _as push 0 pushf 10 pushf 20 call _as push 0 pushf 11 pushf 80 call _as push 0 pushf 12 pushf 140 call _as push 0 pushf 13 pushf 255 call _as push 0
+ pushf 14 pushf 0 call _as push 0 pushf 15 pushf 12 call _as push 0 pushf 16 pushf 255 call _as push 0 pushf 17 pushf 200 call _as push 0 pushf 18 pushf 60 call _as push 0
+ pushf 19 pushf 0 call _as push 0 pushf 20 pushf 8 call _as push 0 pushf 21 pushf 200 call _as push 0 pushf 22 pushf 100 call _as push 0 pushf 23 pushf 255 call _as push 0
+ pushf 24 pushf 0 call _as push 1 pushf 50 call _an push 1 pushf 0 pushf 87 call _as push 1 pushf 1 pushf 111 call _as push 1 pushf 2 pushf 114 call _as push 1 pushf 3
+ pushf 107 call _as push 1 pushf 4 pushf 0 call _as push 1 pushf 5 pushf 83 call _as push 1 pushf 6 pushf 108 call _as push 1 pushf 7 pushf 101 call _as push 1 pushf 8
+ pushf 101 call _as push 1 pushf 9 pushf 112 call _as push 1 pushf 10 pushf 0 call _as push 1 pushf 11 pushf 70 call _as push 1 pushf 12 pushf 117 call _as push 1 pushf 13
+ pushf 110 call _as push 1 pushf 14 pushf 0 call _as push 1 pushf 15 pushf 70 call _as push 1 pushf 16 pushf 111 call _as push 1 pushf 17 pushf 111 call _as push 1 pushf 18
+ pushf 100 call _as push 1 pushf 19 pushf 0 call _as push 1 pushf 20 pushf 67 call _as push 1 pushf 21 pushf 111 call _as push 1 pushf 22 pushf 100 call _as push 1 pushf 23
+ pushf 101 call _as push 1 pushf 24 pushf 0 call _as
+end
+
+export func example_pie_chart_tick
+  global_get example_pie_chart__ran
+  eqz
+  if
+  push 1
+  global_set example_pie_chart__ran
+  call example_pie_chart_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local cx f32
+ get W pushf 2 fdiv pushf 40 fsub set cx
+local cy f32
+ get H pushf 2 fdiv set cy
+local R f32
+ get W pushf 3 fdiv get H pushf 3 fdiv fmin set R
+local t f32
+ call _tm global_get _t0 sub i2f pushf 1000 fdiv set t pushf 15 pushf 15 pushf 25 call _fi pushf 0 pushf 0 get W get H call _rc
+local total f32
+ pushf 0 set total
+local i f32
+ pushf 0 set i block loop get i pushf 5 flt eqz branch 1 get total push 0 get i pushf 5 fmul call _ag fadd set total get i pushf 1 fadd set i jump 0 end end
+local mx f32
+ push 0 call _rf call host_pointer i2f set mx
+local my f32
+ push 1 call _rf call host_pointer i2f set my
+local mdxx f32
+ get mx get cx fsub set mdxx
+local mdyy f32
+ get my get cy fsub set mdyy
+local mdist f32
+ get mdxx get mdxx fmul get mdyy get mdyy fmul fadd fsqrt set mdist
+local mangle f32
+ get mdyy get mdxx call _at set mangle get mangle pushf 0 flt if get mangle global_get PI pushf 2 fmul fadd set mangle end pushf -1 global_set hover
+local angle f32
+ pushf 0 global_get PI pushf 2 fdiv fsub set angle pushf 0 set i block loop get i pushf 5 flt eqz branch 1
+local val f32
+ push 0 get i pushf 5 fmul call _ag set val
+local sr f32
+ push 0 get i pushf 5 fmul pushf 1 fadd call _ag set sr
+local sg f32
+ push 0 get i pushf 5 fmul pushf 2 fadd call _ag set sg
+local sb f32
+ push 0 get i pushf 5 fmul pushf 3 fadd call _ag set sb
+local expl f32
+ push 0 get i pushf 5 fmul pushf 4 fadd call _ag set expl
+local sweep f32
+ get val get total fdiv global_get PI fmul pushf 2 fmul set sweep
+local endAngle f32
+ get angle get sweep fadd set endAngle
+local mAngle2 f32
+ get mangle global_get PI pushf 2 fdiv fadd set mAngle2 get mAngle2 global_get PI pushf 2 fmul fgt if get mAngle2 global_get PI pushf 2 fmul fsub set mAngle2 end
+local sliceStart f32
+ get angle global_get PI pushf 2 fdiv fadd set sliceStart get sliceStart pushf 0 flt if get sliceStart global_get PI pushf 2 fmul fadd set sliceStart end
+local sliceEnd f32
+ get endAngle global_get PI pushf 2 fdiv fadd set sliceEnd get sliceEnd pushf 0 flt if get sliceEnd global_get PI pushf 2 fmul fadd set sliceEnd end
+local midA f32
+ get angle get sweep pushf 2 fdiv fadd set midA
+local ox f32
+ get midA call _cs get expl fmul pushf 20 fmul set ox
+local oy f32
+ get midA call _sn get expl fmul pushf 20 fmul set oy get mdist get R flt get mdist pushf 10 fgt and if get mAngle2 get sliceStart fge get mAngle2 get sliceEnd flt and
+ if get i global_set hover end end get sr get sg get sb call _fi get cx get ox fadd get cy get oy fadd get R get expl pushf 5 fmul fadd get angle get endAngle call _ar
+ get sr pushf 0.5 fmul get sg pushf 0.5 fmul get sb pushf 0.5 fmul call _fi pushf 0.5 call _aa push 2 call _rf call host_draw_stroke get cx get ox fadd get cy get oy fadd get cx get ox
+ fadd get angle call _cs get R get expl pushf 5 fmul fadd fmul fadd get cy get oy fadd get angle call _sn get R get expl pushf 5 fmul fadd fmul fadd call _li get cx get ox
+ fadd get cy get oy fadd get cx get ox fadd get endAngle call _cs get R get expl pushf 5 fmul fadd fmul fadd get cy get oy fadd get endAngle call _sn get R get expl pushf 5
+ fmul fadd fmul fadd call _li push 1 call _rf call host_draw_stroke
+local lx f32
+ get cx get ox fadd get midA call _cs get R pushf 0.6 fmul fmul fadd set lx
+local ly f32
+ get cy get oy fadd get midA call _sn get R pushf 0.6 fmul fmul fadd set ly pushf 255 pushf 255 pushf 255 call _fi
+local pct f32
+ get val get total fdiv pushf 100 fmul pushf 0.5 fadd call _fl set pct get lx f2i get ly f2i push 8 sub get pct call _nf call _ff call host_draw_str get endAngle set angle get i pushf 1 fadd
+ set i jump 0 end end global_get _ck if global_get hover pushf 0 fge if
+local cur f32
+ push 0 global_get hover pushf 5 fmul pushf 4 fadd call _ag set cur get cur pushf 0 fgt if push 0 global_get hover pushf 5 fmul pushf 4 fadd pushf 0 call _as else push 0 global_get hover
+ pushf 5 fmul pushf 4 fadd pushf 1 call _as end push 660 push 60 call _rf call host_audio_beep end end get W pushf 140 fsub set lx pushf 40 set ly pushf 0 set i block loop get i
+ pushf 5 flt eqz branch 1 push 0 get i pushf 5 fmul pushf 1 fadd call _ag set sr push 0 get i pushf 5 fmul pushf 2 fadd call _ag set sg push 0 get i pushf 5
+ fmul pushf 3 fadd call _ag set sb get sr get sg get sb call _fi get lx get ly pushf 16 pushf 16 call _rc get i global_get hover feq if pushf 255 pushf 255 pushf 255 call _fi
+ get lx pushf 2 fsub get ly pushf 2 fsub pushf 20 pushf 20 call _rc get sr get sg get sb call _fi get lx get ly pushf 16 pushf 16 call _rc end pushf 200 pushf 200 pushf 220
+ call _fi get lx pushf 24 fadd f2i get ly pushf 12 fadd f2i push 8 sub push 0 get i pushf 5 fmul call _ag call _nf call _ff call host_draw_str
+local _a
+
+local _b
+ get lx pushf 50 fadd f2i set _a get ly pushf 12 fadd f2i set _b get _a get _b push 37 call _ch get ly pushf 28 fadd set ly get i pushf 1 fadd set i jump 0
+ end end global_get hover pushf 0 fge if pushf 255 pushf 255 pushf 255 call _fi pushf 0.15 get t pushf 4 fmul call _sn pushf 0.05 fmul fadd call _aa
+local angle2 f32
+ pushf 0 global_get PI pushf 2 fdiv fsub set angle2 pushf 0 set i block loop get i global_get hover flt eqz branch 1 get angle2 push 0 get i pushf 5 fmul call _ag get total fdiv global_get PI
+ fmul pushf 2 fmul fadd set angle2 get i pushf 1 fadd set i jump 0 end end
+local sw f32
+ push 0 global_get hover pushf 5 fmul call _ag get total fdiv global_get PI fmul pushf 2 fmul set sw
+local ex f32
+ push 0 global_get hover pushf 5 fmul pushf 4 fadd call _ag set ex get angle2 get sw pushf 2 fdiv fadd set midA get cx get midA call _cs get ex fmul pushf 20 fmul fadd get cy get midA
+ call _sn get ex fmul pushf 20 fmul fadd get R get ex pushf 5 fmul fadd pushf 4 fadd get angle2 get angle2 get sw fadd call _ar end call _te
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _sn -> f32
+param a f32
+local b f32
+get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+get a pushf 1.5707963 fgt
+if
+pushf 3.1415927 get a fsub set a
+end
+get a pushf -1.5707963 flt
+if
+pushf -3.1415927 get a fsub set a
+end
+get a get a fmul set b
+get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+get b fmul pushf 8.3333333e-3 fadd
+get b fmul pushf -0.16666667 fadd
+get b fmul pushf 1 fadd  get a fmul
+end
+
+
+func _cs -> f32
+param a f32
+get a pushf 1.5707963 fadd call _sn
+end
+
+
+func _at -> f32
+param a f32
+param b f32
+local x f32
+local y f32
+local t f32
+local r f32
+get b fabs set x
+get a fabs set y
+get x get y fmax pushf 0 feq
+if
+pushf 0 return
+end
+get x get y fmin  get x get y fmax  fdiv set t
+get t get t fmul set r
+get r pushf 0.0208351 fmul pushf -0.085133 fadd
+get r fmul pushf 0.180141 fadd
+get r fmul pushf -0.3302995 fadd
+get r fmul pushf 0.999866 fadd  get t fmul set r
+get y get x fgt
+if
+pushf 1.5707963 get r fsub set r
+end
+get b pushf 0 flt
+if
+pushf 3.1415927 get r fsub set r
+end
+get a pushf 0 flt
+if
+get r fneg set r
+end
+get r
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _ar
+param x f32
+param y f32
+param r f32
+param s f32
+param e f32
+local i f32
+local a f32
+local b f32
+call _ff
+get e get s fsub pushf 0.0625 fmul set e
+get s set a
+get x global_get _vx fsub set x
+get y global_get _vy fsub set y
+block loop
+get i pushf 16 fge branch 1
+get a get e fadd set b
+get x f2i  get y f2i
+get x  get r get a call _cs fmul  fadd f2i
+get y  get r get a call _sn fmul  fadd f2i
+get x  get r get b call _cs fmul  fadd f2i
+get y  get r get b call _sn fmul  fadd f2i
+call host_draw_tri
+get b set a
+get i pushf 1 fadd set i
+jump 0
+end end
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _li
+param a f32
+param b f32
+param c f32
+param d f32
+call _fk
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+call host_draw_line
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_pie_chart_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _fk
+call _rf
+global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+if
+global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+call host_draw_stroke_color
+global_get _qs global_set _qb
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: pie_chart
+//| // Pie Chart - arc, rgba demo
+//| // Click slices to explode them out
+//| 
+//| const PI = 3.14159265
+//| let hover = -1
+//| 
+//| func init,
+//|   // Slices: value, r, g, b, explode
+//|   array slices 35
+//|   data slices 35 255 100 80 0
+//|   data slices 25 80 200 120 0
+//|   data slices 20 80 140 255 0
+//|   data slices 12 255 200 60 0
+//|   data slices 8 200 100 255 0
+//| 
+//|   array labels 50
+//|   data labels 87 111 114 107 0
+//|   data labels 83 108 101 101 112 0
+//|   data labels 70 117 110 0
+//|   data labels 70 111 111 100 0
+//|   data labels 67 111 100 101 0
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let cx = W / 2 - 40
+//|   let cy = H / 2
+//|   let R = min (W / 3) (H / 3)
+//|   let t = time
+//| 
+//|   // Background
+//|   fill 15 15 25
+//|   rect 0 0 W H
+//| 
+//|   // Total
+//|   let total = 0
+//|   for i 0 to 5,
+//|     total += get slices (i * 5)
+//|   .
+//| 
+//|   // Check hover
+//|   let mx = mousex
+//|   let my = mousey
+//|   let mdxx = mx - cx
+//|   let mdyy = my - cy
+//|   let mdist = sqrt (mdxx * mdxx + mdyy * mdyy)
+//|   let mangle = atan2 mdyy mdxx
+//|   if mangle < 0, mangle += PI * 2 .
+//|   hover = -1
+//| 
+//|   // Draw slices
+//|   let angle = 0 - PI / 2
+//|   for i 0 to 5,
+//|     let val = get slices (i * 5)
+//|     let sr = get slices (i * 5 + 1)
+//|     let sg = get slices (i * 5 + 2)
+//|     let sb = get slices (i * 5 + 3)
+//|     let expl = get slices (i * 5 + 4)
+//|     let sweep = val / total * PI * 2
+//|     let endAngle = angle + sweep
+//| 
+//|     // Check if mouse is in this slice
+//|     let mAngle2 = mangle + PI / 2
+//|     if mAngle2 > PI * 2, mAngle2 -= PI * 2 .
+//|     let sliceStart = angle + PI / 2
+//|     if sliceStart < 0, sliceStart += PI * 2 .
+//|     let sliceEnd = endAngle + PI / 2
+//|     if sliceEnd < 0, sliceEnd += PI * 2 .
+//| 
+//|     // Explode offset
+//|     let midA = angle + sweep / 2
+//|     let ox = cos midA * expl * 20
+//|     let oy = sin midA * expl * 20
+//| 
+//|     // Animate explode
+//|     if mdist < R and mdist > 10,
+//|       if mAngle2 >= sliceStart and mAngle2 < sliceEnd,
+//|         hover = i
+//|       .
+//|     .
+//| 
+//|     // Draw slice
+//|     fill sr sg sb
+//|     arc (cx + ox) (cy + oy) (R + expl * 5) angle endAngle
+//| 
+//|     // Darker outline
+//|     rgba (sr * 0.5) (sg * 0.5) (sb * 0.5) 0.5
+//|     stroke 2
+//|     line (cx + ox) (cy + oy) (cx + ox + cos angle * (R + expl * 5)) (cy + oy + sin angle * (R + expl * 5))
+//|     line (cx + ox) (cy + oy) (cx + ox + cos endAngle * (R + expl * 5)) (cy + oy + sin endAngle * (R + expl * 5))
+//|     stroke 1
+//| 
+//|     // Percentage label
+//|     let lx = cx + ox + cos midA * (R * 0.6)
+//|     let ly = cy + oy + sin midA * (R * 0.6)
+//|     fill 255 255 255
+//|     let pct = round (val / total * 100)
+//|     drawnum lx ly pct
+//| 
+//|     angle = endAngle
+//|   .
+//| 
+//|   // Click to toggle explode
+//|   if click,
+//|     if hover >= 0,
+//|       let cur = get slices (hover * 5 + 4)
+//|       if cur > 0, set slices (hover * 5 + 4) = 0 .
+//|       else, set slices (hover * 5 + 4) = 1 .
+//|       beep 660 60
+//|     .
+//|   .
+//| 
+//|   // Legend
+//|   let lx = W - 140
+//|   let ly = 40
+//|   for i 0 to 5,
+//|     let sr = get slices (i * 5 + 1)
+//|     let sg = get slices (i * 5 + 2)
+//|     let sb = get slices (i * 5 + 3)
+//|     fill sr sg sb
+//|     rect lx ly 16 16
+//|     if i == hover,
+//|       fill 255 255 255
+//|       rect (lx - 2) (ly - 2) 20 20
+//|       fill sr sg sb
+//|       rect lx ly 16 16
+//|     .
+//|     fill 200 200 220
+//|     drawnum (lx + 24) (ly + 12) (get slices (i * 5))
+//|     text (lx + 50) (ly + 12) 37
+//|     ly += 28
+//|   .
+//| 
+//|   // Hover highlight
+//|   if hover >= 0,
+//|     rgba 255 255 255 (0.15 + sin (t * 4) * 0.05)
+//|     let angle2 = 0 - PI / 2
+//|     for i 0 to hover,
+//|       angle2 += (get slices (i * 5)) / total * PI * 2
+//|     .
+//|     let sw = (get slices (hover * 5)) / total * PI * 2
+//|     let ex = get slices (hover * 5 + 4)
+//|     let midA = angle2 + sw / 2
+//|     arc (cx + cos midA * ex * 20) (cy + sin midA * ex * 20) (R + ex * 5 + 4) angle2 (angle2 + sw)
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

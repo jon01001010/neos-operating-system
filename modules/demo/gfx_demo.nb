@@ -1,0 +1,159 @@
+// cas9: 1
+// name: gfx_demo
+// version: 1
+// category: demo
+// description: bare-metal graphics smoke test
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+//
+// Calls the host_draw_* primitives to paint a recognizable scene:
+//   - blue background fill
+//   - red rectangle in the corner
+//   - green circle in the middle
+//   - a few colored pixels at known coords for verification
+
+// extern void host_draw_clear(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_pixel(i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+
+export func paint
+  // Fill background dark blue (R=20, G=40, B=80)
+  push 20
+  push 40
+  push 80
+  call host_draw_clear
+
+  // Set fill color to red
+  push 200
+  push 60
+  push 60
+  call host_draw_fill
+
+  // Draw a 50x30 rectangle at (10, 10)
+  push 10
+  push 10
+  push 50
+  push 30
+  call host_draw_rect
+
+  // Set fill to green
+  push 60
+  push 200
+  push 80
+  call host_draw_fill
+
+  // Draw a circle at (160, 100) radius 40
+  push 160
+  push 100
+  push 40
+  call host_draw_circle
+
+  // Set fill to bright yellow
+  push 255
+  push 255
+  push 40
+  call host_draw_fill
+
+  // Plant verification pixels at (0,0), (1,0), (0,1), (5,5)
+  push 0
+  push 0
+  call host_draw_pixel
+  push 1
+  push 0
+  call host_draw_pixel
+  push 0
+  push 1
+  call host_draw_pixel
+  push 5
+  push 5
+  call host_draw_pixel
+end
+
+// Returns 1 if drawing surface is the expected size
+export func check_size -> i32
+  local w
+  local h
+  call host_draw_width
+  set w
+  call host_draw_height
+  set h
+  get w
+  push 320
+  eq
+  get h
+  push 200
+  eq
+  and
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

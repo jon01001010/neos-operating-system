@@ -1,0 +1,53 @@
+# NEos config.txt — Pi 3B + Freenove 7" 800x480 DSI panel
+#
+# This file goes in the FAT boot partition of the SD card alongside
+# kernel8.img, bootcode.bin, start.elf, fixup.dat. On boot, the GPU
+# firmware reads this BEFORE loading our kernel.
+#
+# Key facts:
+#   - We are a BARE-METAL kernel; we do NOT use the Linux KMS driver
+#     or any "vc4-kms-*" overlay. Those are kernel-mode drivers that
+#     run AFTER Linux boots, and we never get there.
+#   - We use the GPU firmware's MAILBOX framebuffer interface
+#     (pi_fb.c in our tree) which works with whatever display the
+#     firmware brings up at boot.
+#   - The "driver-free" Freenove panel relies on display_auto_detect
+#     to identify the panel via I²C and have firmware do the bring-up.
+
+# 64-bit boot
+arm_64bit=1
+kernel=kernel8.img
+
+# Probe the DSI bus at boot. The firmware will detect the Freenove
+# panel and configure the DSI link automatically.
+display_auto_detect=1
+
+# Pin the framebuffer to native panel resolution. NEos requests this
+# size via mailbox tags in pi_fb.c, but setting it here as well
+# ensures the firmware allocates correctly even if our kernel hasn't
+# requested it yet.
+framebuffer_width=1024
+framebuffer_height=600
+framebuffer_depth=32
+
+# Disable HDMI to avoid the firmware preferring HDMI over DSI when
+# both might appear connected. (For a Pi 3B with no HDMI cable
+# attached, this is also a no-op.)
+disable_hdmi=1
+
+# Enable I²C bus 1 (GPIO 2/3). The Freenove panel's touch controller
+# lives here; NEos's host_i2c module (next iteration) needs it
+# active. dtparam works in our context because the firmware sets up
+# pin muxing before our kernel runs.
+dtparam=i2c_arm=on
+dtparam=i2c_arm_baudrate=400000
+
+# Disable Linux-only overlays that would conflict with our legacy
+# framebuffer path.
+# (Don't add vc4-kms-v3d / vc4-kms-dsi-7inch — those are KMS
+# overlays for the Linux kernel, and we're not Linux.)
+
+# UART output for our [health], [ide], etc. printf lines. Pi 3B uses
+# the mini-UART on GPIO 14/15 unless this is set.
+enable_uart=1
+core_freq=250

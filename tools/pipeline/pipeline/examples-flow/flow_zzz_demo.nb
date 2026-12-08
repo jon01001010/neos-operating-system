@@ -1,0 +1,149 @@
+// name: flow_zzz_demo
+// version: 1
+// category: flow
+// description: dataflow demo — builds graph for print((3+4)*2), runs engine
+// public: flow_zzz_demo_init
+// memory: 1
+// requires: flow_graph flow_ops flow_engine
+// init: flow_zzz_demo_init
+// host:
+//
+// extern i32  flow_add_node(i32, i32)
+// extern void flow_add_edge(i32, i32, i32)
+// extern i32  flow_engine_run()
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_zzz_demo — phase-3 (dataflow) demonstration
+// ══════════════════════════════════════════════════════════════════════
+//
+// Builds this graph (six nodes, five edges):
+//
+//          [CONST 3]                 [CONST 4]
+//              \                       /
+//               \                     /
+//                +--+   +-+   +-+----+
+//                   |   | |   |
+//                   v   v v   v
+//                  [ADD: in0=3, in1=4]  →  out=7
+//                                      \
+//                                       \    [CONST 2]
+//                                        \      |
+//                                         v     v
+//                                  [MUL: in0=7, in1=2]  →  out=14
+//                                                       \
+//                                                        v
+//                                                    [PRINT in0=14]
+//
+// Expected: prints 14.
+//
+// No PC. No fetch-decode-execute. Each node fires when its inputs are
+// available. The engine just walks the node list looking for ready
+// ones, fires them, propagates output along edges, repeats until
+// quiescent.
+
+const OP_CONST 0
+const OP_ADD   1
+const OP_MUL   3
+const OP_PRINT 4
+
+export func flow_zzz_demo_init
+  local n_three
+  local n_four
+  local n_add
+  local n_two
+  local n_mul
+  local n_print
+  local fires
+
+  // Print start marker so we can distinguish this from CPU demos
+  push 70707          // "70707" looks distinct in boot log
+  call host_print
+
+  // @source-expr print((3 + 4) * 2)
+  // Build nodes
+  // @flow-node CONST 3
+  // @flow-op CONST
+  push OP_CONST
+  push 3
+  call flow_add_node
+  set n_three
+
+  // @flow-node CONST 4
+  // @flow-op CONST
+  push OP_CONST
+  push 4
+  call flow_add_node
+  set n_four
+
+  // @flow-node ADD from "(3 + 4)"
+  // @flow-op ADD
+  push OP_ADD
+  push 0
+  call flow_add_node
+  set n_add
+
+  // @flow-node CONST 2
+  // @flow-op CONST
+  push OP_CONST
+  push 2
+  call flow_add_node
+  set n_two
+
+  // @flow-node MUL from "(3+4) * 2"
+  // @flow-op MUL
+  push OP_MUL
+  push 0
+  call flow_add_node
+  set n_mul
+
+  // @flow-node PRINT from "print(...)"
+  // @flow-op PRINT
+  // @flow-output n_print
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set n_print
+
+  // Build edges
+  // @flow-edge n_three → n_add.in0
+  // 3 → add.in0
+  get n_three
+  get n_add
+  push 0
+  call flow_add_edge
+  // @flow-edge n_four → n_add.in1
+  // 4 → add.in1
+  get n_four
+  get n_add
+  push 1
+  call flow_add_edge
+  // @flow-edge n_add → n_mul.in0
+  // add → mul.in0
+  get n_add
+  get n_mul
+  push 0
+  call flow_add_edge
+  // @flow-edge n_two → n_mul.in1
+  // 2 → mul.in1
+  get n_two
+  get n_mul
+  push 1
+  call flow_add_edge
+  // @flow-edge n_mul → n_print.in0
+  // mul → print.in0
+  get n_mul
+  get n_print
+  push 0
+  call flow_add_edge
+
+  // Run engine — fires 14 (= (3+4)*2)
+  call flow_engine_run
+  set fires
+
+  // Print fire count for inspection
+  push 90909
+  call host_print
+  get fires
+  call host_print
+end

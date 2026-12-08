@@ -1,0 +1,7 @@
+{
+  "name": "cas9-registry-healthy-and-no-unknown-flags",
+  "description": "The Cas9 protocol is the most important invariant of the pipeline: every transformation preserves source provenance via @-annotations. This test asserts (1) the registry passes its own health check, and (2) no .nb file in examples-* uses an unregistered flag. Catches Cas9 drift the moment it appears.",
+  "pipeline": [],
+  "run": "node -e \"const { execSync } = require('child_process'); try { const check = execSync('node cas9-survey.js check', {encoding:'utf8'}); if (!/registry healthy/.test(check)) { console.error('FAIL: registry not healthy'); console.error(check); process.exit(1); } const dirs = ['examples-module-cpu', 'examples-flow', 'examples-neos', 'examples-css']; const files = []; const fs = require('fs'); for (const d of dirs) { if (!fs.existsSync(d)) continue; for (const f of fs.readdirSync(d)) if (f.endsWith('.nb')) files.push(d + '/' + f); } const u = execSync('node cas9-survey.js unknown ' + files.join(' '), {encoding:'utf8'}); if (!/No unknown flags/.test(u)) { console.error('FAIL: unknown flags present'); console.error(u.slice(0, 1000)); process.exit(1); } console.log('cas9-healthy registry-clean ' + files.length + ' files scanned'); } catch(e) { console.error('FAIL: ' + e.message); process.exit(1); }\"",
+  "expect_stdout": "cas9-healthy registry-clean"
+}

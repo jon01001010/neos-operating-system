@@ -1,0 +1,532 @@
+// cas9: 1
+// name: chat
+// version: 1
+// category: app
+// description: talk with the Claude agent in a window: its answers above, what you type below (the watch, where there is no terminal)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: chat_tick
+// key: chat_key
+// click: chat_click
+// public: chat_tick chat_key chat_click agent_print chat_say
+// host:
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern void api_chat_say(buf, i32)
+// extern void api_tick()
+// extern i32 api_state()
+// extern void api_stop()
+// extern void api_clear()
+// extern void api_set_key(buf, i32)
+// extern i32 api_asking()
+// extern void api_grant(i32)
+// extern i32 desktop_again()
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern void field_put(out, i32, str, i32, i32)
+// extern i32 confirm_line(out, i32)
+// extern i32 confirm_key(i32)
+// extern i32 confirm_tap(i32)
+//
+// (The person, 2026-12-01: "next is claude api on watch".) On the Pi the
+// agent (claudeapi.nb) is talked to in the terminal: `> text`. The watch
+// has no terminal; this window is the same conversation in a window of
+// its own: the agent's lines above (it prints with agent_print, which
+// this module gives, when there is no terminal), the line being typed
+// below. Enter (the keyboard's ok) sends it. [ New ] starts a new
+// conversation, [ Stop ] stops the agent after its current step. While
+// the agent has a turn going it works one step a paint (api_tick, as
+// the terminal does), and desktop_again asks for the next paint.
+// The API key: [ Key ] here, then type it and ok (the person, 2026-12-01:
+// the watch is away from the Pi and any computer, wifi only). It is
+// shown as typed (to check a long key; threat model: no physical
+// attacks), kept in claudeapi's block `key` (as when it comes from the
+// Pi's Send window, encrypted with the pairing code: see receive.nb),
+// and wiped here once kept. [ Key ] again cancels.
+// Only the last ~12 KB of the conversation is shown (LOG).
+
+const S_LN 8
+// the line typed is a field (field.nb edits it and shows it): 16
+// bytes before its text at INB: the length (S_IN), the cursor, the most
+// characters, flags
+const FLD 1008
+const S_IN 1008
+const FMAX 1016
+const FLD_N 917
+const S_P 16
+const S_GO 20
+const S_KM 24
+// the line of the answer row while the agent asks (-1 none)
+const S_AROW 28
+const INB 1024
+const IN_MAX 900
+const LOG 4096
+const LOG_MAX 12000
+const SCR 20480
+const SCR_END 40000
+
+string SELF "chat"
+string BLOCK "~screen"
+string F_SAY "api_chat_say"
+string T_BTNS "[ New ]  [ Stop ]  [ Key ]"
+string T_STOPB "  [ Stop ]"
+string F_ASKING "api_asking"
+string T_KEYBTNS "[ New ]  [ Stop ]  [> Key ]"
+string T_KEYHINT "Type the API key (sk-ant-...), then ok: it is kept on this watch. [ Key ] again cancels."
+string T_KEYP "Key, characters "
+string T_KEPT "The API key is kept on this watch."
+string T_NOKEEP "Not kept: claudeapi is not loaded."
+string F_SETKEY "api_set_key"
+string F_APIMOD "claudeapi"
+string W_KEY "key"
+string T_NOAGENT "There is no agent here (claudeapi is not loaded)."
+string T_HINT "Tap here and type; ok sends it."
+string T_YOU "> "
+string EMPTY ""
+
+// a line printed by the agent (or by this window): at the end of LOG,
+// the oldest dropped when it is full
+export func agent_print
+  param p
+  param n
+  local i
+  local k
+  get n  push 0  lt
+  if
+    return
+  end
+  get n  push 2000  gt
+  if
+    push 2000  set n
+  end
+  push S_LN  load  get n  add  push 1  add  push LOG_MAX  gt
+  if
+    // drop the oldest half, at a line's end
+    push LOG_MAX  push 2  div  set k
+    block loop
+      get k  push S_LN  load  ge  branch 1
+      push LOG  get k  add  load8  push 10  eq  branch 1
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get k  push 1  add  set k
+    block loop
+      get i  get k  add  push S_LN  load  ge  branch 1
+      push LOG  get i  add  push LOG  get i  add  get k  add  load8  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push S_LN  push S_LN  load  get k  sub  push 0  call imax  store
+  end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push LOG  push S_LN  load  add  get i  add  get p  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LOG  push S_LN  load  add  get n  add  push 10  store8
+  push S_LN  push S_LN  load  get n  add  push 1  add  store
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+func putc
+  param c
+  push S_P  load  push SCR_END  ge
+  if
+    return
+  end
+  push S_P  load  get c  store8
+  push S_P  push S_P  load  push 1  add  store
+end
+
+// a number in decimal
+func putn
+  param v
+  get v  push 10  ge
+  if
+    get v  push 10  div  call putn
+  end
+  get v  push 10  mod  push 48  add  call putc
+end
+
+func puts
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call putc
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+export func chat_tick
+  local i
+  local c
+  // the agent works one step a paint while its turn goes on
+  push S_GO  load
+  if
+    call api_tick
+    call api_state  push 1  and
+    if
+      call desktop_again  drop
+    else
+      push S_GO  push 0  store
+    end
+  end
+  push S_P  push SCR  store
+  push S_KM  load
+  if
+    // the key line first (the keyboard covers the lower part): how many
+    // characters, then the last 20 of them, so the place typed is seen
+    push T_KEYP  call puts
+    push S_IN  load  call putn
+    push 32  call putc
+    push 24  call field_put_line
+    push 10  call putc
+    push T_KEYBTNS  call puts  push 10  call putc
+    push T_KEYHINT  call puts  push 10  call putc
+    push SELF  push BLOCK  push SCR  push S_P  load  push SCR  sub  call host_data_write  drop
+    return
+  end
+  push T_BTNS  call puts  push 10  call putc
+  push F_SAY  call host_providers  eqz
+  if
+    push T_NOAGENT  call puts  push 10  call putc
+  end
+  block loop
+    get i  push S_LN  load  ge  branch 1
+    push LOG  get i  add  load8  set c
+    // a line starting with [ would be drawn as buttons: a space first
+    get c  push 91  eq
+    if
+      get i  eqz  push LOG  get i  add  push 1  sub  load8  push 10  eq  or
+      if
+        push 32  call putc
+      end
+    end
+    get c  call putc
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_AROW  push -1  store
+  call asking
+  if
+    // the answer row as every question has it (the confirm module), and
+    // this window's Stop, right under the question (the window follows
+    // the end: a row at the top of a long conversation was out of view)
+    push S_AROW  call lines_written  store
+    push S_P  load  push SCR_END  push S_P  load  sub  call confirm_line  set i
+    get i  push 0  gt
+    if
+      push S_P  push S_P  load  get i  add  store
+    end
+    push T_STOPB  call puts  push 10  call putc
+  end
+  push T_YOU  call puts
+  push S_IN  load  eqz  push S_LN  load  eqz  and
+  if
+    push T_HINT  call puts
+  else
+    push 0  call field_put_line
+  end
+  push SELF  push BLOCK  push SCR  push S_P  load  push SCR  sub  call host_data_write  drop
+end
+
+// how many lines are written so far (the line the next one will be)
+func lines_written -> i32
+  local a
+  local n
+  push SCR  set a
+  block loop
+    get a  push S_P  load  ge  branch 1
+    get a  load8  push 10  eq
+    if
+      get n  push 1  add  set n
+    end
+    get a  push 1  add  set a
+    jump 0
+  end end
+  get n
+end
+
+// the typed line as the field module shows it (the cursor mark; at most
+// width characters around the cursor, 0 all), at the screen's end
+func field_put_line
+  param width
+  local n
+  push FMAX  push IN_MAX  store
+  push FLD  push FLD_N  push S_P  load  push SCR_END  push S_P  load  sub  get width  call field_show  set n
+  get n  push 0  gt
+  if
+    push S_P  push S_P  load  get n  add  store
+  end
+end
+
+// 1 while the agent waits for the person's yes or no (a change on the
+// watch: agentdo's set, write, edit, undo)
+func asking -> i32
+  push F_ASKING  call host_providers  eqz
+  if
+    push 0  return
+  end
+  call api_asking
+end
+
+// the line typed, sent: shown as "> text", then the agent's turn
+// the key typed, kept: claudeapi's block `key` and its memory, then
+// wiped here
+func keep_key
+  local n
+  local i
+  push S_IN  load  set n
+  push F_SETKEY  call host_providers
+  if
+    push F_APIMOD  push W_KEY  push INB  get n  call host_data_write  drop
+    push INB  get n  call api_set_key
+    push T_KEPT  push 34  call agent_print
+  else
+    push T_NOKEEP  push 34  call agent_print
+  end
+  call clear_line
+  push S_KM  push 0  store
+end
+
+// the typed line emptied (all of it written: a key typed there is gone)
+func clear_line
+  push FLD  push FLD_N  push EMPTY  push IN_MAX  push 0  call field_put
+end
+
+func send
+  local n
+  push S_KM  load
+  if
+    push S_IN  load
+    if
+      call keep_key
+    end
+    return
+  end
+  push S_IN  load  set n
+  get n  eqz
+  if
+    return
+  end
+  push F_SAY  call host_providers  eqz
+  if
+    return
+  end
+  // "> " and the text, as a line of the log
+  push INB  push 1000  add  push 62  store8
+  push INB  push 1001  add  push 32  store8
+  push 0  set n
+  block loop
+    get n  push S_IN  load  ge  branch 1
+    push INB  push 1002  add  get n  add  push INB  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push INB  push 1000  add  get n  push 2  add  call agent_print
+  push INB  get n  call api_chat_say
+  call clear_line
+  push S_GO  push 1  store
+end
+
+// a line from somewhere else (the paste page's [ Send to chat ]): sent
+// as if typed here and Enter pressed (at most IN_MAX characters); key
+// mode is left first, so it never becomes the key
+export func chat_say
+  param t
+  param n
+  local i
+  get n  push IN_MAX  call imin_c  set n
+  get n  push 1  lt
+  if
+    return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push INB  get i  add  get t  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_IN  get n  store
+  push S_KM  push 0  store
+  call send
+end
+
+func imin_c -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+// keys: Enter sends (or keeps the key), Esc leaves key mode; the
+// typing itself is the field module's
+export func chat_key -> i32
+  param k
+  local r
+  // the agent asks and nothing is typed: y / n, Enter / Esc answer (the
+  // confirm module's keys)
+  push S_KM  load  eqz  push S_IN  load  eqz  and  call asking  and
+  if
+    get k  call confirm_key  set r
+    get r  push 0  ge
+    if
+      get r  call answer
+      push 1  return
+    end
+  end
+  push FMAX  push IN_MAX  store
+  push FLD  push FLD_N  push FLD  push FLD_N  get k  call field_key  set r
+  get r  push 2  eq
+  if
+    call send
+    push 1  return
+  end
+  get r  push 3  eq
+  if
+    push S_KM  load
+    if
+      call clear_line
+      push S_KM  push 0  store
+    end
+    push 1  return
+  end
+  get r  push 0  ne
+end
+
+// the person's answer to what the agent asked (1 yes, 0 no)
+func answer
+  param yes
+  get yes  call api_grant
+  push S_GO  push 1  store
+end
+
+export func chat_click
+  param col
+  param row
+  local r
+  // the agent asks: [ Yes ] runs what it asked, [ No ] tells it no,
+  // [ Stop ] stops it (the row under the question)
+  get row  push S_AROW  load  eq  push S_KM  load  eqz  and  call asking  and
+  if
+    get col  call confirm_tap  set r
+    get r  push 0  ge
+    if
+      get r  call answer
+      return
+    end
+    call api_stop
+    push S_GO  push 0  store
+    return
+  end
+  // the buttons are the first line, or the second in key mode
+  get row  push S_KM  load  eq
+  if
+    get col  eqz
+    if
+      push F_SAY  call host_providers
+      if
+        call api_clear
+      end
+      push S_LN  push 0  store
+      push S_GO  push 0  store
+      return
+    end
+    get col  push 2  eq
+    if
+      // [ Key ]: type the API key; again cancels (what was typed wiped)
+      call clear_line
+      push S_KM  push 1  push S_KM  load  sub  store
+      return
+    end
+    push F_SAY  call host_providers
+    if
+      call api_stop
+    end
+    push S_GO  push 0  store
+  end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 0                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: 1                        
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// keyboard: 1                          

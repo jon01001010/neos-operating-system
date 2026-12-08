@@ -1,0 +1,17 @@
+// cas9: 1
+// name: rb
+// version: 1
+// category: test
+// description: see ra
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: pong
+// host:
+// extern i32 ping(i32)
+//
+export func pong -> i32
+  param n
+  get n  push 1  add  call ping
+end

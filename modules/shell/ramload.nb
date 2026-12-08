@@ -1,0 +1,238 @@
+// cas9: 1
+// name: ramload
+// version: 0
+// category: stub
+// description: RAM or disk: only what runs is in RAM, loaded on its first call, unloaded when idle and memory is short; for the watch most of all
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| RAM or disk: only what runs is in RAM
+//| Set as a plan 2026-11-29 (the person: "the option of running from ram
+//| or disk, especially on the esp32, since it has much less; a lazy ram
+//| load, only what's running"). Same way of working as kernelout: one
+//| step, test, measure, then the next.
+//|
+//| MEASURED (QEMU, 2026-11-29; the boot log now says it: "[mem] modules
+//| took N KB of RAM"):
+//|   260 modules loaded at boot take 57 MB of RAM.
+//|   - 27 MB module memory: NB memory comes in 64 KB pages, so a module
+//|     that needs 1 KB holds 64 KB; a few ask for much more (claudeapi
+//|     32 pages = 2 MB, png 28, relay 24, browser 16, genesis_opcode 8)
+//|   - about 30 MB the loader keeps per module (about 115 KB each): the
+//|     file's text, the parsed program, the bytecode, the native code,
+//|     the data blocks under 64 KB
+//|   - all 260 are loaded, though most (139 genesis library modules,
+//|     34 data, 31 stubs) are not running or rarely called
+//|   The card holds 3.6 MB of module text (1.3 MB of it the wifi chip's
+//|   firmware). The Pi has about 900 MB free; the ESP32-S3 watch 512 KB of
+//|   its own RAM and 8 MB of PSRAM at most: today's way cannot fit there.
+//|
+//| THE IDEA: a module is in one of three states
+//|   on the card  known by name (its header and exports, from an index),
+//|                nothing else in RAM; a call to it still finds it
+//|   loaded       compiled, its memory made; ready
+//|   running      busy, or holding a window or a connection
+//| The kernel already finds a function by name; a function of a module
+//| on the card is known too, and the first call to it loads the module
+//| first (load on demand). A module idle for a while, when memory is
+//| short, is put back on the card: its state is already saved in its own
+//| footer and data blocks (cas10), so nothing is lost.
+//| Two modes, in a footer setting:
+//|   ram   everything loaded at boot (the Pi's default, as today)
+//|   disk  only what runs (the watch's default; the Pi can use it too)
+//|
+//| THE STEPS (modules and loader first; the one kernel change is step 5)
+//| [ ] 1 Measure per module and per kind (pages, text, parsed program,
+//|       bytecode, native code, blocks); sysinfo shows RAM used and free.
+//| [x] 2 Keep less after compiling: free the parsed program and the
+//|       file's text (read MOD reads the card again), the bytecode when
+//|       native code exists. Test: make check, every module still runs;
+//|       measure.
+//| [ ] 3 Data blocks: in disk mode every block lazy (read from the card
+//|       when used), not only those over 64 KB.
+//| [ ] 4 An index on the card (MODULES/INDEX), so boot finds every module
+//|       and its functions without reading the modules (the person's
+//|       point, 2026-11-29: "the kernel needs to look at all modules on
+//|       boot for new ones and functions"). Per module: file name, size,
+//|       written date and time, name, exports with their signatures,
+//|       category, memory asked for.
+//|       At boot: read the card's directory listing (one pass over the
+//|       MODULES/ entries, a few KB for 260 files: fat_list gives name
+//|       and size; FAT keeps the written date and time in the same
+//|       entry, to be passed on too) and the index; compare.
+//|       - same name, size, date: registered from the index, the file
+//|         not opened
+//|       - new, or size or date changed (copied on a computer): only its
+//|         header read (the first lines: name, public, externs), or the
+//|         module loaded once if the signatures are needed, and its
+//|         index entry written
+//|       - in the index but gone from the card: dropped from the index
+//|       NEos's own writes (a footer saved, the forge's SAVE, the update
+//|       merge) update the index as they write, so they never look
+//|       changed. If the index is missing or unreadable, boot reads
+//|       every module once (as today) and writes a new one.
+//|       Test: boot with the index, with it deleted, with one module
+//|       changed on a computer (same name, new size), with a module
+//|       added and one removed; measure boot time and RAM each way.
+//| [ ] 4b The whole function list, ready from boot (the person,
+//|       2026-11-29: "needs to be ready for forge"). Every module's
+//|       functions with their signatures (parameters, return) are
+//|       registered from the index at boot, loaded or not: the kernel's
+//|       table is complete, and host_kmod_* / host_kfn_count, _name,
+//|       _params (they exist, the terminal's exports uses them) answer
+//|       for modules on the card exactly as for loaded ones. A call to
+//|       one loads its module (step 5). About 1,480 functions today:
+//|       about 180 KB as the kernel keeps them now (120 bytes each); on
+//|       the watch a compact entry (name hash, module, signature, ~16
+//|       bytes) makes it about 24 KB.
+//|       For the forge: the Opcode compiler (genesis_opcode) today knows
+//|       only its own fixed table of system functions (its def lines).
+//|       It should ask the list instead: `name(a b)` of any module's
+//|       function compiles, checked against its real signature (number
+//|       of arguments, a return or not), and a wrong one is said at
+//|       compile time, not when it runs. A module change, the compiler
+//|       only; its own table stays for the drawing words it treats
+//|       specially. RUN and SAVE add the new program's functions to the
+//|       list (SAVE to the index too). Domains unchanged: a FOREIGN
+//|       module still sees none of it.
+//|       Test: the compiler offered a function of a module not loaded,
+//|       compiles and runs it (the module loads on the call); a call
+//|       with the wrong number of arguments refused at compile time.
+//| [x] 5 Load on the first call (done in the shell, not the kernel:
+//|       a parked module keeps its runtime object and registration;
+//|       app_wake builds it again on the call; footer `park: 1`)
+//|       Load on the first call: the kernel, on a call to a known but
+//|       not loaded module, asks the loader to load it, then calls (the
+//|       only kernel change: a hook in the trampoline). Test: boot with
+//|       only the desktop loaded, open each app, call each library.
+//| [ ] 6 Put back when idle and memory is short: least recently used
+//|       first, only when idle and its state saved; `keep: 1` modules
+//|       (desktop, terminal, guard) never. Test: a soak that opens and
+//|       closes every app under a small memory limit.
+//| [x] 7 Memory in bytes (done 2026-12-03, an NB toolchain change the
+//|       person approved): `memory: N` stays the address space (N x 64
+//|       KB, the most it may reach); what a module holds is what it
+//|       touched, in 4 KB granules, grown on the first access past it
+//|       (interpreter and AArch64 code, host writes too), given back
+//|       when it parks or its window closes. No `memory: 12k` needed:
+//|       no module file changed. memory.grow still in pages (address
+//|       space only). The bounds checks: the same fast path, a slow
+//|       path past it. Watch QEMU at ready: PSRAM free 2431 -> 4200 KB;
+//|       module memory 1856 -> 528 KB (CLAUDE.md "Memory: held in 4 KB
+//|       granules", docs/MEMORY-USE.md).
+//| [x] 8 (the Pi: this footer's `disk: 1|0` and `awake: N`, read at
+//|       boot; the watch sets it in its port) The modes: ram / disk in the system's footer; the watch builds
+//|       with disk: its TF card holds MODULES/ and FOREIGN/ as the Pi's
+//|       card does (read watch: the same files run on both, compiled to
+//|       native code on the Pi, interpreted on the watch), its PSRAM only
+//|       what runs; the kernel's own few modules can sit in flash so it
+//|       starts with no card.
+//| AIM: in disk mode on the Pi, a session with the desktop and a few
+//| windows in a few MB instead of 57; on the watch under 4 MB of PSRAM.
+//|
+//| MEASURED AFTER EACH STEP (fill in)
+//|   step  modules RAM  heap used  boot time  date
+//|   0     57 MB        58 MB      -          2026-11-29 (QEMU)
+//|   2     45 MB        47 MB      -          2026-11-30 (QEMU, Pi)
+//|   5     watch: 33 modules 3.5 MB (23 were 5.7 MB)  2026-11-30 (QEMU)
+//|   7     watch: 56 modules 2.8 MB (were 4.6 MB), PSRAM free at ready
+//|         4200 KB (was 2431); Pi: module memory 1.5 MB at boot (was
+//|         5.3 MB)  2026-12-03 (QEMU)
+//| 
+//| FIRST (2026-12-03): footer `first` names modules (in order) that
+//| load before every other module, read from this file before any
+//| loads (with disk and awake; on the watch too, where the port sets
+//| the mode). Today: png bootscreen, so the boot screen shows while
+//| the rest loads (bootscreen.nb, boot_phase).
+//|
+//| SWAP and KEEP (2026-12-05, swapcard step 4): where the device counts
+//| its memory (the watch), growth leaves `keep` KB free (256). Short of
+//| that, idle park: 1 modules park, then (`swap: 1`) the least recently
+//| used idle module (not called for `aside_after` seconds, 30) is set
+//| aside: its state (globals and memory) to the card, SWAP/Snnnn.MEM,
+//| and parked; its next call builds it again and reads the state back
+//| instead of running its init. `swap: 0`: never.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: RAM or disk: only what runs in RAM, loaded on first call
+// disk: 1                              
+// awake: 8                             
+// first: png bootscreen                
+// swap: 1                              
+// keep: 256                            
+// aside_after: 30                      

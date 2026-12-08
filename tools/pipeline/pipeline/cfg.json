@@ -1,0 +1,6 @@
+{
+  "port": 8080,
+  "name": "neos",
+  "limits": [10, 20, 30],
+  "debug": true
+}

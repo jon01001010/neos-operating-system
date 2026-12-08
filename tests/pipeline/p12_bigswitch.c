@@ -1,0 +1,20 @@
+/* p12: a switch clang keeps as a br_table inside many nested blocks
+ * (one block a distinct case: NB allows 32 nested blocks a function) */
+static volatile int sink;
+#define C(n) case n: sink = n * 7 + 1; return sink + n;
+int big(int c) {
+    switch (c) {
+    C(0) C(1) C(2) C(3) C(4) C(5) C(6) C(7) C(8) C(9)
+    C(10) C(11) C(12) C(13) C(14) C(15) C(16) C(17) C(18) C(19)
+    default: return -1;
+    }
+}
+int bigger(int c) {
+    switch (c) {
+    C(0) C(1) C(2) C(3) C(4) C(5) C(6) C(7) C(8) C(9)
+    C(10) C(11) C(12) C(13) C(14) C(15) C(16) C(17) C(18) C(19)
+    C(20) C(21) C(22) C(23) C(24) C(25) C(26) C(27) C(28) C(29)
+    C(30) C(31) C(32) C(33) C(34) C(35) C(36) C(37) C(38) C(39)
+    default: return -1;
+    }
+}

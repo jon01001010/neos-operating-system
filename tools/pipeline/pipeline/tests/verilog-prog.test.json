@@ -1,0 +1,15 @@
+{
+  "name": "verilog-python-six-functions",
+  "description": "Cross-validates that nb2verilog produces hardware that computes the same values as nbrun and Python. Pipeline: prog.py → py2pars → pars2nb → nbasm → nb2verilog → iverilog → vvp. Asserts sq(5)=25, sum_range(1,10)=55, gcd(48,18)=6, classify(0/7/-3)=0/1/-1. Six values, all in synthesizable Verilog. Excludes fact() because recursion doesn't synthesize (needs bounded-depth stack).",
+  "pipeline": [
+    "cp examples-py/prog.py tb_prog.v $WORK/",
+    "node py2pars.js $WORK/prog.py > $WORK/prog.pars.json",
+    "node parstype.js $WORK/prog.pars.json > $WORK/prog.typed.json",
+    "node pars2nb.js $WORK/prog.typed.json --module=prog --description='Python verilog test' > $WORK/prog.nb",
+    "node nbasm.js $WORK/prog.nb > $WORK/prog.json",
+    "node nb2verilog.js $WORK/prog.json > $WORK/prog.v",
+    "iverilog -o $WORK/tb_prog.vvp $WORK/tb_prog.v $WORK/prog.v"
+  ],
+  "run": "vvp $WORK/tb_prog.vvp",
+  "expect_stdout": "verilog-results: 6 pass, 0 fail"
+}

@@ -1,0 +1,140 @@
+// cas9: 1
+// name: drivers
+// version: 0
+// category: stub
+// description: drivers as modules: the kernel keeps only what boots and loads modules
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Drivers as modules
+//| Everything is a module, so drivers too. A driver is an .nb
+//| file like any other: header, code, footer, called by name
+//| through the kernel, its settings in its own footer, its
+//| code shown by inspect, swapped by replacing one file.
+//|
+//| What stays in the kernel: only what is needed to boot and to
+//| load modules at all. The SD card (emmc / sdhost) and FAT, the
+//| mailbox and framebuffer setup, the timer. About 2900 lines of
+//| C in drivers/ today; USB keyboard and mouse would move out.
+//|
+//| What the kernel gives a driver: a few guarded host functions,
+//| nothing more.
+//|   host_mmio_read(addr) / host_mmio_write(addr, value)
+//|     only inside the ranges the driver's footer declares
+//|     (mmio: 3F804000 3F804020 ...), and only once the guard
+//|     trusts it; anything else is refused and counted
+//|   events for interrupts, the way host_on_change wakes a
+//|     module now: no polling, no timers
+//|   a buffer with a known bus address, for DMA
+//| The guard's clamps, the watchdog and the canary watch drivers
+//| like every module. The native compiler makes them fast enough.
+//|
+//| Order, easiest first:
+//|   1 keymap: hid_keymap.c is a table, so it becomes data in a
+//|     module; the layout (us, uk, de ...) a footer setting
+//|   2 keypad: the I2C pads (GPIO2/3) as the first real driver
+//|     module; keys go where USB and serial keys go
+//|   3 gpio: pins as a module, for the ESP32 link and buttons
+//|   4 audio: the PWM tone code
+//|   5 USB HID: keyboard and mouse reports (the DWC2 host stays
+//|     in C until it is clear how much of it can move)
+//|   6 network: the CYW43455 over SDIO (see network)
+//|
+//| Blobs, closed hardware:
+//|   firmware (code the device's own processor runs: the wifi
+//|     chip's, GPU microcode) is only bytes to us. It goes in a
+//|     module's data blocks, as hex text, the way a picture's PNG
+//|     does (angel.nb), and the driver uploads it to the device.
+//|     First one: cyw43455_fw, the Pi's wifi firmware, CLM and
+//|     nvram files, loaded by the network driver over SDIO. (The
+//|     Pi's GPU firmware is a blob already: it boots before us and
+//|     the mailbox talks to it.)
+//|   binary drivers (a vendor's .sys or .ko: code for the main
+//|     CPU, calling that OS's kernel) can be translated to NB by
+//|     x86nb / armnb, with a shim module giving the functions it
+//|     calls (as winshim, libcshim do now), the way ndiswrapper
+//|     ran Windows wifi drivers on Linux. It then runs sandboxed:
+//|     every hardware access through the guarded host_mmio. The
+//|     shim is the big part; firmware blobs come first.
+//|
+//| The same driver modules then run on the ESP32 fork with its
+//| own small kernel underneath: one module per device, not per
+//| board.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Drivers as modules: the kernel keeps only boot, SD and screen; the rest move out

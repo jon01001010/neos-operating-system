@@ -1,0 +1,869 @@
+{
+  "version": "2.0",
+  "updated": "2026-05-17T20:44:02Z",
+  "namespaces": {
+    "general": {
+      "owner": "core",
+      "description": "Language-agnostic flags usable by any translator",
+      "status": "active"
+    },
+    "wasm": {
+      "owner": "wasm2c2nb",
+      "description": "WebAssembly-specific provenance and structure",
+      "status": "active"
+    },
+    "js": {
+      "owner": "js2nb",
+      "description": "JavaScript-specific construct and type information",
+      "status": "reserved"
+    },
+    "java": {
+      "owner": "java2nb",
+      "description": "Java-specific construct information",
+      "status": "active"
+    },
+    "py": {
+      "owner": "py2nb",
+      "description": "Python-specific construct and indentation information",
+      "status": "active"
+    },
+    "arm": {
+      "owner": "arm2nb",
+      "description": "ARM assembly origin and register hints",
+      "status": "reserved"
+    },
+    "verilog": {
+      "owner": "nb2verilog",
+      "description": "Synthesis annotations added by the Verilog backend",
+      "status": "reserved"
+    },
+    "flow": {
+      "description": "Dataflow-graph provenance: which source expressions became which graph nodes/edges",
+      "introduced-by": "pars2flow"
+    }
+  },
+  "flags": {
+    "@call": {
+      "category": "control-flow",
+      "namespace": "general",
+      "detail-format": "function-name",
+      "detail-required": true,
+      "meaning": "Function call site, detail is the called function name",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @call host_now",
+        "// @call host_screen_w",
+        "// @call _jsr_add"
+      ]
+    },
+    "@loop": {
+      "category": "control-flow",
+      "namespace": "general",
+      "detail-format": "enum",
+      "detail-values": [
+        "for",
+        "while",
+        "do-while",
+        "for-of",
+        "for-in"
+      ],
+      "detail-required": true,
+      "meaning": "Loop construct origin, detail is the source loop kind",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @loop while",
+        "// @loop for",
+        "// @loop do-while"
+      ]
+    },
+    "@branch": {
+      "category": "control-flow",
+      "namespace": "general",
+      "detail-format": "enum",
+      "detail-values": [
+        "if",
+        "else",
+        "if-else",
+        "switch",
+        "ternary"
+      ],
+      "detail-required": true,
+      "meaning": "Marks a branching control-flow construct in the source. \"if\" for the if-arm, \"else\" for the else-arm; \"if-else\", \"switch\", \"ternary\" reserved for future use.",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @branch if",
+        "// @branch switch"
+      ]
+    },
+    "@compound": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Compound assignment, detail describes the operation in source form",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @compound x += ...",
+        "// @compound counter -= ...",
+        "// @compound total *= ..."
+      ]
+    },
+    "@source-lang": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "enum",
+      "detail-values": [
+        "c",
+        "java",
+        "py",
+        "js",
+        "wasm",
+        "arm",
+        "nb"
+      ],
+      "detail-required": true,
+      "meaning": "Original source language of this module",
+      "introduced-by": "convention",
+      "introduced-at": "2026-05-08",
+      "consumed-by": [],
+      "examples": [
+        "// @source-lang c",
+        "// @source-lang js"
+      ]
+    },
+    "@source-file": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "string",
+      "detail-required": true,
+      "meaning": "Original source file path or name",
+      "introduced-by": "convention",
+      "introduced-at": "2026-05-08",
+      "consumed-by": [],
+      "examples": [
+        "// @source-file modules/math.c",
+        "// @source-file user/counter.js"
+      ]
+    },
+    "@source-line": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "position",
+      "detail-required": true,
+      "meaning": "Source position as line or line:col",
+      "introduced-by": "convention",
+      "introduced-at": "2026-05-08",
+      "consumed-by": [],
+      "examples": [
+        "// @source-line 42",
+        "// @source-line 14:7"
+      ]
+    },
+    "@return": {
+      "category": "control-flow",
+      "namespace": "general",
+      "detail-format": "none",
+      "detail-required": false,
+      "meaning": "Return statement",
+      "introduced-by": "convention",
+      "introduced-at": "2026-05-08",
+      "consumed-by": [],
+      "examples": [
+        "// @return"
+      ]
+    },
+    "@assignment": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "var-name",
+      "detail-required": true,
+      "meaning": "Plain assignment to a named variable",
+      "introduced-by": "convention",
+      "introduced-at": "2026-05-08",
+      "consumed-by": [],
+      "examples": [
+        "// @assignment counter"
+      ]
+    },
+    "@cast": {
+      "category": "types",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Type coercion, detail is 'from -> to'",
+      "introduced-by": "convention",
+      "introduced-at": "2026-05-08",
+      "consumed-by": [],
+      "examples": [
+        "// @cast i32 -> f32",
+        "// @cast f64 -> i32"
+      ]
+    },
+    "@wasm-shape": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "enum",
+      "detail-values": [
+        "simple",
+        "oneloop",
+        "complex"
+      ],
+      "detail-required": true,
+      "meaning": "Original WASM control-flow shape category",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-shape simple",
+        "// @wasm-shape oneloop"
+      ]
+    },
+    "@wasm-func-index": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "number",
+      "detail-required": true,
+      "meaning": "Original function index in the WASM module",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-func-index 7"
+      ]
+    },
+    "@wasm-sig": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Original WASM function signature in 'params -> returns' form",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-sig i32 i32 -> i32",
+        "// @wasm-sig f64 -> f64"
+      ]
+    },
+    "@wasm-code-size": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Original WASM body size in bytes",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-code-size 142 bytes"
+      ]
+    },
+    "@wasm-locals": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "type-list",
+      "detail-required": true,
+      "meaning": "Original WASM locals declaration as space-separated types",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-locals i32 i32 f32"
+      ]
+    },
+    "@wasm-calls": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Comma-separated list of functions this WASM function called",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-calls foo, bar, baz"
+      ]
+    },
+    "@wasm-export": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "function-name",
+      "detail-required": true,
+      "meaning": "Original WASM export name for this function",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-export add"
+      ]
+    },
+    "@wasm-private": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Functions present in WASM but not exported, comma-separated",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-private helper, _start"
+      ]
+    },
+    "@wasm-memory": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Original WASM memory declaration as 'min max'",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-memory 1 256"
+      ]
+    },
+    "@wasm-globals": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "number",
+      "detail-required": true,
+      "meaning": "Number of globals in the original WASM module",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-globals 3"
+      ]
+    },
+    "@wasm-customs": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Custom sections present in the original WASM module",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-customs producers, name"
+      ]
+    },
+    "@wasm-producer": {
+      "category": "origin",
+      "namespace": "wasm",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Producers custom section data identifying the toolchain",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @wasm-producer clang 18.1.3"
+      ]
+    },
+    "@func": {
+      "category": "control-flow",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Function boundary marker, detail is 'name internal|exported'",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @func add exported",
+        "// @func helper internal"
+      ]
+    },
+    "@hotpatch": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": false,
+      "meaning": "Safe injection point for runtime patching, detail describes location",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @hotpatch \u2014 start of function body",
+        "// @hotpatch \u2014 end of function"
+      ]
+    },
+    "@leaf": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": false,
+      "meaning": "Function makes no calls, safe to inline or synthesize as combinational logic",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @leaf \u2014 no calls, safe to inline"
+      ]
+    },
+    "@mem": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "none",
+      "detail-required": false,
+      "meaning": "This NB instruction is a memory access (load/store family)",
+      "introduced-by": "c2nb-v9",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @mem"
+      ]
+    },
+    "@lang": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "enum",
+      "detail-values": [
+        "c",
+        "java",
+        "py",
+        "js",
+        "wasm",
+        "arm",
+        "nb"
+      ],
+      "detail-required": true,
+      "meaning": "Original source language (alias for @source-lang, header form)",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @lang wasm",
+        "// @lang c"
+      ]
+    },
+    "@source": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "string",
+      "detail-required": true,
+      "meaning": "Original source file basename (alias for @source-file, header form)",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @source counter.wasm",
+        "// @source math.c"
+      ]
+    },
+    "@module": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "function-name",
+      "detail-required": true,
+      "meaning": "Module name as declared in the source",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @module math"
+      ]
+    },
+    "@imports": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Space-separated list of module.name imports the source declared",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @imports env.host_now env.host_screen_w"
+      ]
+    },
+    "@scavenged": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Summary of what wasm2c2nb scavenged from the source's metadata",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @scavenged exports=4 imports=2 globals=0"
+      ]
+    },
+    "@exports": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Space-separated list of names this module exports",
+      "introduced-by": "wasm2c2nb",
+      "introduced-at": "2026-04-22",
+      "consumed-by": [],
+      "examples": [
+        "// @exports add multiply factorial"
+      ]
+    },
+    "@class": {
+      "category": "origin",
+      "namespace": "java",
+      "detail-format": "function-name",
+      "detail-required": true,
+      "meaning": "Java class boundary marker, detail is the class name",
+      "introduced-by": "java2nb",
+      "introduced-at": "2026-04-20",
+      "consumed-by": [],
+      "examples": [
+        "// @class Math"
+      ]
+    },
+    "@method": {
+      "category": "control-flow",
+      "namespace": "java",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Java method boundary marker, detail is the method signature",
+      "introduced-by": "java2nb",
+      "introduced-at": "2026-04-20",
+      "consumed-by": [],
+      "examples": [
+        "// @method add(int,int)"
+      ]
+    },
+    "@indent": {
+      "category": "origin",
+      "namespace": "py",
+      "detail-format": "number",
+      "detail-required": true,
+      "meaning": "Original Python indentation level for round-trip back to Python",
+      "introduced-by": "py2nb",
+      "introduced-at": "2026-04-25",
+      "consumed-by": [],
+      "examples": [
+        "// @indent 0",
+        "// @indent 4"
+      ]
+    },
+    "@pyfunc": {
+      "category": "control-flow",
+      "namespace": "py",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Python function boundary marker (Python-specific because of indent semantics)",
+      "introduced-by": "py2nb",
+      "introduced-at": "2026-04-25",
+      "consumed-by": [],
+      "examples": [
+        "// @pyfunc fibonacci"
+      ]
+    },
+    "@assumption": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": false,
+      "meaning": "A free-form note documenting an assumption the author made about the substrate or surrounding context. Hand-written, not tool-emitted. Informational only.",
+      "introduced-by": "hand-written",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @assumption regs use byte 0..31 in cpu_regs memory"
+      ]
+    },
+    "@function": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Doc-style annotation describing a public function exported by this module: signature and brief role. Hand-written in module headers as a human-readable index.",
+      "introduced-by": "hand-written",
+      "introduced-at": "2026-04-20",
+      "consumed-by": [],
+      "examples": [
+        "// @function cpu_fetch_pc()        \u2192 current PC",
+        "// @function cpu_flags_set_zn(v)  \u2014 set Z/N from a single i32 value"
+      ]
+    },
+    "@console-log-int": {
+      "category": "origin",
+      "namespace": "js",
+      "detail-format": "none",
+      "detail-required": false,
+      "meaning": "Marks a call site that came from JavaScript console.log(number). The lowered NB calls host_print; this annotation says the original was an integer log statement.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @console-log-int"
+      ]
+    },
+    "@console-log-str": {
+      "category": "origin",
+      "namespace": "js",
+      "detail-format": "number",
+      "detail-required": true,
+      "meaning": "Marks a call site that came from JavaScript console.log(string). Detail is the string pool index (number) so nb2json can recover the original literal.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @console-log-str 0",
+        "// @console-log-str 1"
+      ]
+    },
+    "@declaration": {
+      "category": "semantics",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Marks the lowered form of a source-language variable declaration. Detail is \"<name> : <type>\" \u2014 both the variable name and its resolved type. Free-format since the type may include shape suffixes.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @declaration arr : arr",
+        "// @declaration total : i32",
+        "// @declaration sum : i32"
+      ]
+    },
+    "@js-construct": {
+      "category": "origin",
+      "namespace": "js",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "The JS source construct that lowered to this NB. Detail is the construct kind. Format is free-form because pars2nb dynamically composes values (e.g. \"array-push\", \"string-slice\", \"json-parse\"). See the examples for common shapes.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @js-construct array-push",
+        "// @js-construct string-slice",
+        "// @js-construct declaration",
+        "// @js-construct array-literal",
+        "// @js-construct if",
+        "// @js-construct call",
+        "// @js-construct new",
+        "// @js-construct method-call"
+      ]
+    },
+    "@js-func": {
+      "category": "origin",
+      "namespace": "js",
+      "detail-format": "function-name",
+      "detail-required": true,
+      "meaning": "Marks the NB function as derived from a JS source function with this name. The detail is the original JS function name (may differ from the NB function name if mangled).",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @js-func calc_sum_arr exported",
+        "// @js-func hello_run"
+      ]
+    },
+    "@js-string-literal": {
+      "category": "origin",
+      "namespace": "js",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Records a JS string literal that has been hoisted into the string pool. Detail is the literal text (possibly escaped). nb2json reads these to reconstruct.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [
+        "nb2json"
+      ],
+      "examples": [
+        "// @js-string-literal \"hello, world\"",
+        "// @js-string-literal \"counting:\""
+      ]
+    },
+    "@js-string-pool-size": {
+      "category": "origin",
+      "namespace": "js",
+      "detail-format": "number",
+      "detail-required": true,
+      "meaning": "Total size in bytes of the JS string pool emitted in this module. Header-level annotation.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [
+        "nb2json"
+      ],
+      "examples": [
+        "// @js-string-pool-size 32"
+      ]
+    },
+    "@pipeline-emit": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "string",
+      "detail-required": true,
+      "meaning": "Records the pipeline tool and version that emitted this NB file. Provenance trail.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-04-15",
+      "consumed-by": [],
+      "examples": [
+        "// @pipeline-emit pars2nb v0.6"
+      ]
+    },
+    "@flow-node": {
+      "category": "origin",
+      "namespace": "flow",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Marks a flow_add_node call that creates a graph node. Detail describes the node concisely: <op> [const-value | \"from <source-expr>\"]. Producers and consumers use this to map between source expressions and graph topology.",
+      "introduced-by": "pars2flow",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @flow-node CONST 3",
+        "// @flow-node ADD from \"(a + b)\"",
+        "// @flow-node REG init=0"
+      ]
+    },
+    "@flow-edge": {
+      "category": "origin",
+      "namespace": "flow",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Marks a flow_add_edge call. Detail describes the connection: <src-node> \u2192 <dest-node>.<idx>.",
+      "introduced-by": "pars2flow",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @flow-edge n_three \u2192 n_add.in0",
+        "// @flow-edge n_reg \u2192 n_add.in1  (feedback)"
+      ]
+    },
+    "@flow-op": {
+      "category": "origin",
+      "namespace": "flow",
+      "detail-format": "enum",
+      "detail-required": true,
+      "meaning": "Specifies which OP_* this node uses. Same names as in flow_ops.nb. Useful for static analysis without re-walking the construction code.",
+      "introduced-by": "pars2flow",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "detail-values": [
+        "CONST",
+        "ADD",
+        "SUB",
+        "MUL",
+        "DIV",
+        "MOD",
+        "PRINT",
+        "AND",
+        "OR",
+        "XOR",
+        "SHL",
+        "SHR",
+        "EQ",
+        "NE",
+        "LT",
+        "GT",
+        "LE",
+        "GE",
+        "SELECT",
+        "DIVMOD",
+        "REG"
+      ],
+      "examples": [
+        "// @flow-op ADD",
+        "// @flow-op REG"
+      ]
+    },
+    "@flow-output": {
+      "category": "origin",
+      "namespace": "flow",
+      "detail-format": "var-name",
+      "detail-required": true,
+      "meaning": "Identifies the node holding the function's return value (or the node whose state is the observable output). Detail is the node variable name.",
+      "introduced-by": "pars2flow",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @flow-output n_mul",
+        "// @flow-output n_reg"
+      ]
+    },
+    "@source-expr": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Records the source-language expression that this NB or flow-graph fragment came from. Complements @source-line by giving the actual text, not just the location.",
+      "introduced-by": "pars2flow",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @source-expr (a + b) * 2",
+        "// @source-expr sum + i"
+      ]
+    },
+    "@author": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Who wrote this NB module. For hand-written modules, names the author (person or team). For compiler-produced modules, this is implicit (the compiler) and need not be set.",
+      "introduced-by": "hand-written",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @author neos-team",
+        "// @author claude-session-2026-05"
+      ]
+    },
+    "@since": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "When this NB module was first added. A date or version string. Records the historical anchor for provenance.",
+      "introduced-by": "hand-written",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @since 2026-04-20",
+        "// @since pipeline-1.16"
+      ]
+    },
+    "@purpose": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "A one-line description of what this NB module is for. Complements the standard `// description:` header by being Cas9-discoverable: tools indexing modules can find this without parsing module headers.",
+      "introduced-by": "hand-written",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [],
+      "examples": [
+        "// @purpose CPU register file \u2014 8 32-bit registers in module memory",
+        "// @purpose dataflow scheduler: fires nodes when inputs ready"
+      ]
+    },
+    "@json-key": {
+      "category": "origin",
+      "namespace": "general",
+      "detail-format": "free",
+      "detail-required": true,
+      "meaning": "Preserves the original key spelling from a JSON source file. nb2json reads these to reconstruct field names exactly as they appeared in the input.",
+      "introduced-by": "pars2nb",
+      "introduced-at": "2026-05-17",
+      "consumed-by": [
+        "nb2json"
+      ],
+      "examples": [
+        "// @json-key name",
+        "// @json-key total_count"
+      ]
+    }
+  }
+}

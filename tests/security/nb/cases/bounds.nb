@@ -1,0 +1,738 @@
+func m0 -> i32
+  push 65532
+  load
+end
+func s0
+  push 65532
+  push 77
+  store
+end
+func m1 -> i32
+  push 65532
+  load8
+end
+func s1
+  push 65532
+  push 77
+  store8
+end
+func m2 -> i32
+  push 65532
+  load16
+end
+func s2
+  push 65532
+  push 77
+  store16
+end
+func m3 -> i32
+  push 65532
+  fload
+  f2i
+end
+func s3
+  push 65532
+  push 77
+  fstore
+end
+func m4 -> i32
+  push 65532
+  load 1
+end
+func s4
+  push 65532
+  push 77
+  store 1
+end
+func m5 -> i32
+  push 65532
+  load 4
+end
+func s5
+  push 65532
+  push 77
+  store 4
+end
+func m6 -> i32
+  push 65532
+  load 65532
+end
+func s6
+  push 65532
+  push 77
+  store 65532
+end
+func m7 -> i32
+  push 65532
+  load 2147483647
+end
+func s7
+  push 65532
+  push 77
+  store 2147483647
+end
+func m8 -> i32
+  push 65532
+  load -4
+end
+func s8
+  push 65532
+  push 77
+  store -4
+end
+func m9 -> i32
+  push 65533
+  load
+end
+func s9
+  push 65533
+  push 77
+  store
+end
+func m10 -> i32
+  push 65533
+  load8
+end
+func s10
+  push 65533
+  push 77
+  store8
+end
+func m11 -> i32
+  push 65533
+  load16
+end
+func s11
+  push 65533
+  push 77
+  store16
+end
+func m12 -> i32
+  push 65533
+  fload
+  f2i
+end
+func s12
+  push 65533
+  push 77
+  fstore
+end
+func m13 -> i32
+  push 65533
+  load 1
+end
+func s13
+  push 65533
+  push 77
+  store 1
+end
+func m14 -> i32
+  push 65533
+  load 4
+end
+func s14
+  push 65533
+  push 77
+  store 4
+end
+func m15 -> i32
+  push 65533
+  load 65532
+end
+func s15
+  push 65533
+  push 77
+  store 65532
+end
+func m16 -> i32
+  push 65533
+  load 2147483647
+end
+func s16
+  push 65533
+  push 77
+  store 2147483647
+end
+func m17 -> i32
+  push 65533
+  load -4
+end
+func s17
+  push 65533
+  push 77
+  store -4
+end
+func m18 -> i32
+  push 65535
+  load
+end
+func s18
+  push 65535
+  push 77
+  store
+end
+func m19 -> i32
+  push 65535
+  load8
+end
+func s19
+  push 65535
+  push 77
+  store8
+end
+func m20 -> i32
+  push 65535
+  load16
+end
+func s20
+  push 65535
+  push 77
+  store16
+end
+func m21 -> i32
+  push 65535
+  fload
+  f2i
+end
+func s21
+  push 65535
+  push 77
+  fstore
+end
+func m22 -> i32
+  push 65535
+  load 1
+end
+func s22
+  push 65535
+  push 77
+  store 1
+end
+func m23 -> i32
+  push 65535
+  load 4
+end
+func s23
+  push 65535
+  push 77
+  store 4
+end
+func m24 -> i32
+  push 65535
+  load 65532
+end
+func s24
+  push 65535
+  push 77
+  store 65532
+end
+func m25 -> i32
+  push 65535
+  load 2147483647
+end
+func s25
+  push 65535
+  push 77
+  store 2147483647
+end
+func m26 -> i32
+  push 65535
+  load -4
+end
+func s26
+  push 65535
+  push 77
+  store -4
+end
+func m27 -> i32
+  push 65536
+  load
+end
+func s27
+  push 65536
+  push 77
+  store
+end
+func m28 -> i32
+  push 65536
+  load8
+end
+func s28
+  push 65536
+  push 77
+  store8
+end
+func m29 -> i32
+  push 65536
+  load16
+end
+func s29
+  push 65536
+  push 77
+  store16
+end
+func m30 -> i32
+  push 65536
+  fload
+  f2i
+end
+func s30
+  push 65536
+  push 77
+  fstore
+end
+func m31 -> i32
+  push 65536
+  load 1
+end
+func s31
+  push 65536
+  push 77
+  store 1
+end
+func m32 -> i32
+  push 65536
+  load 4
+end
+func s32
+  push 65536
+  push 77
+  store 4
+end
+func m33 -> i32
+  push 65536
+  load 65532
+end
+func s33
+  push 65536
+  push 77
+  store 65532
+end
+func m34 -> i32
+  push 65536
+  load 2147483647
+end
+func s34
+  push 65536
+  push 77
+  store 2147483647
+end
+func m35 -> i32
+  push 65536
+  load -4
+end
+func s35
+  push 65536
+  push 77
+  store -4
+end
+func m36 -> i32
+  push 4294967292
+  load
+end
+func s36
+  push 4294967292
+  push 77
+  store
+end
+func m37 -> i32
+  push 4294967292
+  load8
+end
+func s37
+  push 4294967292
+  push 77
+  store8
+end
+func m38 -> i32
+  push 4294967292
+  load16
+end
+func s38
+  push 4294967292
+  push 77
+  store16
+end
+func m39 -> i32
+  push 4294967292
+  fload
+  f2i
+end
+func s39
+  push 4294967292
+  push 77
+  fstore
+end
+func m40 -> i32
+  push 4294967292
+  load 1
+end
+func s40
+  push 4294967292
+  push 77
+  store 1
+end
+func m41 -> i32
+  push 4294967292
+  load 4
+end
+func s41
+  push 4294967292
+  push 77
+  store 4
+end
+func m42 -> i32
+  push 4294967292
+  load 65532
+end
+func s42
+  push 4294967292
+  push 77
+  store 65532
+end
+func m43 -> i32
+  push 4294967292
+  load 2147483647
+end
+func s43
+  push 4294967292
+  push 77
+  store 2147483647
+end
+func m44 -> i32
+  push 4294967292
+  load -4
+end
+func s44
+  push 4294967292
+  push 77
+  store -4
+end
+func m45 -> i32
+  push 4294967295
+  load
+end
+func s45
+  push 4294967295
+  push 77
+  store
+end
+func m46 -> i32
+  push 4294967295
+  load8
+end
+func s46
+  push 4294967295
+  push 77
+  store8
+end
+func m47 -> i32
+  push 4294967295
+  load16
+end
+func s47
+  push 4294967295
+  push 77
+  store16
+end
+func m48 -> i32
+  push 4294967295
+  fload
+  f2i
+end
+func s48
+  push 4294967295
+  push 77
+  fstore
+end
+func m49 -> i32
+  push 4294967295
+  load 1
+end
+func s49
+  push 4294967295
+  push 77
+  store 1
+end
+func m50 -> i32
+  push 4294967295
+  load 4
+end
+func s50
+  push 4294967295
+  push 77
+  store 4
+end
+func m51 -> i32
+  push 4294967295
+  load 65532
+end
+func s51
+  push 4294967295
+  push 77
+  store 65532
+end
+func m52 -> i32
+  push 4294967295
+  load 2147483647
+end
+func s52
+  push 4294967295
+  push 77
+  store 2147483647
+end
+func m53 -> i32
+  push 4294967295
+  load -4
+end
+func s53
+  push 4294967295
+  push 77
+  store -4
+end
+func m54 -> i32
+  push 2147483647
+  load
+end
+func s54
+  push 2147483647
+  push 77
+  store
+end
+func m55 -> i32
+  push 2147483647
+  load8
+end
+func s55
+  push 2147483647
+  push 77
+  store8
+end
+func m56 -> i32
+  push 2147483647
+  load16
+end
+func s56
+  push 2147483647
+  push 77
+  store16
+end
+func m57 -> i32
+  push 2147483647
+  fload
+  f2i
+end
+func s57
+  push 2147483647
+  push 77
+  fstore
+end
+func m58 -> i32
+  push 2147483647
+  load 1
+end
+func s58
+  push 2147483647
+  push 77
+  store 1
+end
+func m59 -> i32
+  push 2147483647
+  load 4
+end
+func s59
+  push 2147483647
+  push 77
+  store 4
+end
+func m60 -> i32
+  push 2147483647
+  load 65532
+end
+func s60
+  push 2147483647
+  push 77
+  store 65532
+end
+func m61 -> i32
+  push 2147483647
+  load 2147483647
+end
+func s61
+  push 2147483647
+  push 77
+  store 2147483647
+end
+func m62 -> i32
+  push 2147483647
+  load -4
+end
+func s62
+  push 2147483647
+  push 77
+  store -4
+end
+func m63 -> i32
+  push -1
+  load
+end
+func s63
+  push -1
+  push 77
+  store
+end
+func m64 -> i32
+  push -1
+  load8
+end
+func s64
+  push -1
+  push 77
+  store8
+end
+func m65 -> i32
+  push -1
+  load16
+end
+func s65
+  push -1
+  push 77
+  store16
+end
+func m66 -> i32
+  push -1
+  fload
+  f2i
+end
+func s66
+  push -1
+  push 77
+  fstore
+end
+func m67 -> i32
+  push -1
+  load 1
+end
+func s67
+  push -1
+  push 77
+  store 1
+end
+func m68 -> i32
+  push -1
+  load 4
+end
+func s68
+  push -1
+  push 77
+  store 4
+end
+func m69 -> i32
+  push -1
+  load 65532
+end
+func s69
+  push -1
+  push 77
+  store 65532
+end
+func m70 -> i32
+  push -1
+  load 2147483647
+end
+func s70
+  push -1
+  push 77
+  store 2147483647
+end
+func m71 -> i32
+  push -1
+  load -4
+end
+func s71
+  push -1
+  push 77
+  store -4
+end
+func m72 -> i32
+  push -4
+  load
+end
+func s72
+  push -4
+  push 77
+  store
+end
+func m73 -> i32
+  push -4
+  load8
+end
+func s73
+  push -4
+  push 77
+  store8
+end
+func m74 -> i32
+  push -4
+  load16
+end
+func s74
+  push -4
+  push 77
+  store16
+end
+func m75 -> i32
+  push -4
+  fload
+  f2i
+end
+func s75
+  push -4
+  push 77
+  fstore
+end
+func m76 -> i32
+  push -4
+  load 1
+end
+func s76
+  push -4
+  push 77
+  store 1
+end
+func m77 -> i32
+  push -4
+  load 4
+end
+func s77
+  push -4
+  push 77
+  store 4
+end
+func m78 -> i32
+  push -4
+  load 65532
+end
+func s78
+  push -4
+  push 77
+  store 65532
+end
+func m79 -> i32
+  push -4
+  load 2147483647
+end
+func s79
+  push -4
+  push 77
+  store 2147483647
+end
+func m80 -> i32
+  push -4
+  load -4
+end
+func s80
+  push -4
+  push 77
+  store -4
+end

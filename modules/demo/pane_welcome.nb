@@ -1,0 +1,131 @@
+// cas9: 1
+// name: pane_welcome
+// version: 1
+// category: document
+// description: a page in the Pane format, drawn by the pane module
+// format: pane
+// decoder: pane
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A page. This file has no code: its page is the data block `page`, one
+// statement per line, and the header names pane as the module that lays
+// it out and draws it. The format is in modules/shell/pane.nb.
+
+// data page
+//| rem The first page shown by the pane decoder: the parts it draws.
+//| col
+//|   pad 16
+//|   gap 10
+//|   fnt 28
+//|   fg 235 240 255
+//|   txt Pane on NEos
+//|   fnt 14
+//|   fg 170 190 220
+//|   txt A page is a module with no code. Its header says format: pane and decoder: pane, and its page is the block below, one statement per line. The pane module lays it out and draws it when its window opens.
+//|   div
+//|   fg 235 240 255
+//|   txt Rows share their width
+//|   fg 190 205 230
+//|   row
+//|     gap 8
+//|     box
+//|       bg 30 50 90
+//|       pad 6
+//|       txt one
+//|     end
+//|     box
+//|       bg 30 50 90
+//|       pad 6
+//|       txt two, with more words so that this one wraps onto a second line
+//|     end
+//|     box 120
+//|       bg 80 50 30
+//|       pad 6
+//|       txt a fixed 120
+//|     end
+//|   end
+//|   fg 235 240 255
+//|   txt Text wraps to the window
+//|   fg 190 205 230
+//|   txt Make the window narrower and every line of text breaks again between words; a word longer than a line, such as https://example.org/a/very/long/address/indeed, is broken inside.
+//|   row
+//|     gap 8
+//|     btn Save 1
+//|     btn Cancel 2
+//|   end
+//|   brd 60 80 110
+//|   lnk Pane in extra-ide extra-ide/PANE.md
+//|   fnt 12
+//|   fg 120 140 170
+//|   txt Not drawn yet: the controls (inp, tog, chk, sel, sld), tables as tables, and scripts. Links are drawn but not followed yet.
+//| end
+// end page
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 560                               
+// h: 420                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: page                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

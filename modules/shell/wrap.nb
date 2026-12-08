@@ -1,0 +1,537 @@
+// cas9: 1
+// name: wrap
+// version: 1
+// category: service
+// description: makes any file a module: text a document, a picture a picture module (its bytes as hex), so every file is .nb
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: wrap_init
+// budget: 2000000000
+// public: wrap_file wrap_init wrap_last
+// host:
+// extern i32 host_card_list(i32, i32, i32, i32)
+// extern i32 host_card_read(i32, i32, i32, i32, i32)
+// extern i32 host_card_append(i32, i32, i32, i32)
+// extern i32 host_card_delete(i32, i32)
+// extern i32 host_card_rescan()
+// extern i32 host_kmod_index(i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 filetypes_format(str, out, i32)
+// extern i32 desktop_open(str)
+// extern i32 doc_free_name(str, out, i32, out, i32)
+// extern void host_print_str(i32)
+//
+// ONE FILE TYPE (the person, 2026-12-01: "the pics and text become .nb,
+// one file type. Drop a .png on the desktop and it becomes a .nb with
+// PNG insides, same for all file types"). A file becomes a module:
+//   text (txt, md, csv ...)  a document: its lines are the data block
+//                            `text`, readable as they are on the card;
+//                            the window shows them, wrapped at words
+//   a picture (jpg, png)     header `format: jpeg` / `png` and the
+//                            decoder of the same name; the file's bytes
+//                            in the data block `image` as hexadecimal
+//                            text (as tools/png2nb.py makes them)
+// Which formats there are, and which extensions are which, is the table
+// in filetypes' footer (filetypes_format): a new type is a line there
+// and its decoder module.
+//
+// Where files come from:
+//   the card's DROP folder   put files there (from a computer); at the
+//                            next start each becomes a module, its icon
+//                            on the desktop, and the file leaves DROP
+//   a tap in the SD inspector  wrap_file(dir, name): the file stays
+//   a computer               tools/file2nb.py makes the same module
+//
+// The module file is written into MODULES a piece at a time
+// (host_card_append), never whole in memory: a photo's module is twice
+// the photo. Then the shell loads it (host_card_rescan). Its name is
+// the file's name, small letters, other characters _, and the date
+// after it if that name is taken (doc.nb's doc_free_name: the one place
+// for names; there are never two modules of one name). Footer: max_bytes (the largest file
+// made a module, default 8 MB; the watch's profile less).
+
+const S_ON 8
+const S_KIND 12
+const S_SIZE 16
+const S_OFF 20
+const S_LINE 24
+const NAMEB 64
+const MODB 128
+const FILEB 192
+const FMTB 224
+const DIRB 256
+const LISTB 288
+const NUMB 352
+const IN 1024
+const IN_MAX 4096
+const OUTB 8192
+const OUT_FLUSH 12288
+const OUT_END 24576
+
+string SELF "wrap"
+string CARD_DIR "MODULES"
+string DROP "DROP"
+string F_FORMAT "filetypes_format"
+string F_OPEN "desktop_open"
+string K_MAX "max_bytes"
+string HEX "0123456789abcdef"
+string H1 "// cas9: 1~// name: "
+string H2 "~// version: 1~// category: "
+string C_DOC "document"
+string C_PIC "picture"
+string H3 "~// description: "
+string D_TEXT " (text"
+string D_PIC " (a "
+string D_PIC2 " picture"
+string D_END " bytes), made a module from a file~// format: "
+string F_NB "nb"
+string H4 "~// decoder: "
+string DEC_K "kernel"
+string H5 "~// memory: 1~// init:~// public:~// host:~//~// A file made a module by wrap.nb: "
+string H6T "its text is the data block text,~// shown in its window.~~// data text~"
+string H6P "the file's bytes are the data~// block image, as hexadecimal text; the decoder in the header draws it.~~// data image~"
+string LP "//| "
+string F1T "// cas10: 1~// open: 0~// icon_show: 1~// view: show text~// data: text~// wrap: 1~// word_wrap: 1~// cursor: 0~// buttons: 0~"
+string F1P "// cas10: 1~// open: 0~// icon_show: 1~"
+string NB_EXT ".NB"
+string M_DROP "[wrap] made a module from DROP/"
+string M_ARROW " -> "
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func scpy -> i32
+  param d
+  param s
+  local n
+  block loop
+    get d  get n  add  get s  get n  add  load8  store8
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// ── the module file being written: OUTB, sent in pieces ──
+func flush
+  push S_ON  load
+  if
+    push CARD_DIR  push FILEB  push OUTB  push S_ON  load  call host_card_append  drop
+  end
+  push S_ON  push 0  store
+end
+
+func oc
+  param c
+  push OUTB  push S_ON  load  add  get c  store8
+  push S_ON  push S_ON  load  push 1  add  store
+  push S_ON  load  push OUT_FLUSH  ge
+  if
+    call flush
+  end
+end
+
+func os
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call oc
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+// a fixed piece of the module's text: each ~ a new line
+func oh
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  push 126  eq
+    if
+      push 10  call oc
+    else
+      get s  load8  call oc
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func onum
+  param v
+  get v  push 10  ge
+  if
+    get v  push 10  div_u  call onum
+  end
+  get v  push 10  rem_u  push 48  add  call oc
+end
+
+// ── names ──
+// the module's name from the file's: small letters and digits, other
+// characters _, no extension, at most 20; a letter first
+func mod_name
+  local i
+  local n
+  local c
+  block loop
+    get i  push 20  ge  branch 1
+    push NAMEB  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 46  eq  branch 1
+    get c  push 65  ge  get c  push 90  le  and
+    if
+      get c  push 32  add  set c
+    end
+    get c  push 97  ge  get c  push 122  le  and  get c  push 48  ge  get c  push 57  le  and  or  eqz
+    if
+      push 95  set c
+    end
+    get n  eqz  get c  push 97  lt  and
+    if
+      push MODB  push 102  store8
+      push 1  set n
+    end
+    push MODB  get n  add  get c  store8
+    get n  push 1  add  set n
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n  eqz
+  if
+    push MODB  push 102  store8
+    push 1  set n
+  end
+  push MODB  get n  add  push 0  store8
+end
+
+
+// ── the bodies ──
+// hex: 32 bytes a line, "//| " and 64 digits
+func body_hex -> i32
+  local k
+  local i
+  local b
+  local col
+  block loop
+    push DIRB  push NAMEB  push S_OFF  load  push IN  push IN_MAX  call host_card_read  set k
+    get k  push 0  le  branch 1
+    push 0  set i
+    block loop
+      get i  get k  ge  branch 1
+      get col  eqz
+      if
+        push LP  call os
+      end
+      push IN  get i  add  load8  set b
+      push HEX  get b  push 4  shr_u  add  load8  call oc
+      push HEX  get b  push 15  and  add  load8  call oc
+      get col  push 1  add  set col
+      get col  push 32  eq
+      if
+        push 10  call oc
+        push 0  set col
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push S_OFF  push S_OFF  load  get k  add  store
+    jump 0
+  end end
+  get col
+  if
+    push 10  call oc
+  end
+  get k  push 0  lt
+  if
+    push -1  return
+  end
+  push 0
+end
+
+// text: each line "//| " and the line, CR dropped
+func body_text -> i32
+  local k
+  local i
+  local b
+  local open
+  block loop
+    push DIRB  push NAMEB  push S_OFF  load  push IN  push IN_MAX  call host_card_read  set k
+    get k  push 0  le  branch 1
+    push 0  set i
+    block loop
+      get i  get k  ge  branch 1
+      push IN  get i  add  load8  set b
+      get open  eqz
+      if
+        push LP  call os
+        push 1  set open
+      end
+      get b  push 10  eq
+      if
+        push 10  call oc
+        push 0  set open
+      else
+        get b  push 13  ne
+        if
+          get b  call oc
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push S_OFF  push S_OFF  load  get k  add  store
+    jump 0
+  end end
+  get open
+  if
+    push 10  call oc
+  end
+  get k  push 0  lt
+  if
+    push -1  return
+  end
+  push 0
+end
+
+// the file's size: read to the end in pieces (FAT gives no size here)
+func file_size -> i32
+  local k
+  local n
+  block loop
+    push DIRB  push NAMEB  get n  push IN  push IN_MAX  call host_card_read  set k
+    get k  push 0  le  branch 1
+    get n  get k  add  set n
+    get n  push SELF  push K_MAX  push 8388608  call host_cas10_get  gt  branch 1
+    jump 0
+  end end
+  get k  push 0  lt  get n  eqz  and
+  if
+    push -1  return
+  end
+  get n
+end
+
+// make DIRB/NAMEB a module: 1 made and loaded (its name in MODB), 0 no
+// format for it, -1 it could not be (too big, unreadable, no room)
+func make -> i32
+  local kind
+  local r
+  push F_FORMAT  call host_providers  eqz
+  if
+    push 0  return
+  end
+  push NAMEB  push FMTB  push 24  call filetypes_format  set kind
+  get kind  push 0  le
+  if
+    push 0  return
+  end
+  push S_SIZE  call file_size  store
+  push S_SIZE  load  push 0  lt  push S_SIZE  load  push SELF  push K_MAX  push 8388608  call host_cas10_get  gt  or
+  if
+    push -1  return
+  end
+  call mod_name
+  push MODB  push MODB  push 64  push FILEB  push 32  call doc_free_name  eqz
+  if
+    push -1  return
+  end
+  push S_ON  push 0  store
+  push S_OFF  push 0  store
+  push H1  call oh  push MODB  call os
+  push H2  call oh
+  get kind  push 1  eq
+  if
+    push C_DOC  call os
+  else
+    push C_PIC  call os
+  end
+  push H3  call oh  push NAMEB  call os
+  get kind  push 1  eq
+  if
+    push D_TEXT  call os
+  else
+    push D_PIC  call os  push FMTB  call os  push D_PIC2  call os
+  end
+  push 44  call oc  push 32  call oc  push S_SIZE  load  call onum  push D_END  call oh
+  get kind  push 1  eq
+  if
+    push F_NB  call os  push H4  call oh  push DEC_K  call os
+    push H5  call oh  push H6T  call oh
+    call body_text  set r
+    push F1T  call oh
+  else
+    push FMTB  call os  push H4  call oh  push FMTB  call os
+    push H5  call oh  push H6P  call oh
+    call body_hex  set r
+    push F1P  call oh
+  end
+  call flush
+  get r  push 0  lt
+  if
+    // the file could not be read to its end: no half module left
+    push CARD_DIR  push FILEB  call host_card_delete  drop
+    push -1  return
+  end
+  call host_card_rescan  drop
+  push 1
+end
+
+// make the file DIR/NAME a module and open it: 1 done (wrap_last says
+// its name), 0 no format for its type, -1 failed
+export func wrap_file -> i32
+  param dir
+  param name
+  local r
+  push DIRB  get dir  call scpy  drop
+  push NAMEB  get name  call scpy  drop
+  call make  set r
+  get r  push 1  eq
+  if
+    push F_OPEN  call host_providers
+    if
+      push MODB  call desktop_open  drop
+    end
+  end
+  get r
+end
+
+// the name of the module made last
+export func wrap_last -> i32
+  param out
+  param max
+  local n
+  push MODB  call slen  set n
+  get n  get max  ge
+  if
+    get max  push 1  sub  set n
+  end
+  get out  push MODB  get n  call mcopy
+  get out  get n  add  push 0  store8
+  get n
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// at start: every file in DROP becomes a module and leaves DROP (only
+// if it was made one; others stay, and so does a file that failed)
+export func wrap_init
+  local i
+  local n
+  block loop
+    get i  push 200  ge  branch 1
+    push DROP  get i  push LISTB  push 60  call host_card_list  set n
+    get n  push 0  le  branch 1
+    push 0  set n
+    push LISTB  load8  push 102  eq
+    if
+      // "f NAME SIZE": the name
+      block loop
+        push LISTB  push 2  add  get n  add  load8  push 32  le  branch 1
+        push NAMEB  get n  add  push LISTB  push 2  add  get n  add  load8  store8
+        get n  push 1  add  set n
+        jump 0
+      end end
+      push NAMEB  get n  add  push 0  store8
+      push DIRB  push DROP  call scpy  drop
+      call make  push 1  eq
+      if
+        push DROP  push NAMEB  call host_card_delete  drop
+        push M_DROP  call host_print_str  push NAMEB  call host_print_str
+        push M_ARROW  call host_print_str  push MODB  call host_print_str
+        // the list moved up by one: the same index again
+        jump 2
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// max_bytes: 8388608                   

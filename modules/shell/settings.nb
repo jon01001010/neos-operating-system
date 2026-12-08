@@ -1,0 +1,1057 @@
+// cas9: 1
+// name: settings
+// version: 1
+// category: system
+// description: the shared defaults every module starts with
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: settings_tick
+// key: settings_key
+// click: settings_click
+// public: settings_tick settings_key settings_click
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 defaults_count()
+// extern i32 defaults_key(i32, out, i32)
+// extern i32 defaults_value(i32, out, i32)
+// extern void defaults_set(str, str)
+// extern void defaults_add(str, i32)
+// extern void host_cas10_default(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern void field_put(out, i32, str, i32, i32)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 desktop_open(str)
+//
+// There is no settings store. The settings are the defaults: the
+// parameters every module is given when it is registered, unless its
+// own file sets them. They are reached by function name only
+// (defaults_count, defaults_key, defaults_value, defaults_set,
+// defaults_add), wherever they are kept (the data block `defaults` of cas10.nb), and a
+// change is saved there. After a change every
+// module is offered the new default again; the ones that never chose
+// their own value follow at once, the others keep theirs.
+//
+//   Up/Down     select a parameter
+//   Left/Right  one less / one more, for a value that is one number
+//   Enter       edit the value: type (Backspace deletes), Enter
+//               accepts, Esc cancels. A value may hold several
+//               numbers, such as a colour: 16 18 26
+//
+// A window narrower than 36 characters (the watch, with larger text)
+// shows each value on the row under its name.
+//
+// It draws nothing: settings_tick writes the rows that fit the window
+// into the working block ~screen.
+//
+// THE FIRST PAGE (touch, the watch; clicks on the Pi): a few settings
+// that change what is seen, each a row with - and +:
+//     Text     -  16  +
+// tapped on - or + (Left/Right with the keys); then Wifi (opens its
+// window) and "All defaults" (the list above; its title line, or Esc,
+// comes back). The rows are this file's data block `quick`, one a line:
+//     module key min max step label
+// A label "Name|word" shows the word instead of 0 (Off after|never).
+// `*` as the module: every module with a window whose value is the one
+// shown (settings' own) follows; the ones that chose another keep it
+// (the clock's large face). The value is written into the modules'
+// footers, so it stays (screenfit sets its profile only when the screen
+// or the profile changes, not over this).
+
+const S_P 0
+const S_LS 4
+const S_COLS 8
+const S_LIM 12
+const S_ROWS 16
+const S_SEL 20
+const S_TOP 24
+const S_EDIT 28
+// the value typed is a field (field.nb edits it): 16 bytes before its
+// text at EBUF, the length (S_ELEN) first; FSHOW how it is shown
+const FLD 240
+const S_ELEN 240
+const FLD_N 96
+const FSHOW 20480
+const S_MODE 36
+const S_QSEL 40
+const S_NQ 44
+
+const NAME 64
+const KEYB 128
+const VALB 384
+const EBUF 256
+const EBUF_MAX 79
+const OUT 4096
+const OUT_MAX 16000
+// the quick rows: 64 bytes each, at most 12
+const QB 1024
+const QMAX 12
+const Q_MOD 0
+const Q_KEY 16
+const Q_MIN 32
+const Q_MAX 36
+const Q_STEP 40
+const Q_LBL 44
+const RAW 2048
+const RAW_MAX 1500
+const VIEWB 3600
+const NAME2 3700
+
+string SELF "settings"
+string EMPTY ""
+string BLOCK "~screen"
+string K_W "w"
+string K_H "h"
+string K_FONT "font_size"
+string T_TITLE "Settings: what every module starts with  "
+string T_OF "/"
+string T_BROWSE "Up/Down: select  Enter: edit  Left/Right: -/+"
+string T_EDIT "Type the value.  Enter: accept  Esc: cancel"
+string T_NONE "There are no defaults."
+string T_TITLE_S "Settings  "
+string T_BROWSE_S "Up/Down  Enter  -/+"
+string T_EDIT_S "Type. Enter/Esc"
+string B_QUICK "quick"
+string K_VIEW "view"
+string K_KBD "keyboard"
+string M_ALL "*"
+string M_WIFI "wifi"
+string T_QTITLE "Settings"
+string T_WIFI "Wifi"
+string T_ALL "All defaults"
+string T_BACK "< Settings"
+string T_MORE "  >"
+string T_BMINUS "[ - ]  "
+string T_BPLUS "  [ + ]"
+string T_BWIFI "[ Wifi ]"
+string T_BALL "[ All defaults ]"
+string T_BWIFI_C "[> Wifi ]"
+string T_BALL_C "[> All defaults ]"
+
+// ── writing the screen text ──────────────────────────────────────────
+// The text is built in OUT one character at a time. A line never grows
+// past the width of the window, so one line of text is one row.
+
+// the window's size in characters, from this module's own footer
+func begin
+  local w
+  local h
+  local k
+  // 0 is automatic: the size the desktop gives a window by default
+  push SELF  push K_W  push 0  call host_cas10_get  set w
+  get w  eqz
+  if
+    push 360  set w
+  end
+  push SELF  push K_H  push 0  call host_cas10_get  set h
+  get h  eqz
+  if
+    push 264  set h
+  end
+  push SELF  push K_FONT  push 8  call host_cas10_get  push 8  div  set k
+  get k  push 1  lt
+  if
+    push 1  set k
+  end
+  get w  push 28  sub  get k  push 8  mul  div  set w
+  get w  push 20  lt
+  if
+    push 20  set w
+  end
+  get w  push 200  gt
+  if
+    push 200  set w
+  end
+  get h  push 36  sub  get k  push 16  mul  div  set h
+  get h  push 5  lt
+  if
+    push 5  set h
+  end
+  push S_COLS  get w  store
+  push S_ROWS  get h  store
+  push S_P  push OUT  store
+  push S_LS  push OUT  store
+  push S_LIM  push OUT  push OUT_MAX  add  store
+end
+
+func ch
+  param c
+  push S_P  load  push S_LIM  load  ge
+  if
+    return
+  end
+  get c  push 10  ne  push S_P  load  push S_LS  load  sub  push S_COLS  load  ge  and
+  if
+    return
+  end
+  push S_P  load  get c  store8
+  push S_P  push S_P  load  push 1  add  store
+  get c  push 10  eq
+  if
+    push S_LS  push S_P  load  store
+  end
+end
+
+func str
+  param a
+  local c
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    get c  call ch
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+func num
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    push 45  call ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  get started  or  get div  push 1  eq  or
+    if
+      get d  push 48  add  call ch
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+end
+
+// spaces up to column `col` of the current line
+func pad
+  param col
+  local cur
+  push S_P  load  push S_LS  load  sub  set cur
+  block loop
+    get cur  get col  ge  branch 1
+    push 32  call ch
+    get cur  push 1  add  set cur
+    jump 0
+  end end
+end
+
+// hand the finished text to the kernel as the working block
+func finish
+  local n
+  push S_P  load  push OUT  sub  set n
+  get n  push 0  gt
+  if
+    push S_P  load  push 1  sub  load8  push 10  eq
+    if
+      get n  push 1  sub  set n
+    end
+  end
+  push SELF  push BLOCK  push OUT  get n  call host_data_write  drop
+end
+
+// ── changing a default ───────────────────────────────────────────────
+func is_num -> i32
+  param a
+  local i
+  local c
+  local r
+  get a  load8  push 45  eq
+  if
+    push 1  set i
+  end
+  get a  get i  add  load8  eqz
+  if
+    push 0  return
+  end
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 48  lt  get c  push 57  gt  or
+    if
+      push 0  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// Offer the parameter's new value to every module. host_cas10_default
+// changes only the ones that have it as a default, and saves nothing.
+func spread
+  param key
+  local n
+  local i
+  local l
+  push VALB  push 0  store8
+  push S_SEL  load  push VALB  push 100  call defaults_value  drop
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push NAME  push 60  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAME  get l  add  push 0  store8
+      push NAME  get key  push VALB  call host_cas10_default
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func imin_s -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+func imax_s -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+// ── the first page ──────────────────────────────────────────────────
+func sequal -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// a number from text at a (digits, a minus first)
+func atoi -> i32
+  param a
+  local v
+  local neg
+  local c
+  get a  load8  push 45  eq
+  if
+    push 1  set neg
+    get a  push 1  add  set a
+  end
+  block loop
+    get a  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get v  push 10  mul  get c  push 48  sub  add  set v
+    get a  push 1  add  set a
+    jump 0
+  end end
+  get neg
+  if
+    push 0  get v  sub  return
+  end
+  get v
+end
+
+// the next word of RAW from i into d (at most m-1 bytes); where it ended
+func word -> i32
+  param i
+  param e
+  param d
+  param m
+  local n
+  block loop
+    get i  get e  ge  branch 1
+    push RAW  get i  add  load8  push 32  ne  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  block loop
+    get i  get e  ge  branch 1
+    push RAW  get i  add  load8  push 32  eq  branch 1
+    get n  get m  push 1  sub  lt
+    if
+      get d  get n  add  push RAW  get i  add  load8  store8
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get d  get n  add  push 0  store8
+  get i
+end
+
+// the block `quick` into QB; how many rows
+func quick_load -> i32
+  local n
+  local i
+  local s
+  local e
+  local q
+  local c
+  push SELF  push B_QUICK  push RAW  push RAW_MAX  call host_data_read  set n
+  push S_NQ  push 0  store
+  get n  push 0  le
+  if
+    push 0  return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get i  set s
+    block loop
+      get i  get n  ge  branch 1
+      push RAW  get i  add  load8  push 10  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get i  set e
+    get i  push 1  add  set i
+    // a line of notes (#) or an empty one is skipped
+    push RAW  get s  add  load8  set c
+    get e  get s  gt  get c  push 35  ne  and  push S_NQ  load  push QMAX  lt  and
+    if
+      push QB  push S_NQ  load  push 64  mul  add  set q
+      get s  get e  get q  push Q_MOD  add  push 16  call word  set s
+      get s  get e  get q  push Q_KEY  add  push 16  call word  set s
+      get s  get e  push VALB  push 12  call word  set s
+      get q  push Q_MIN  add  push VALB  call atoi  store
+      get s  get e  push VALB  push 12  call word  set s
+      get q  push Q_MAX  add  push VALB  call atoi  store
+      get s  get e  push VALB  push 12  call word  set s
+      get q  push Q_STEP  add  push VALB  call atoi  push 1  call imax_s  store
+      // the label: the rest of the line
+      block loop
+        get s  get e  ge  branch 1
+        push RAW  get s  add  load8  push 32  ne  branch 1
+        get s  push 1  add  set s
+        jump 0
+      end end
+      push 0  set c
+      block loop
+        get s  get e  ge  branch 1
+        get c  push 19  ge  branch 1
+        get q  push Q_LBL  add  get c  add  push RAW  get s  add  load8  store8
+        get c  push 1  add  set c
+        get s  push 1  add  set s
+        jump 0
+      end end
+      get q  push Q_LBL  add  get c  add  push 0  store8
+      push S_NQ  push S_NQ  load  push 1  add  store
+    end
+    jump 0
+  end end
+  push S_NQ  load
+end
+
+// the module a row reads its value from: settings' own for `*`
+func q_from -> i32
+  param q
+  get q  push Q_MOD  add  push M_ALL  call sequal
+  if
+    push SELF  return
+  end
+  get q  push Q_MOD  add
+end
+
+// a row's label up to a | (what follows it is the word for 0)
+func lbl_put
+  param q
+  local a
+  local c
+  get q  push Q_LBL  add  set a
+  block loop
+    get a  load8  set c
+    get c  eqz  get c  push 124  eq  or  branch 1
+    get c  call ch
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+// the word after | in a row's label, or 0 if there is none
+func lbl_zero -> i32
+  param q
+  local a
+  get q  push Q_LBL  add  set a
+  block loop
+    get a  load8  eqz  branch 1
+    get a  load8  push 124  eq
+    if
+      get a  push 1  add  return
+    end
+    get a  push 1  add  set a
+    jump 0
+  end end
+  push 0
+end
+
+func q_value -> i32
+  param q
+  get q  call q_from  get q  push Q_KEY  add  get q  push Q_MIN  add  load  call host_cas10_get
+end
+
+// row q one step d (-1 or 1), kept within min..max
+func q_step
+  param q
+  param d
+  local old
+  local v
+  local n
+  local i
+  local l
+  get q  call q_value  set old
+  get old  get d  get q  push Q_STEP  add  load  mul  add  set v
+  get v  get q  push Q_MIN  add  load  lt
+  if
+    get q  push Q_MIN  add  load  set v
+  end
+  get v  get q  push Q_MAX  add  load  gt
+  if
+    get q  push Q_MAX  add  load  set v
+  end
+  get v  get old  eq
+  if
+    return
+  end
+  get q  push Q_MOD  add  push M_ALL  call sequal  eqz
+  if
+    get q  push Q_MOD  add  get q  push Q_KEY  add  get v  call host_cas10_set
+    return
+  end
+  // every module with a window that has the value shown follows
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push NAME2  push 60  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAME2  get l  add  push 0  store8
+      push VIEWB  push 0  store8
+      push NAME2  push K_VIEW  push VIEWB  push 60  call host_cas10_str  push 0  gt
+      push NAME2  get q  push Q_KEY  add  push -9999  call host_cas10_get  get old  eq  and
+      if
+        push NAME2  get q  push Q_KEY  add  get v  call host_cas10_set
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the first page's text: the title, the rows, Wifi, All defaults
+func quick_tick
+  local n
+  local i
+  local q
+  local sel
+  call quick_load  set n
+  push S_QSEL  load  set sel
+  get sel  get n  push 2  add  ge
+  if
+    get n  push 1  add  set sel
+  end
+  get sel  push 0  lt
+  if
+    push 0  set sel
+  end
+  push S_QSEL  get sel  store
+  // line 0 the title; each setting its name (1+2i), then a row of
+  // buttons (2+2i): [ - ] value [ + ]; then [ Wifi ] and [ All defaults ]
+  // (winedit draws a line starting with [ as buttons, a finger's size)
+  push T_QTITLE  call str
+  block loop
+    get i  get n  ge  branch 1
+    push QB  get i  push 64  mul  add  set q
+    push 10  call ch
+    get i  get sel  eq
+    if
+      push 62  call ch
+    else
+      push 32  call ch
+    end
+    push 32  call ch
+    get q  call lbl_put
+    push 10  call ch
+    push T_BMINUS  call str
+    // a label "Name|word": the word is shown for 0 (Off after|never)
+    get q  call q_value  eqz  get q  call lbl_zero  push 0  ne  and
+    if
+      get q  call lbl_zero  call str
+    else
+      get q  call q_value  call num
+    end
+    push T_BPLUS  call str
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 10  call ch
+  get sel  get n  eq
+  if
+    push T_BWIFI_C  call str
+  else
+    push T_BWIFI  call str
+  end
+  push 10  call ch
+  get sel  get n  push 1  add  eq
+  if
+    push T_BALL_C  call str
+  else
+    push T_BALL  call str
+  end
+  call finish
+end
+
+// row r of the first page chosen (Enter, or a tap away from - and +)
+func quick_pick
+  param r
+  local n
+  push S_NQ  load  set n
+  get r  get n  eq
+  if
+    push M_WIFI  call desktop_open  drop
+    return
+  end
+  get r  get n  push 1  add  eq
+  if
+    push S_MODE  push 1  store
+  end
+end
+
+// a tap on the first page: line 1+2i a setting's name (chooses it),
+// 2+2i its buttons (col: 0 the -, 1 the value, 2 the +), then Wifi, All
+func quick_click
+  param col
+  param row
+  local n
+  local r
+  push S_NQ  load  set n
+  get row  push 1  sub  set r
+  get r  push 0  ge  get r  get n  push 2  mul  lt  and
+  if
+    push S_QSEL  get r  push 2  div  store
+    get r  push 2  mod  push 1  eq
+    if
+      get col  eqz
+      if
+        push QB  get r  push 2  div  push 64  mul  add  push -1  call q_step
+      end
+      get col  push 2  eq
+      if
+        push QB  get r  push 2  div  push 64  mul  add  push 1  call q_step
+      end
+    end
+    return
+  end
+  get r  get n  push 2  mul  eq
+  if
+    push S_QSEL  get n  store
+    get n  call quick_pick
+    return
+  end
+  get r  get n  push 2  mul  push 1  add  eq
+  if
+    push S_QSEL  get n  push 1  add  store
+    get n  push 1  add  call quick_pick
+  end
+end
+
+// A click on a line of the window (row 0 the first).
+export func settings_click
+  param col
+  param row
+  local sel
+  push S_MODE  load  eqz
+  if
+    get col  get row  call quick_click
+    return
+  end
+  // the list: the title goes back; a row chooses its parameter; the
+  // chosen one tapped again is edited (the keyboard comes up)
+  get row  eqz
+  if
+    push S_MODE  push 0  store
+    push S_EDIT  push 0  store
+    push SELF  push K_KBD  push 0  call host_cas10_set
+    return
+  end
+  get row  push 2  lt
+  if
+    return
+  end
+  push S_COLS  load  push 36  lt
+  if
+    get row  push 2  sub  push 2  div  push S_TOP  load  add  set sel
+  else
+    get row  push 2  sub  push S_TOP  load  add  set sel
+  end
+  get sel  push S_SEL  load  eq  push S_EDIT  load  eqz  and
+  if
+    push 13  call settings_key  drop
+    return
+  end
+  push S_SEL  get sel  store
+end
+
+// ── the list ─────────────────────────────────────────────────────────
+// Called before each paint.
+export func settings_tick
+  local e
+  local n
+  local body
+  local sel
+  local top
+  local i
+  local narrow
+  call begin
+  // typing a value takes the keyboard (a touch screen's desktop shows it)
+  push SELF  push K_KBD  push 0  call host_cas10_get  push S_EDIT  load  push 0  ne  ne
+  if
+    push SELF  push K_KBD  push S_EDIT  load  push 0  ne  call host_cas10_set
+  end
+  push S_MODE  load  eqz
+  if
+    call quick_tick
+    return
+  end
+  // a narrow window (under 36 characters: the watch) puts each value
+  // on the row under its name, and says less in the two top rows
+  push S_COLS  load  push 36  lt  set narrow
+  call defaults_count  set n
+  get n  push 1  lt
+  if
+    push T_NONE  call str
+    call finish
+    return
+  end
+  // every row is written: the window scrolls (the scroller, as every
+  // window: finger, wheel, bar), and the chosen row (the line starting
+  // with >, footer chosen_line) is kept in view by winedit
+  get n  set body
+  push S_SEL  load  set sel
+  get sel  get n  ge
+  if
+    get n  push 1  sub  set sel
+  end
+  get sel  push 0  lt
+  if
+    push 0  set sel
+  end
+  push S_SEL  get sel  store
+  push 0  set top
+  push S_TOP  get top  store
+
+  get narrow
+  if
+    push T_BACK  call str
+    push 32  call ch
+  else
+    push T_TITLE  call str
+  end
+  get sel  push 1  add  call num
+  push T_OF  call str
+  get n  call num
+  push 10  call ch
+  push S_EDIT  load
+  if
+    get narrow
+    if
+      push T_EDIT_S  call str
+    else
+      push T_EDIT  call str
+    end
+  else
+    get narrow
+    if
+      push T_BROWSE_S  call str
+    else
+      push T_BROWSE  call str
+    end
+  end
+  get top  set i
+  block loop
+    get i  get n  ge  branch 1
+    get i  get top  sub  get body  ge  branch 1
+    push 10  call ch
+    push KEYB  push 0  store8
+    push VALB  push 0  store8
+    get i  push KEYB  push 60  call defaults_key  drop
+    get i  push VALB  push 100  call defaults_value  drop
+    get i  get sel  eq
+    if
+      push 62  call ch
+    else
+      push 32  call ch
+    end
+    push 32  call ch
+    push KEYB  call str
+    get narrow
+    if
+      push 10  call ch
+      push 4  call pad
+    else
+      push 17  call pad
+      push 32  call ch
+    end
+    get i  get sel  eq  push S_EDIT  load  and
+    if
+      // the value being typed, with a cursor
+      push 91  call ch
+      push FLD  push FLD_N  push FSHOW  push 120  push 0  call field_show  drop
+      push FSHOW  set e
+      block loop
+        get e  load8  eqz  branch 1
+        get e  load8  call ch
+        get e  push 1  add  set e
+        jump 0
+      end end
+      push 93  call ch
+    else
+      push VALB  call str
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call finish
+end
+
+// A key typed in the window.
+export func settings_key -> i32
+  param k
+  local r
+  local n
+  local sel
+  local e
+  local d
+  push S_MODE  load  eqz
+  if
+    // the first page: Up/Down a row, Left/Right - and +, Enter opens
+    // the rows and the two buttons are a list (the list module's keys)
+    push S_QSEL  load  set sel
+    get sel  push S_NQ  load  push 2  add  get k  call list_key  set r
+    get r  push 0  ge
+    if
+      push S_QSEL  get r  store
+    end
+    get sel  push S_NQ  load  lt
+    if
+      get k  push 3  eq
+      if
+        push QB  get sel  push 64  mul  add  push 1  call q_step
+      end
+      get k  push 4  eq
+      if
+        push QB  get sel  push 64  mul  add  push -1  call q_step
+      end
+    end
+    get r  push -2  eq
+    if
+      get sel  call quick_pick
+    end
+    push 1  return
+  end
+  get k  push 27  eq  push S_EDIT  load  eqz  and
+  if
+    push S_MODE  push 0  store
+    push 1  return
+  end
+  call defaults_count  set n
+  get n  push 1  lt
+  if
+    push 0  return
+  end
+  push S_SEL  load  set sel
+  push S_ELEN  load  set e
+
+  push S_EDIT  load
+  if
+    // the typing is the field module's; Enter accepts, Esc cancels
+    push FLD  push FLD_N  push FLD  push FLD_N  get k  call field_key  set r
+    get r  push 3  eq
+    if
+      push S_EDIT  push 0  store
+      push 1  return
+    end
+    get r  push 2  eq
+    if
+      push S_ELEN  load  set e
+      // drop spaces at the end; an empty value changes nothing
+      block loop
+        get e  push 1  lt  branch 1
+        push EBUF  get e  add  push 1  sub  load8  push 32  ne  branch 1
+        get e  push 1  sub  set e
+        jump 0
+      end end
+      push EBUF  get e  add  push 0  store8
+      get e  push 0  gt
+      if
+        push KEYB  push 0  store8
+        get sel  push KEYB  push 60  call defaults_key  drop
+        push KEYB  push EBUF  call defaults_set
+        push KEYB  call spread
+      end
+      push S_EDIT  push 0  store
+      push 1  return
+    end
+    push 1  return
+  end
+
+  // the list's keys are the list module's (Up/Down, Home/End, pages);
+  // Enter edits the chosen value
+  get sel  get n  get k  call list_key  set r
+  get r  push 0  ge
+  if
+    push S_SEL  get r  store
+  end
+  get r  push -2  eq
+  if
+    // start from the value as it is
+    push FLD  push FLD_N  push EMPTY  push EBUF_MAX  push 0  call field_put
+    get sel  push EBUF  push 80  call defaults_value  set e
+    get e  push 0  lt
+    if
+      push 0  set e
+    end
+    get e  push EBUF_MAX  call imin_s  set e
+    push EBUF  get e  add  push 0  store8
+    push S_ELEN  get e  store
+    push S_ELEN  push 4  add  get e  store
+    push S_EDIT  push 1  store
+  end
+  get k  push 3  eq
+  if
+    push 1  set d
+  end
+  get k  push 4  eq
+  if
+    push -1  set d
+  end
+  get d
+  if
+    push KEYB  push 0  store8
+    push VALB  push 0  store8
+    get sel  push KEYB  push 60  call defaults_key  drop
+    get sel  push VALB  push 100  call defaults_value  drop
+    push VALB  call is_num
+    if
+      push KEYB  get d  call defaults_add
+      push KEYB  call spread
+    end
+  end
+  push 1
+end
+
+// data quick
+//| # module key min max step label (see THE FIRST PAGE above)
+//| # labels at most 9 characters (the watch: about 20 a line)
+//| * font_size 8 32 8 Text
+//| keyboard height 40 80 2 Keyboard
+//| keyboard font_size 8 32 8 Key text
+//| icon icon_scale 50 300 5 Icons
+//| taskbar font_size 8 24 8 Bar text
+//| power bright 10 100 5 Bright
+//| power dim_after 0 120 5 Dim after|never
+//| power off_after 0 600 10 Off after|never
+//| ramload disk 0 1 1 Park apps
+// end quick
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 440                               
+// h: 380                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data: quick                          
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// keyboard: 0                          
+// chosen_line: 1                       
+// park: 1                              

@@ -1,0 +1,125 @@
+// cas9: 1
+// name: zlib_test
+// version: 2
+// category: test
+// description: checks the zlib module; zlib_run_test returns 1 when it works
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: zlib_run_test
+// host:
+// extern void df_set_in_byte(i32, i32)
+// extern void df_init_in(i32)
+// extern i32 df_out_byte(i32)
+// extern i32 zlib_inflate(i32)
+//
+// The zlib stream of "hello" (789ccb48cdc9c90700062c0215) must unpack to those
+// five letters, and the same stream with its checksum changed must be
+// refused with -12.
+
+export func zlib_run_test -> i32
+  push 0  push 120  call df_set_in_byte
+  push 1  push 156  call df_set_in_byte
+  push 2  push 203  call df_set_in_byte
+  push 3  push 72  call df_set_in_byte
+  push 4  push 205  call df_set_in_byte
+  push 5  push 201  call df_set_in_byte
+  push 6  push 201  call df_set_in_byte
+  push 7  push 7  call df_set_in_byte
+  push 8  push 0  call df_set_in_byte
+  push 9  push 6  call df_set_in_byte
+  push 10  push 44  call df_set_in_byte
+  push 11  push 2  call df_set_in_byte
+  push 12  push 21  call df_set_in_byte
+  push 13  call df_init_in
+  push 13  call zlib_inflate  push 5  ne
+  if
+    push 0
+    return
+  end
+  push 0  call df_out_byte  push 104  ne
+  if
+    push 0
+    return
+  end
+  push 4  call df_out_byte  push 111  ne
+  if
+    push 0
+    return
+  end
+  push 12  push 20  call df_set_in_byte
+  push 13  call df_init_in
+  push 13  call zlib_inflate  push -12  ne
+  if
+    push 0
+    return
+  end
+  push 1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

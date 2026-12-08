@@ -1,0 +1,103 @@
+// cas9: 1
+// name: bootspeed
+// version: 0
+// category: stub
+// description: a faster boot: where the time goes, and the card and update merge made quicker
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Boot speed
+//| Measured on the 3B+ (2026-11-24): 13-15 s a normal boot,
+//| about 40 s the first boot after an update.
+//|
+//| 1 a boot timeline: how long each phase took (card, loading
+//|   and compiling the modules, the desktop), in sysinfo
+//| 2 the SD card on SDHOST runs at a careful 12.5 MHz (1 MB in
+//|   453 ms, EMMC did it in 94 ms): try 25 MHz, checked with a
+//|   read and write test first
+//| 3 the update merge reads and writes every module in update/;
+//|   skip one that is the same as the card's, and copy a large
+//|   unchanged data block across without rewriting it (the
+//|   1.3 MB wifi firmware module)
+//| 4 a module is read whole at boot even when its large blocks
+//|   stay on the card: read only its code and footer
+//| 5 compiling to native code at every boot: keep the compiled
+//|   code, or compile a module the first time it is called
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Boot speed: a timeline, a faster card clock, a quicker update merge

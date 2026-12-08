@@ -1,0 +1,886 @@
+// cas9: 1
+// name: example_strdemo
+// version: 1
+// category: example
+// description: String Demo - strcmp, strlen, substr
+// format: nb
+// decoder: kernel
+// init: example_strdemo__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named strdemo.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_stroke(i32)
+// extern void host_audio_beep(i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// extern i32 host_time_ms()
+// memory: 0002
+
+global cursor f32 0
+global matched f32 0
+global wrong f32 0
+global hints f32 0
+
+global example_strdemo__ran 0
+export func example_strdemo__globals_init
+ pushf 0 global_set cursor pushf 0 global_set matched pushf 0 global_set wrong pushf 0 global_set hints
+end
+
+export func example_strdemo_init
+ push 0 pushf 10 call _an push 1 pushf 10 call _an push 2 pushf 20 call _an push 3 pushf 10 call _an push 0 pushf 0 pushf 87 call _as push 0 pushf 1 pushf 65 call _as
+ push 0 pushf 2 pushf 83 call _as push 0 pushf 3 pushf 77 call _as push 0 pushf 4 pushf 0 call _as push 2 pushf 0 pushf 83 call _as push 2 pushf 1 pushf 80 call _as
+ push 2 pushf 2 pushf 69 call _as push 2 pushf 3 pushf 76 call _as push 2 pushf 4 pushf 76 call _as push 2 pushf 5 pushf 32 call _as push 2 pushf 6 pushf 73 call _as
+ push 2 pushf 7 pushf 84 call _as push 2 pushf 8 pushf 0 call _as
+local i f32
+ pushf 0 set i block loop get i pushf 10 flt eqz branch 1 push 1 get i pushf 0 call _as push 3 get i pushf 0 call _as get i pushf 1 fadd set i jump 0 end
+ end
+end
+
+export func example_strdemo_tick
+  global_get example_strdemo__ran
+  eqz
+  if
+  push 1
+  global_set example_strdemo__ran
+  call example_strdemo_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H pushf 12 pushf 12 pushf 28 call _fi pushf 0 pushf 0 get W get H call _rc pushf 40 pushf 90 pushf 65 call _hs push 2 get W pushf 2 fdiv pushf 50
+ fsub f2i push 35 call _dt
+local slen f32
+ push 0 call _sl set slen pushf 140 pushf 140 pushf 170 call _fi
+local _a
+
+local _b
+ push 20 set _a push 70 set _b get _a get _b push 72 call _ch get _a push 10 add get _b push 73 call _ch get _a push 20 add get _b push 78 call _ch get _a
+ push 30 add get _b push 84 call _ch get _a push 40 add get _b push 58 call _ch get _a push 50 add get _b push 32 call _ch push 80 push 70 push 8 sub get slen
+ call _nf call _ff call host_draw_str push 100 set _a push 70 set _b get _a get _b push 32 call _ch get _a push 10 add get _b push 108 call _ch get _a push 20 add get _b
+ push 101 call _ch get _a push 30 add get _b push 116 call _ch get _a push 40 add get _b push 116 call _ch get _a push 50 add get _b push 101 call _ch get _a push 60
+ add get _b push 114 call _ch get _a push 70 add get _b push 115 call _ch
+local i f32
+ pushf 0 set i block loop get i get slen flt eqz branch 1 pushf 30 pushf 30 pushf 50 call _fi get W pushf 2 fdiv get slen pushf 28 fmul fsub get i pushf 56 fmul fadd pushf 100
+ pushf 48 pushf 56 call _rc get i global_get cursor feq global_get matched pushf 0 feq and if pushf 30 pushf 80 pushf 55 call _hs else pushf 60 pushf 60 pushf 90 call _fi end push 2
+ call _rf call host_draw_stroke
+local bx f32
+ get W pushf 2 fdiv get slen pushf 28 fmul fsub get i pushf 56 fmul fadd set bx get bx pushf 100 get bx pushf 48 fadd pushf 100 call _li get bx pushf 156 get bx pushf 48
+ fadd pushf 156 call _li get bx pushf 100 get bx pushf 156 call _li get bx pushf 48 fadd pushf 100 get bx pushf 48 fadd pushf 156 call _li push 1 call _rf call host_draw_stroke
+local ch f32
+ push 1 get i call _ag set ch get ch pushf 0 fgt if pushf 255 pushf 255 pushf 255 call _fi get bx pushf 18 fadd f2i set _a push 135 set _b get _a get _b get ch
+ f2i call _ch end get i pushf 1 fadd set i jump 0 end end
+local row f32
+ pushf 0 set row block loop get row pushf 2 flt eqz branch 1
+local c f32
+ pushf 0 set c block loop get c pushf 13 flt eqz branch 1
+local idx f32
+ get row pushf 13 fmul get c fadd set idx get idx pushf 26 flt if pushf 65 get idx fadd set ch
+local bx2 f32
+ get W pushf 2 fdiv pushf 13 pushf 22 fmul fsub get c pushf 44 fmul fadd get row pushf 22 fmul fadd set bx2
+local by f32
+ pushf 190 get row pushf 50 fmul fadd set by get idx pushf 14 fmul pushf 50 pushf 30 call _hs get bx2 get by pushf 38 pushf 40 call _rc get idx pushf 14 fmul pushf 70 pushf 65
+ call _hs get bx2 pushf 14 fadd f2i set _a get by pushf 25 fadd f2i set _b get _a get _b get ch f2i call _ch get bx2 get by pushf 38 pushf 40 call _pr pushf 0 fne
+ if global_get cursor get slen flt global_get matched pushf 0 feq and if push 1 global_get cursor get ch call _as global_get cursor pushf 1 fadd global_set cursor push 440 push 30 call _rf call host_audio_beep end
+ end end get c pushf 1 fadd set c jump 0 end end get row pushf 1 fadd set row jump 0 end end
+local cbx f32
+ get W pushf 2 fdiv pushf 60 fsub set cbx
+local cby f32
+ pushf 310 set cby pushf 200 pushf 70 pushf 40 call _hs get cbx get cby pushf 120 pushf 40 call _rc pushf 255 pushf 255 pushf 255 call _fi get cbx pushf 25 fadd f2i set _a get cby
+ pushf 25 fadd f2i set _b get _a get _b push 67 call _ch get _a push 10 add get _b push 72 call _ch get _a push 20 add get _b push 69 call _ch get _a push 30
+ add get _b push 67 call _ch get _a push 40 add get _b push 75 call _ch get cbx get cby pushf 120 pushf 40 call _pr pushf 0 fne if global_get cursor pushf 0 fgt if
+local eq f32
+ push 0 push 1 call _sc set eq get eq pushf 0 fne if pushf 1 global_set matched pushf 0 global_set wrong push 880 push 150 call _rf call host_audio_beep else pushf 1 global_set wrong global_get hints pushf 1 fadd
+ global_set hints global_get hints get slen flt if push 0 push 3 pushf 0 global_get hints call _ss push 3 global_get hints pushf 0 call _as end push 200 push 200 call _rf call host_audio_beep end end end
+local clx f32
+ get W pushf 2 fdiv pushf 60 fsub set clx
+local cly f32
+ pushf 360 set cly pushf 60 pushf 60 pushf 80 call _fi get clx get cly pushf 120 pushf 35 call _rc pushf 200 pushf 200 pushf 220 call _fi get clx pushf 22 fadd f2i set _a get cly
+ pushf 22 fadd f2i set _b get _a get _b push 67 call _ch get _a push 10 add get _b push 76 call _ch get _a push 20 add get _b push 69 call _ch get _a push 30
+ add get _b push 65 call _ch get _a push 40 add get _b push 82 call _ch get clx get cly pushf 120 pushf 35 call _pr pushf 0 fne if pushf 0 global_set cursor pushf 0 global_set matched
+ pushf 0 global_set wrong pushf 0 set i block loop get i pushf 10 flt eqz branch 1 push 1 get i pushf 0 call _as get i pushf 1 fadd set i jump 0 end end push 330 push 30
+ call _rf call host_audio_beep end global_get matched pushf 1 feq if pushf 120 pushf 80 pushf 60 call _hs get W pushf 2 fdiv pushf 40 fsub f2i set _a get cly pushf 55 fadd f2i set _b get _a
+ get _b push 67 call _ch get _a push 10 add get _b push 79 call _ch get _a push 20 add get _b push 82 call _ch get _a push 30 add get _b push 82 call _ch get _a
+ push 40 add get _b push 69 call _ch get _a push 50 add get _b push 67 call _ch get _a push 60 add get _b push 84 call _ch get _a push 70 add get _b push 33
+ call _ch end global_get wrong pushf 1 feq if pushf 0 pushf 80 pushf 55 call _hs get W pushf 2 fdiv pushf 40 fsub f2i set _a get cly pushf 55 fadd f2i set _b get _a get _b
+ push 84 call _ch get _a push 10 add get _b push 82 call _ch get _a push 20 add get _b push 89 call _ch get _a push 30 add get _b push 32 call _ch get _a push 40
+ add get _b push 65 call _ch get _a push 50 add get _b push 71 call _ch get _a push 60 add get _b push 65 call _ch get _a push 70 add get _b push 73 call _ch
+ get _a push 80 add get _b push 78 call _ch end pushf 80 pushf 80 pushf 110 call _fi push 20 set _a get cly pushf 90 fadd f2i set _b get _a get _b push 72 call _ch
+ get _a push 10 add get _b push 73 call _ch get _a push 20 add get _b push 78 call _ch get _a push 30 add get _b push 84 call _ch get _a push 40 add get _b
+ push 58 call _ch get _a push 50 add get _b push 32 call _ch global_get hints pushf 0 fgt if pushf 50 pushf 80 pushf 60 call _hs push 3 push 70 get cly pushf 90 fadd f2i
+ call _dt pushf 100 pushf 100 pushf 140 call _fi global_get hints set i block loop get i get slen flt eqz branch 1 pushf 70 get i pushf 10 fmul fadd f2i set _a get cly pushf 90 fadd
+ f2i set _b get _a get _b push 95 call _ch get i pushf 1 fadd set i jump 0 end end else pushf 60 pushf 60 pushf 80 call _fi pushf 0 set i block loop get i get slen
+ flt eqz branch 1 pushf 70 get i pushf 10 fmul fadd f2i set _a get cly pushf 90 fadd f2i set _b get _a get _b push 95 call _ch get i pushf 1 fadd set i jump 0
+ end end end pushf 60 pushf 60 pushf 90 call _fi push 20 set _a get cly pushf 115 fadd f2i set _b get _a get _b push 115 call _ch get _a push 10 add get _b push 117
+ call _ch get _a push 20 add get _b push 98 call _ch get _a push 30 add get _b push 115 call _ch get _a push 40 add get _b push 116 call _ch get _a push 50 add
+ get _b push 114 call _ch get _a push 60 add get _b push 32 call _ch get _a push 70 add get _b push 48 call _ch get _a push 80 add get _b push 46 call _ch get _a
+ push 90 add get _b push 46 call _ch push 100 get cly pushf 115 fadd f2i push 8 sub global_get hints call _nf call _ff call host_draw_str call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _hc -> f32
+param n f32
+param h f32
+param l f32
+param a f32
+get n  get h pushf 30 fdiv  fadd pushf 12 call _md set n
+get l  get a  get n pushf 3 fsub  pushf 9 get n fsub  fmin pushf 1 fmin pushf -1 fmax  fmul  fsub
+pushf 255 fmul pushf 0.5 fadd
+end
+
+
+func _hs
+param a f32
+param b f32
+param c f32
+get a f2i i2f pushf 360 call _md set a
+get b f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set b
+get c f2i i2f pushf 0 fmax pushf 100 fmin pushf 0.01 fmul set c
+get b  get c  pushf 1 get c fsub  fmin  fmul set b
+pushf 0 get a get c get b call _hc
+pushf 8 get a get c get b call _hc
+pushf 4 get a get c get b call _hc
+call _fi
+end
+
+
+func _pr -> f32
+param x f32
+param y f32
+param w f32
+param h f32
+local a f32
+local b f32
+global_get _ck eqz
+if
+pushf 0 return
+end
+global_get _cx i2f set a
+global_get _cy i2f set b
+get a get x fge  get a get x get w fadd fle and
+get b get y fge and  get b get y get h fadd fle and
+i2f
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _sl -> f32
+param a
+local t
+local i
+push 1536 get a push 12 mul add set t
+block loop
+get i get t load 4 ge branch 1
+get t load get i push 2 shl add fload pushf 0 feq branch 1
+get i push 1 add set i
+jump 0
+end end
+get i i2f
+end
+
+
+func _sc -> f32
+param a
+param b
+local i
+local x f32
+local y f32
+block loop
+get a get i i2f call _ag set x
+get b get i i2f call _ag set y
+get x get y fne
+if
+pushf 0 return
+end
+get x pushf 0 feq
+if
+pushf 1 return
+end
+get i push 1 add set i
+jump 0
+end end
+pushf 0
+end
+
+
+func _ss
+param a
+param b
+param o f32
+param n f32
+local i f32
+block loop
+get i get n fge branch 1
+get b  get i  get a get o get i fadd call _ag  call _as
+get i pushf 1 fadd set i
+jump 0
+end end
+end
+
+
+func _dt
+param a
+param x
+param y
+local i
+local c
+block loop
+get i push 250 ge branch 1
+get a get i i2f call _ag f2i set c
+get c eqz branch 1
+push 1104 get i add get c store8
+get i push 1 add set i
+jump 0
+end end
+push 1104 get i add push 0 store8
+call _ff
+get x  get y push 8 sub  push 1104  call host_draw_str
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _li
+param a f32
+param b f32
+param c f32
+param d f32
+call _fk
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+call host_draw_line
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_strdemo_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _fk
+call _rf
+global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+if
+global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+call host_draw_stroke_color
+global_get _qs global_set _qb
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: strdemo
+//| // String Demo - strcmp, strlen, substr
+//| // Click letters to spell WASM, press CHECK
+//| 
+//| let cursor = 0
+//| let matched = 0
+//| let wrong = 0
+//| let hints = 0
+//| 
+//| func init,
+//|   array secret 10
+//|   array guess 10
+//|   array title 20
+//|   array hint 10
+//| 
+//|   // Secret: WASM
+//|   data secret 87 65 83 77 0
+//|   // Title: SPELL IT
+//|   data title 83 80 69 76 76 32 73 84 0
+//| 
+//|   // Clear guess and hint
+//|   for i 0 to 10,
+//|     set guess i = 0
+//|     set hint i = 0
+//|   .
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//| 
+//|   fill 12 12 28
+//|   rect 0 0 W H
+//| 
+//|   // Title
+//|   hsl 40 90 65
+//|   drawtext title (W / 2 - 50) 35
+//| 
+//|   // Show secret length as hint
+//|   let slen = strlen secret
+//|   fill 140 140 170
+//|   text 20 70 72 73 78 84 58 32
+//|   drawnum 80 70 slen
+//|   text 100 70 32 108 101 116 116 101 114 115
+//| 
+//|   // Letter boxes for guess
+//|   for i 0 to slen,
+//|     fill 30 30 50
+//|     rect (W / 2 - slen * 28 + i * 56) 100 48 56
+//|     if i == cursor and matched == 0,
+//|       hsl 30 80 55
+//|     . else,
+//|       fill 60 60 90
+//|     .
+//|     stroke 2
+//|     let bx = W / 2 - slen * 28 + i * 56
+//|     line bx 100 (bx + 48) 100
+//|     line bx 156 (bx + 48) 156
+//|     line bx 100 bx 156
+//|     line (bx + 48) 100 (bx + 48) 156
+//|     stroke 1
+//| 
+//|     let ch = get guess i
+//|     if ch > 0,
+//|       fill 255 255 255
+//|       text (bx + 18) 135 ch
+//|     .
+//|   .
+//| 
+//|   // Alphabet - 2 rows
+//|   for row 0 to 2,
+//|     for c 0 to 13,
+//|       let idx = row * 13 + c
+//|       if idx < 26,
+//|         let ch = 65 + idx
+//|         let bx2 = W / 2 - 13 * 22 + c * 44 + row * 22
+//|         let by = 190 + row * 50
+//| 
+//|         hsl (idx * 14) 50 30
+//|         rect bx2 by 38 40
+//|         hsl (idx * 14) 70 65
+//|         text (bx2 + 14) (by + 25) ch
+//| 
+//|         if press bx2 by 38 40,
+//|           if cursor < slen and matched == 0,
+//|             set guess cursor = ch
+//|             cursor += 1
+//|             beep 440 30
+//|           .
+//|         .
+//|       .
+//|     .
+//|   .
+//| 
+//|   // CHECK button
+//|   let cbx = W / 2 - 60
+//|   let cby = 310
+//|   hsl 200 70 40
+//|   rect cbx cby 120 40
+//|   fill 255 255 255
+//|   text (cbx + 25) (cby + 25) 67 72 69 67 75
+//| 
+//|   if press cbx cby 120 40,
+//|     if cursor > 0,
+//|       let eq = strcmp secret guess
+//|       if eq,
+//|         matched = 1
+//|         wrong = 0
+//|         beep 880 150
+//|       . else,
+//|         wrong = 1
+//|         hints += 1
+//|         // Use substr to reveal more of the secret as hints
+//|         if hints < slen,
+//|           substr secret hint 0 hints
+//|           set hint hints = 0
+//|         .
+//|         beep 200 200
+//|       .
+//|     .
+//|   .
+//| 
+//|   // CLEAR button
+//|   let clx = W / 2 - 60
+//|   let cly = 360
+//|   fill 60 60 80
+//|   rect clx cly 120 35
+//|   fill 200 200 220
+//|   text (clx + 22) (cly + 22) 67 76 69 65 82
+//| 
+//|   if press clx cly 120 35,
+//|     cursor = 0
+//|     matched = 0
+//|     wrong = 0
+//|     for i 0 to 10,
+//|       set guess i = 0
+//|     .
+//|     beep 330 30
+//|   .
+//| 
+//|   // Result
+//|   if matched == 1,
+//|     hsl 120 80 60
+//|     text (W / 2 - 40) (cly + 55) 67 79 82 82 69 67 84 33
+//|   .
+//|   if wrong == 1,
+//|     hsl 0 80 55
+//|     text (W / 2 - 40) (cly + 55) 84 82 89 32 65 71 65 73 78
+//|   .
+//| 
+//|   // Hint area - substr reveals letters on wrong guesses
+//|   fill 80 80 110
+//|   text 20 (cly + 90) 72 73 78 84 58 32
+//|   if hints > 0,
+//|     hsl 50 80 60
+//|     drawtext hint 70 (cly + 90)
+//|     fill 100 100 140
+//|     for i hints to slen,
+//|       text (70 + i * 10) (cly + 90) 95
+//|     .
+//|   . else,
+//|     fill 60 60 80
+//|     for i 0 to slen,
+//|       text (70 + i * 10) (cly + 90) 95
+//|     .
+//|   .
+//| 
+//|   // substr label
+//|   fill 60 60 90
+//|   text 20 (cly + 115) 115 117 98 115 116 114 32 48 46 46
+//|   drawnum 100 (cly + 115) hints
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

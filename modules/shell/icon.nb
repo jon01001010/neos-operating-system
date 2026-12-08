@@ -1,0 +1,586 @@
+// cas9: 1
+// name: icon
+// version: 1
+// category: service
+// description: draws the desktop icon of any module
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: icon_draw icon_cell_w icon_cell_h icon_hit icon_grid_cols icon_grid_x icon_grid_y
+// host:
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void host_draw_tri(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_text_scale(i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+//
+// Any file can have an icon on the desktop: its Cas10 footer says
+// `icon_show: 1`. This module is the drawing code for those icons.
+//
+// The icon is a tile with the module's name underneath. Its look comes
+// from the module's own footer:
+//   icon_color r g b    the tile's colour; 0 0 0 (the default): the
+//                       category's (app blue, document amber, folder
+//                       gold, stub grey, the rest slate)
+//   icon_sides n        the tile's shape: 4 the rounded square, 0 a
+//                       circle, 3 a triangle, 5 a pentagon ... up to 12
+//   icon_border r g b   a two-pixel border round the tile; empty: none
+//   icon_map hex        a 1-bit picture instead of the first letter:
+//                       16 hex digits are 8x8, 64 are 16x16, row by row,
+//                       the most significant bit leftmost
+//   icon_map_color      the picture's colour (255 255 255)
+// The type shows without any of these set: a document has a folded
+// corner, a folder a tab on top (the folder module draws its window).
+//
+// SIZE: this module's own footer key icon_scale (percent, 100 = the
+// 88 x 70 cell) grows or shrinks every icon; the desktop asks
+// icon_cell_w / icon_cell_h, so its grid follows (bigger icons, fewer
+// to a page). The letter is drawn at a whole text size (icon_scale /
+// 100, at least 1). 50 to 400. The name under the icon keeps the normal
+// text size: icon_label_size (1; 2 doubles it).
+
+const CELL_W 88
+const CELL_H 70
+const TILE 44
+const CAT 64
+const LABEL 128
+const GLYPH 192
+const MAPBUF 256
+
+string SELF "icon"
+string K_SCALE "icon_scale"
+string K_LSIZE "icon_label_size"
+// the scale in percent, read once per call (icon_draw, icon_cell_w...)
+global G_S 100
+
+func scale_load
+  local v
+  push SELF  push K_SCALE  push 0  push 100  call host_cas10_num  set v
+  get v  push 50  lt
+  if
+    push 50  set v
+  end
+  get v  push 400  gt
+  if
+    push 400  set v
+  end
+  get v  global_set G_S
+end
+
+// v scaled
+func sc -> i32
+  param v
+  get v  global_get G_S  mul  push 100  div
+end
+
+func cw -> i32
+  push CELL_W  call sc
+end
+
+func ch -> i32
+  push CELL_H  call sc
+end
+
+func tl -> i32
+  push TILE  call sc
+end
+
+// the name's text size (icon_label_size, 1 to 4)
+func lk -> i32
+  local v
+  push SELF  push K_LSIZE  push 0  push 1  call host_cas10_num  set v
+  get v  push 4  gt
+  if
+    push 4  set v
+  end
+  get v  push 1  call imax1
+end
+
+// the whole text size for the letter
+func tk -> i32
+  global_get G_S  push 100  div  push 1  call imax1
+end
+
+func imax1 -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+string P_LABELTXT "label"
+// room for a label (written into; 40 characters and the NUL)
+string LBUF "                                         "
+string K_CAT "category"
+string K_COLOR "icon_color"
+string K_SIDES "icon_sides"
+string K_BORDER "icon_border"
+string K_MAP "icon_map"
+string K_MAPC "icon_map_color"
+string C_APP "app"
+string C_DOC "document"
+string C_STUB "stub"
+string C_FOLDER "folder"
+
+// the name to show for module m: its footer's label if it has one
+// (a folder named with spaces), else its name
+func shown -> i32
+  param m
+  get m  push P_LABELTXT  push LBUF  push 40  call host_cas10_str  push 0  gt
+  if
+    push LBUF  return
+  end
+  get m
+end
+
+export func icon_cell_w -> i32
+  call scale_load
+  call cw
+end
+
+export func icon_cell_h -> i32
+  call scale_load
+  call ch
+end
+
+// THE GRID (one place for every grid of icons: the home screen, a
+// folder): in an area w wide, as many columns as whole cells fit, the
+// columns centred.
+//   icon_grid_cols(w)    how many columns (at least 1)
+//   icon_grid_x(i, w)    icon i's cell, from the area's left edge
+//   icon_grid_y(i, w)    icon i's cell, from the area's top
+export func icon_grid_cols -> i32
+  param w
+  call scale_load
+  get w  call cw  div  push 1  call imax1
+end
+
+export func icon_grid_x -> i32
+  param i
+  param w
+  local c
+  get w  call icon_grid_cols  set c
+  get w  get c  call cw  mul  sub  push 2  div  push 0  call imax1
+  get i  get c  rem_u  call cw  mul  add
+end
+
+export func icon_grid_y -> i32
+  param i
+  param w
+  get i  get w  call icon_grid_cols  div_u  call ch  mul
+end
+
+// icon_hit(x, y): 1 if the point, counted from the top-left of an icon's
+// cell, is on the icon (the area the selection highlight covers)
+export func icon_hit -> i32
+  param x
+  param y
+  call scale_load
+  get x  push 2  ge
+  get x  call cw  push 2  sub  lt  and
+  get y  push 2  ge  and
+  get y  call ch  push 2  sub  lt  and
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// sine of x (radians, -pi .. 3pi), good to a pixel at icon sizes
+func fsin -> f32
+  param x f32
+  local x2 f32
+  get x  pushf 3.14159265  fgt
+  if
+    pushf 6.28318530  get x  fsub  fneg  set x
+  end
+  get x  get x  fmul  set x2
+  // x (1 - x^2/6 (1 - x^2/20 (1 - x^2/42 (1 - x^2/72))))
+  pushf 1.0
+  get x2  pushf 72.0  fdiv  fsub
+  get x2  fmul  pushf 42.0  fdiv  pushf 1.0  fsub  fneg
+  get x2  fmul  pushf 20.0  fdiv  pushf 1.0  fsub  fneg
+  get x2  fmul  pushf 6.0  fdiv  pushf 1.0  fsub  fneg
+  get x  fmul
+end
+
+// corner i of an n-sided shape of radius r round (cx, cy), the first at
+// the top: its x if want_y is 0, else its y
+func corner -> i32
+  param cx
+  param cy
+  param r
+  param n
+  param i
+  param want_y
+  local a f32
+  get i  i2f  pushf 6.28318530  fmul  get n  i2f  fdiv  pushf 1.57079633  fsub  set a
+  get want_y
+  if
+    get cy  get r  i2f  get a  call fsin  fmul  f2i  add
+    return
+  end
+  get cx  get r  i2f  get a  pushf 1.57079633  fadd  call fsin  fmul  f2i  add
+end
+
+// the tile's shape, filled with the colour set now, centred on (cx, cy)
+// with half-size h
+func shape
+  param cx
+  param cy
+  param h
+  param n
+  local i
+  get n  push 4  eq
+  if
+    get cx  get h  sub  get cy  get h  sub  get h  push 2  mul  get h  push 2  mul  push 9  call host_draw_rrect
+    return
+  end
+  get n  push 3  lt
+  if
+    get cx  get cy  get h  call host_draw_circle
+    return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get cx  get cy
+    get cx  get cy  get h  get n  get i  push 0  call corner
+    get cx  get cy  get h  get n  get i  push 1  call corner
+    get cx  get cy  get h  get n  get i  push 1  add  push 0  call corner
+    get cx  get cy  get h  get n  get i  push 1  add  push 1  call corner
+    call host_draw_tri
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the value of hex digit c, or -1
+func hexv -> i32
+  param c
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 32  or  set c
+  get c  push 97  ge  get c  push 102  le  and
+  if
+    get c  push 87  sub  return
+  end
+  push -1
+end
+
+// the icon_map picture (in MAPBUF, n digits) inside the tile at (tx, ty)
+func draw_map
+  param tx
+  param ty
+  param n
+  local size
+  local px
+  local i
+  local v
+  local b
+  local x0
+  local y0
+  push 8  set size
+  get n  push 64  eq
+  if
+    push 16  set size
+  end
+  push 32  call sc  get size  div  push 1  call imax1  set px
+  get tx  call tl  get px  get size  mul  sub  push 2  div  add  set x0
+  get ty  call tl  get px  get size  mul  sub  push 2  div  add  set y0
+  block loop
+    get i  get n  ge  branch 1
+    push MAPBUF  get i  add  load8  call hexv  set v
+    push 0  set b
+    block loop
+      get b  push 4  ge  branch 1
+      get v  push 3  get b  sub  shr_u  push 1  and
+      if
+        get x0  get i  get size  push 4  div  mod  push 4  mul  get b  add  get px  mul  add
+        get y0  get i  get size  push 4  div  div  get px  mul  add
+        get px  get px  call host_draw_rect
+      end
+      get b  push 1  add  set b
+      jump 0
+    end end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// icon_draw(name, x, y, selected): the icon of module `name`, with the
+// top-left of its cell at (x, y).
+export func icon_draw
+  param name
+  param x
+  param y
+  param sel
+  local tx
+  local ty
+  local r
+  local g
+  local b
+  local n
+  local c
+  local kind
+  local sides
+  local cx
+  local cy
+  local m
+  call scale_load
+
+  // colour by category, unless the module chooses its own;
+  // kind 1 a document (folded corner), 2 a folder (a tab on top)
+  push 70  set r
+  push 84  set g
+  push 120  set b
+  push CAT  push 0  store8
+  get name  push K_CAT  push CAT  push 24  call host_cas9_get  drop
+  push CAT  push C_APP  call seq
+  if
+    push 60  set r
+    push 110  set g
+    push 230  set b
+  end
+  push CAT  push C_DOC  call seq
+  if
+    push 214  set r
+    push 160  set g
+    push 70  set b
+    push 1  set kind
+  end
+  push CAT  push C_FOLDER  call seq
+  if
+    push 226  set r
+    push 178  set g
+    push 64  set b
+    push 2  set kind
+  end
+  push CAT  push C_STUB  call seq
+  if
+    push 96  set r
+    push 100  set g
+    push 116  set b
+  end
+  // icon_color 0 0 0 (the default) keeps the category's
+  get name  push K_COLOR  push 0  push 0  call host_cas10_num
+  get name  push K_COLOR  push 1  push 0  call host_cas10_num  or
+  get name  push K_COLOR  push 2  push 0  call host_cas10_num  or
+  if
+    get name  push K_COLOR  push 0  get r  call host_cas10_num  set r
+    get name  push K_COLOR  push 1  get g  call host_cas10_num  set g
+    get name  push K_COLOR  push 2  get b  call host_cas10_num  set b
+  end
+  get name  push K_SIDES  push 0  push 4  call host_cas10_num  set sides
+  get sides  push 12  gt
+  if
+    push 12  set sides
+  end
+
+  get sel
+  if
+    push 70  call host_draw_alpha
+    push 120  push 170  push 255  call host_draw_fill
+    get x  push 2  add  get y  push 2  add  call cw  push 4  sub  call ch  push 4  sub  push 8  call sc  call host_draw_rrect
+    push 255  call host_draw_alpha
+  end
+
+  get x  call cw  call tl  sub  push 2  div  add  set tx
+  get y  push 6  call sc  add  set ty
+  get tx  call tl  push 2  div  add  set cx
+  get ty  call tl  push 2  div  add  set cy
+
+  // a folder's tab, behind the tile
+  get kind  push 2  eq
+  if
+    get r  push 4  mul  push 5  div  get g  push 4  mul  push 5  div  get b  push 4  mul  push 5  div  call host_draw_fill
+    get tx  push 3  call sc  add  get ty  push 5  call sc  sub  push 20  call sc  push 12  call sc  push 4  call sc  call host_draw_rrect
+  end
+  // a soft shadow
+  push 80  call host_draw_alpha
+  push 0  push 0  push 0  call host_draw_fill
+  get cx  push 2  call sc  add  get cy  push 3  call sc  add  call tl  push 2  div  get sides  call shape
+  push 255  call host_draw_alpha
+  // the border is the shape two pixels larger, under the tile
+  get name  push K_BORDER  push 0  push -1  call host_cas10_num  push 0  ge
+  if
+    get name  push K_BORDER  push 0  push 0  call host_cas10_num
+    get name  push K_BORDER  push 1  push 0  call host_cas10_num
+    get name  push K_BORDER  push 2  push 0  call host_cas10_num
+    call host_draw_fill
+    get cx  get cy  call tl  push 2  div  push 2  call sc  add  get sides  call shape
+  end
+  get r  get g  get b  call host_draw_fill
+  get cx  get cy  call tl  push 2  div  get sides  call shape
+  // lighter band across the top of the square
+  get sides  push 4  eq
+  if
+    push 40  call host_draw_alpha
+    push 255  push 255  push 255  call host_draw_fill
+    get tx  push 4  call sc  add  get ty  push 4  call sc  add  call tl  push 8  call sc  sub  push 14  call sc  push 6  call sc  call host_draw_rrect
+    push 255  call host_draw_alpha
+  end
+  get kind  push 1  eq
+  if
+    // folded corner
+    push 255  push 236  push 190  call host_draw_fill
+    get tx  call tl  add  push 14  call sc  sub  get ty
+    get tx  call tl  add  get ty  push 14  call sc  add
+    get tx  call tl  add  push 14  call sc  sub  get ty  push 14  call sc  add
+    call host_draw_tri
+  end
+
+  // the picture, or else the first letter in capitals
+  push MAPBUF  push 0  store8
+  get name  push K_MAP  push MAPBUF  push 80  call host_cas10_str  set m
+  // 64 digits or more: 16x16; 16 or more: 8x8 (any more are not read)
+  get m  push 64  ge
+  if
+    push 64  set m
+  else
+    get m  push 16  ge
+    if
+      push 16  set m
+    end
+  end
+  get m  push 16  eq  get m  push 64  eq  or
+  if
+    get name  push K_MAPC  push 0  push 255  call host_cas10_num
+    get name  push K_MAPC  push 1  push 255  call host_cas10_num
+    get name  push K_MAPC  push 2  push 255  call host_cas10_num
+    call host_draw_fill
+    get tx  get ty  get m  call draw_map
+  else
+    get name  load8  set c
+    get c  push 97  ge  get c  push 122  le  and
+    if
+      get c  push 32  sub  set c
+    end
+    push GLYPH  get c  store8
+    push GLYPH  push 1  add  push 0  store8
+    push 255  push 255  push 255  call host_draw_fill
+    call tk  call host_draw_text_scale
+    get tx  call tl  push 8  call tk  mul  sub  push 2  div  add
+    get ty  call tl  push 16  call tk  mul  sub  push 2  div  add  push GLYPH  call host_draw_str
+    push 1  call host_draw_text_scale
+  end
+
+  // name (or label) underneath, at most ten characters, centred
+  get name  call shown  set name
+  block loop
+    get n  push 10  ge  branch 1
+    get name  get n  add  load8  set c
+    get c  eqz  branch 1
+    push LABEL  get n  add  get c  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push LABEL  get n  add  push 0  store8
+  push 0  push 0  push 0  call host_draw_fill
+  // the name: under the tile, at its own text size (icon_label_size)
+  call lk  call host_draw_text_scale
+  get x  call cw  get n  push 8  mul  call lk  mul  sub  push 2  div  add  push 1  add
+  get ty  call tl  add  push 3  call sc  add  push 1  add  push LABEL  call host_draw_str
+  push 232  push 236  push 250  call host_draw_fill
+  get x  call cw  get n  push 8  mul  call lk  mul  sub  push 2  div  add
+  get ty  call tl  add  push 3  call sc  add  push LABEL  call host_draw_str
+  push 1  call host_draw_text_scale
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: PNG import for an icon's map (later)
+// icon_scale: 100                      
+// icon_label_size: 1                   

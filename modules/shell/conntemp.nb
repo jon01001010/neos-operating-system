@@ -1,0 +1,145 @@
+// cas9: 1
+// name: conntemp
+// version: 0
+// category: stub
+// description: one temporary module per connection: the only way to the network, own domain, gone when the connection closes
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Connections as temporary modules
+//| 2026-11-27, from the security look. Still to decide.
+//|
+//| An app (browser, claudeapi) never touches the network. It asks
+//| for a connection; the system loads a fresh copy of a fixed
+//| handler module (conn_http, conn_api, conn_relay) from the
+//| card, named e.g. conn_http#3, temporary (never saved), in a
+//| domain of its own (domainroll: fresh number). Only it reads
+//| and writes that connection; raw bytes from outside land only
+//| in its memory, it parses them there and hands the app only
+//| the result, copied through the kernel. When the connection
+//| ends (closed by either side, out of time or budget, or a
+//| trap) the kernel closes it, unloads the module, frees its
+//| memory and wipes its domain. Nothing of it stays.
+//|
+//|   app --kernel--> conn_http#3 --kernel--> host_tcp/tls (lwIP,
+//|   Mbed TLS) --> ip.nb --> cyw43
+//|
+//| 1 FIRST, a bug today: connection handles (net/neos_net.c) are
+//|   1..4 with no owner; any module may read, write or close any
+//|   connection. Each handle belongs to the module that opened it
+//| 2 network reach as a kernel rule, not a share list: only a
+//|   module marked as a connection module may use host_tcp_* and
+//|   host_tls_*, and only its own handle. Not even the system:
+//|   today the system sees every function (fn_visible)
+//| 3 each connection module in its own domain: one cannot touch
+//|   another
+//| 4 close unloads the module (today a temp module leaves when
+//|   its window closes)
+//| 5 several copies of one module (conn_http#1, #2 ...), each its
+//|   own memory; the code compiled once, not at every connection
+//| 6 only fixed handlers from the card; never code the agent or
+//|   the forge made, or it would get the network
+//| 7 the API key copied into the connection module for the one
+//|   request, gone with it
+//| 8 large data in pieces: the kernel copies at most 4 KB a buffer
+//| 9 relay.nb (https_* over serial) becomes a connection module
+//|   too, or it is a second way out
+//| 10 netfilter: a packet is passed on only for a live connection
+//|   module
+//|
+//| DECIDED 2026-11-27: one module per CONNECTION, not per request
+//| (per request churns: a load and unload each time, the heap in
+//| pieces over months, and a page with a hundred images would make
+//| a hundred modules: NEos would DoS itself). Kept small and bounded:
+//| - a fixed pool of slots, as many as connections today (NCONN 4
+//|   in net/neos_net.c): never more connection modules than that
+//| - each slot's memory set aside once at boot, wiped between uses,
+//|   never freed: nothing allocated at run time
+//| - a kept-alive connection keeps its module: every request on it
+//|   (the agent's back-and-forth) goes to the same one
+//| - a slot used again gets a fresh domain (domainroll)
+//| - an app holds at most 1 or 2 slots (the browser cannot lock
+//|   out the agent); all busy: wait briefly in a short queue, or
+//|   refused
+//| - idle connections close after a while (about 30 s), freeing
+//|   the slot; each slot has a time and work budget (clamps)
+//| Does not stop prompt injection: page text still reaches the
+//| agent as text (agentdomain).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Connections: one temporary module each (pool of 4), the only way to the network

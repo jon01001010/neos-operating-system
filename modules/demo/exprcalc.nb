@@ -1,0 +1,2958 @@
+// cas9: 1
+// name: exprcalc
+// version: 1
+// category: library
+// description: a calculator in C: a Pratt parser (a table of parse functions) compiling to bytecode for a machine of handler functions, named functions in a table; translated from C, function pointers through dispatch functions
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: exprcalc__nb_init
+// public: exprcalc_calc exprcalc_calc_error exprcalc_calc_code_size exprcalc_calc_var exprcalc_example exprcalc_example_error
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+//
+// TRANSLATED FROM C, not compiled: this is the C below (data block
+// `source`: exprcalc.c) written as NB, function by function.
+// Each function keeps its C name and starts with its C signature and
+// the lines it came from; a comment gives the C line a statement came
+// from. The C's data are the data blocks at the end, one per C symbol,
+// copied into memory at the same addresses by exprcalc__nb_init.
+//   from:       exprcalc.c
+//   clang:      clang --target=wasm32 -O2 -fno-inline -fno-unroll-loops -g -nostdlib -mno-bulk-memory -nostdinc -isystem libc/include -Wl,--no-entry -Wl,--export-all -Wl,--allow-undefined -Wl,--no-merge-data-segments -Wl,--stack-first -Wl,-z,stack-size=8192 exprcalc.c
+//   clang is:   Ubuntu clang version 18.1.3 (1ubuntu1)
+//   translator: tools/pipeline/wasm2nb_neos.js 8 (tools/pipeline/c2nb.sh)
+//   translated: 2026-12-02
+//   again:      sh tools/pipeline/c2nb.sh --check THIS.nb (the source must give this text)
+//
+// Memory (as clang laid it out; NB memory is the same addresses):
+//   0 .. 8192  the C stack (grows down from 8192; below 0 NB traps)
+//   8192 .. 11744  the C's data (the blocks below, and zeroed data)
+//   11744 .. 65536  free for a heap (__heap_base .. __heap_end)
+//   65536 .. 131072  the page NEos adds (memory: is clang's pages + 1): a scratch
+//       word at 65536, the loader's buffer at 65552 (4 KB, used only by the init),
+//       the `string` constants and the bridge (callers' strings) in its top 24 KB.
+//   A heap ends at __heap_end; memory.grow adds pages above the added one.
+//
+// Each exported function (but one this C calls itself) starts by setting
+// the C stack pointer to its top (8192): every call out of this module goes to the kernel's services or
+// the pipeline's libraries, none of which call back, so no call into it is
+// running then; a call that trapped (NEos's 256-deep calls, the budget)
+// leaves nothing on the C stack for the next one.
+
+string __nb_self "exprcalc"
+string __nb_b_EXEC "EXEC"
+string __nb_b_EXAMPLE "EXAMPLE"
+string __nb_b_RULES "RULES"
+string __nb_b_FUNCS "FUNCS"
+string __nb_b_str "str"
+string __nb_b_str_11 "str_11"
+string __nb_b_str_13 "str_13"
+string __nb_b_str_16 "str_16"
+string __nb_b_str_18 "str_18"
+string __nb_b_str_24 "str_24"
+string __nb_b_switch "switch"
+
+global __stack_pointer i32 8192
+
+// The module's start: the C's data into memory, then C's constructors.
+export func exprcalc__nb_init
+  push __nb_b_EXEC push 8192 push 88 push 1 call __nb_data
+  push __nb_b_EXAMPLE push 8288 push 96 push 1 call __nb_data
+  push __nb_b_RULES push 8384 push 312 push 1 call __nb_data
+  push __nb_b_FUNCS push 8704 push 72 push 1 call __nb_data
+  push __nb_b_str push 8776 push 73 push 0 call __nb_data
+  push __nb_b_str_11 push 8849 push 64 push 0 call __nb_data
+  push __nb_b_str_13 push 8913 push 72 push 0 call __nb_data
+  push __nb_b_str_16 push 8985 push 53 push 0 call __nb_data
+  push __nb_b_str_18 push 9038 push 74 push 0 call __nb_data
+  push __nb_b_str_24 push 9112 push 116 push 0 call __nb_data
+  push __nb_b_switch push 9228 push 64 push 1 call __nb_data
+  call __wasm_call_ctors
+end
+
+// (clang's own: __wasm_call_ctors)
+func __wasm_call_ctors
+end
+
+// C: int calc(const char * text)
+//    exprcalc.c lines 177-191
+export func exprcalc_calc -> i32
+  param text
+  local l0
+  // exprcalc.c:177  src = text; err = 0; ncode = 0;
+  push 0
+  set l0
+  push 0
+  get text
+  store 9292
+  push 0
+  push 0
+  store 9296
+  push 0
+  push 0
+  store 9300
+  // exprcalc.c:178  next();
+  call next
+  push 1
+  call expr
+  // exprcalc.c:177  src = text; err = 0; ncode = 0;
+  push 0
+  load 9296
+  // exprcalc.c:181  if (err) return 0;
+  eqz
+  if
+    block
+      loop
+        push 0
+        load 9304
+        tee l0
+        push 11
+        eq
+        // exprcalc.c:182  if (tok == T_END) break;
+        eqz
+        if
+          get l0
+          push 24
+          eq
+          branch 2
+          // exprcalc.c:183  if (tok != T_SEMI) { err = 2; return 0; }
+          push 0
+          push 2
+          store 9296
+          push 0
+          return
+        end
+        // exprcalc.c:184  next();
+        call next
+        push 0
+        load 9304
+        push 24
+        eq
+        branch 1
+        // exprcalc.c:185  if (tok == T_END) break;
+        push 20
+        call emit
+        // exprcalc.c:186  emit(OP_DROP);
+        push 1
+        call expr
+        // exprcalc.c:181  if (err) return 0;
+        push 0
+        set l0
+        push 0
+        load 9296
+        eqz
+        branch 0
+        jump 2
+      end
+    end
+    // exprcalc.c:188  sp = 0; pc = 0;
+    push 0
+    set l0
+    push 0
+    push 0
+    store 9312
+    push 0
+    push 0
+    store 9308
+    push 0
+    load 9300
+    push 1
+    lt
+    branch 0
+    // exprcalc.c:189  while (pc < ncode && !err) EXEC[code[pc++]]();
+    push 0
+    set l0
+    block
+      loop
+        push 0
+        get l0
+        push 1
+        add
+        store 9312
+        get l0
+        push 2
+        shl
+        push 9328
+        add
+        load
+        push 2
+        shl
+        push 8192
+        add
+        load
+        call __nb_dispatch_0
+        push 0
+        load 9312
+        tee l0
+        push 0
+        load 9300
+        ge
+        branch 1
+        push 0
+        load 9296
+        eqz
+        branch 0
+      end
+    end
+    // exprcalc.c:190  return sp ? stack[sp - 1] : 0;
+    push 0
+    set l0
+    push 0
+    load 9308
+    tee text
+    eqz
+    branch 0
+    get text
+    push 2
+    shl
+    push 11372
+    add
+    load
+    set l0
+  end
+  // exprcalc.c:191  }
+  get l0
+end
+
+// C: void next(void)
+//    exprcalc.c lines 25-57
+func next
+  local l0
+  local l1
+  local l2
+  local l3
+  local h
+  local l5
+  local __case
+  // exprcalc.c:25  static void next(void) {
+  push 0
+  load 9292
+  set l0
+  block
+    block
+      loop
+        block
+          get l0
+          load8
+          push 24
+          shl
+          push 24
+          shr
+          tee l1
+          push 255
+          and
+          tee l2
+          set __case
+          // switch over `__case`: 33 cases, 6 targets
+          get __case
+          push 11
+          lt_u
+          if    // cases below 11
+            get __case
+            push 1
+            lt_u
+            if    // cases below 1
+              jump 4
+            end
+            get __case
+            push 9
+            lt_u
+            if    // cases below 9
+              jump 5
+            end
+            jump 1
+          end
+          get __case
+          push 32
+          lt_u
+          if    // cases below 32
+            jump 4
+          end
+          get __case
+          push 33
+          lt_u
+          if    // cases below 33
+            jump 1
+          end
+          jump 3
+        end
+        // exprcalc.c:26  while (*src == ' ' || *src == '\t' || *src == '\n') src++;
+        push 0
+        get l0
+        push 1
+        add
+        tee l0
+        store 9292
+        jump 0
+      end
+    end
+    // exprcalc.c:28  if (!c) { tok = T_END; return; }
+    push 0
+    push 24
+    store 9304
+    // exprcalc.c:57  }
+    return
+  end
+  // exprcalc.c:29  if (is_digit(c)) { tok_val = 0; while (is_digit(*src)) tok_val = tok_val * 10 + (*src++...
+  get l1
+  call is_digit
+  eqz
+  eqz
+  if
+    push 0
+    set l2
+    loop
+      get l2
+      push 10
+      mul
+      get l1
+      add
+      push -48
+      add
+      set l2
+      get l0
+      load8 1
+      push 24
+      shl
+      push 24
+      shr
+      set l1
+      get l0
+      push 1
+      add
+      tee l3
+      set l0
+      get l1
+      call is_digit
+      branch 0
+    end
+    push 0
+    get l2
+    store 11736
+    push 0
+    get l3
+    store 9292
+    push 0
+    push 0
+    store 9304
+    // exprcalc.c:57  }
+    return
+  end
+  // exprcalc.c:30  if (is_alpha(c)) {
+  get l1
+  call is_alpha
+  eqz
+  eqz
+  if
+    push 1
+    set l2
+    get l1
+    set l3
+    push 0
+    set h
+    // exprcalc.c:32  while (is_alpha(*src) || is_digit(*src)) h = h * 31 + *src++;
+    block
+      loop
+        get l3
+        push 24
+        shl
+        push 24
+        shr
+        tee l3
+        call is_alpha
+        eqz
+        if
+          get l3
+          call is_digit
+          eqz
+          branch 2
+        end
+        push 0
+        get l0
+        get l2
+        add
+        tee l5
+        store 9292
+        get l2
+        push 1
+        add
+        set l2
+        get h
+        push 31
+        mul
+        get l3
+        add
+        set h
+        get l5
+        load8
+        set l3
+        jump 0
+      end
+    end
+    // exprcalc.c:33  tok = T_NAME; tok_name = (src - s == 1) ? (s[0] | 32) - 'a' : 100 + (h & 0x7fffffff) % ...
+    push 0
+    push 1
+    store 9304
+    block
+      get l2
+      push 2
+      ne
+      eqz
+      if
+        get l1
+        push 32
+        or
+        push -97
+        add
+        set l0
+        jump 1
+      end
+      get h
+      push 2147483647
+      and
+      push 1000003
+      mod_u
+      push 100
+      add
+      set l0
+    end
+    push 0
+    get l0
+    store 11740
+    // exprcalc.c:57  }
+    return
+  end
+  // exprcalc.c:36  src++;
+  push 0
+  get l0
+  push 1
+  add
+  tee l1
+  store 9292
+  block
+    block
+      block
+        block
+          block
+            block
+              block
+                block
+                  block
+                    block
+                      block
+                        block
+                          block
+                            block
+                              block
+                                block
+                                  block
+                                    block
+                                      get l2
+                                      push -33
+                                      add
+                                      set __case
+                                      // switch over `__case`: 92 cases, 23 targets
+                                      get __case
+                                      push 13
+                                      lt_u
+                                      if    // cases below 13
+                                        get __case
+                                        push 7
+                                        lt_u
+                                        if    // cases below 7
+                                          get __case
+                                          push 4
+                                          lt_u
+                                          if    // cases below 4
+                                            get __case
+                                            push 1
+                                            lt_u
+                                            if    // cases below 1
+                                              jump 16
+                                            end
+                                            jump 20
+                                          end
+                                          get __case
+                                          push 5
+                                          lt_u
+                                          if    // cases below 5
+                                            jump 7
+                                          end
+                                          get __case
+                                          push 6
+                                          lt_u
+                                          if    // cases below 6
+                                            jump 18
+                                          end
+                                          jump 19
+                                        end
+                                        get __case
+                                        push 10
+                                        lt_u
+                                        if    // cases below 10
+                                          get __case
+                                          push 8
+                                          lt_u
+                                          if    // cases below 8
+                                            jump 8
+                                          end
+                                          get __case
+                                          push 9
+                                          lt_u
+                                          if    // cases below 9
+                                            jump 9
+                                          end
+                                          jump 4
+                                        end
+                                        get __case
+                                        push 11
+                                        lt_u
+                                        if    // cases below 11
+                                          jump 2
+                                        end
+                                        get __case
+                                        push 12
+                                        lt_u
+                                        if    // cases below 12
+                                          jump 9
+                                        end
+                                        jump 2
+                                      end
+                                      get __case
+                                      push 28
+                                      lt_u
+                                      if    // cases below 28
+                                        get __case
+                                        push 25
+                                        lt_u
+                                        if    // cases below 25
+                                          get __case
+                                          push 14
+                                          lt_u
+                                          if    // cases below 14
+                                            jump 20
+                                          end
+                                          get __case
+                                          push 15
+                                          lt_u
+                                          if    // cases below 15
+                                            jump 6
+                                          end
+                                          jump 19
+                                        end
+                                        get __case
+                                        push 26
+                                        lt_u
+                                        if    // cases below 26
+                                          jump 12
+                                        end
+                                        get __case
+                                        push 27
+                                        lt_u
+                                        if    // cases below 27
+                                          jump 10
+                                        end
+                                        jump 14
+                                      end
+                                      get __case
+                                      push 31
+                                      lt_u
+                                      if    // cases below 31
+                                        get __case
+                                        push 29
+                                        lt_u
+                                        if    // cases below 29
+                                          jump 13
+                                        end
+                                        get __case
+                                        push 30
+                                        lt_u
+                                        if    // cases below 30
+                                          jump 16
+                                        end
+                                        jump 10
+                                      end
+                                      get __case
+                                      push 91
+                                      lt_u
+                                      if    // cases below 91
+                                        jump 18
+                                      end
+                                      get __case
+                                      push 92
+                                      lt_u
+                                      if    // cases below 92
+                                        jump 17
+                                      end
+                                      jump 17
+                                    end
+                                    // exprcalc.c:37  switch (c) {
+                                    push 0
+                                    push 2
+                                    store 9304
+                                    // exprcalc.c:57  }
+                                    return
+                                  end
+                                  push 0
+                                  push 3
+                                  store 9304
+                                  // exprcalc.c:57  }
+                                  return
+                                end
+                                push 4
+                                set l2
+                                // exprcalc.c:40  case '*': if (*src == '*') { src++; tok = T_POW; } else tok = T_STAR; return;
+                                get l1
+                                load8
+                                push 42
+                                ne
+                                eqz
+                                if
+                                  push 0
+                                  get l0
+                                  push 2
+                                  add
+                                  store 9292
+                                  push 7
+                                  set l2
+                                end
+                                push 0
+                                get l2
+                                store 9304
+                                // exprcalc.c:57  }
+                                return
+                              end
+                              push 0
+                              push 5
+                              store 9304
+                              // exprcalc.c:57  }
+                              return
+                            end
+                            push 0
+                            push 6
+                            store 9304
+                            // exprcalc.c:57  }
+                            return
+                          end
+                          push 0
+                          push 8
+                          store 9304
+                          // exprcalc.c:57  }
+                          return
+                        end
+                        push 0
+                        push 9
+                        store 9304
+                        // exprcalc.c:57  }
+                        return
+                      end
+                      push 0
+                      push 10
+                      store 9304
+                      // exprcalc.c:57  }
+                      return
+                    end
+                    push 0
+                    push 11
+                    store 9304
+                    // exprcalc.c:57  }
+                    return
+                  end
+                  push 0
+                  push 22
+                  store 9304
+                  // exprcalc.c:57  }
+                  return
+                end
+                push 0
+                push 23
+                store 9304
+                // exprcalc.c:57  }
+                return
+              end
+              push 12
+              set l2
+              // exprcalc.c:49  case '=': if (*src == '=') { src++; tok = T_EQEQ; } else tok = T_EQ; return;
+              get l1
+              load8
+              push 61
+              ne
+              eqz
+              if
+                push 0
+                get l0
+                push 2
+                add
+                store 9292
+                push 13
+                set l2
+              end
+              push 0
+              get l2
+              store 9304
+              // exprcalc.c:57  }
+              return
+            end
+            push 21
+            set l2
+            // exprcalc.c:50  case '!': if (*src == '=') { src++; tok = T_NE; } else tok = T_NOT; return;
+            get l1
+            load8
+            push 61
+            ne
+            eqz
+            if
+              push 0
+              get l0
+              push 2
+              add
+              store 9292
+              push 14
+              set l2
+            end
+            push 0
+            get l2
+            store 9304
+            // exprcalc.c:57  }
+            return
+          end
+          push 15
+          set l2
+          // exprcalc.c:51  case '<': if (*src == '=') { src++; tok = T_LE; } else tok = T_LT; return;
+          get l1
+          load8
+          push 61
+          ne
+          eqz
+          if
+            push 0
+            get l0
+            push 2
+            add
+            store 9292
+            push 16
+            set l2
+          end
+          push 0
+          get l2
+          store 9304
+          // exprcalc.c:57  }
+          return
+        end
+        push 17
+        set l2
+        // exprcalc.c:52  case '>': if (*src == '=') { src++; tok = T_GE; } else tok = T_GT; return;
+        get l1
+        load8
+        push 61
+        ne
+        eqz
+        if
+          push 0
+          get l0
+          push 2
+          add
+          store 9292
+          push 18
+          set l2
+        end
+        push 0
+        get l2
+        store 9304
+        // exprcalc.c:57  }
+        return
+      end
+      // exprcalc.c:53  case '&': if (*src == '&') { src++; tok = T_AND; return; } break;
+      get l1
+      load8
+      push 38
+      ne
+      branch 1
+      push 0
+      push 19
+      store 9304
+      push 0
+      get l0
+      push 2
+      add
+      store 9292
+      // exprcalc.c:57  }
+      return
+    end
+    // exprcalc.c:54  case '|': if (*src == '|') { src++; tok = T_OR; return; } break;
+    get l1
+    load8
+    push 124
+    ne
+    branch 0
+    push 0
+    push 20
+    store 9304
+    push 0
+    get l0
+    push 2
+    add
+    store 9292
+    // exprcalc.c:57  }
+    return
+  end
+  push 0
+  push 25
+  store 9304
+end
+
+// C: void expr(int prec)
+//    exprcalc.c lines 135-139
+func expr
+  param prec
+  local pre
+  // exprcalc.c:135  parse_fn pre = rule_of(tok)->prefix;
+  push 0
+  load 9304
+  call rule_of
+  load
+  tee pre
+  // exprcalc.c:136  if (!pre) { err = 1; return; }
+  eqz
+  if
+    push 0
+    push 1
+    store 9296
+    // exprcalc.c:139  }
+    return
+  end
+  // exprcalc.c:137  pre();
+  get pre
+  call __nb_dispatch_0
+  push 0
+  load 9296
+  // exprcalc.c:138  while (!err && prec <= rule_of(tok)->prec) rule_of(tok)->infix();
+  eqz
+  if
+    loop
+      push 0
+      load 9304
+      call rule_of
+      tee pre
+      load 8
+      get prec
+      lt
+      branch 1
+      get pre
+      load 4
+      call __nb_dispatch_0
+      push 0
+      load 9296
+      eqz
+      branch 0
+    end
+  end
+end
+
+// C: void emit(int x)
+//    exprcalc.c lines 63
+func emit
+  param x
+  local l0
+  // exprcalc.c:63  static void emit(int x) { if (ncode < 512) code[ncode++] = x; else err = 5; }
+  push 0
+  load 9300
+  tee l0
+  push 511
+  gt
+  eqz
+  if
+    push 0
+    get l0
+    push 1
+    add
+    store 9300
+    get l0
+    push 2
+    shl
+    push 9328
+    add
+    get x
+    store
+    return
+  end
+  push 0
+  push 5
+  store 9296
+end
+
+// C: int is_digit(int c)
+//    exprcalc.c lines 23
+func is_digit -> i32
+  param c
+  // exprcalc.c:23  static int is_digit(int c) { return c >= '0' && c <= '9'; }
+  get c
+  push -48
+  add
+  push 10
+  lt_u
+end
+
+// C: int is_alpha(int c)
+//    exprcalc.c lines 24
+func is_alpha -> i32
+  param c
+  // exprcalc.c:24  static int is_alpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||...
+  get c
+  push 95
+  eq
+  get c
+  push -33
+  and
+  push -65
+  add
+  push 26
+  lt_u
+  or
+end
+
+// C: const rule * rule_of(int t)
+//    exprcalc.c lines 133
+func rule_of -> i32
+  param t
+  // exprcalc.c:133  static const rule *rule_of(int t) { return &RULES[t]; }
+  get t
+  push 12
+  mul
+  push 8384
+  add
+end
+
+// C: int calc_error(void)
+//    exprcalc.c lines 192
+export func exprcalc_calc_error -> i32
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // exprcalc.c:192  int calc_error(void) { return err; }
+  push 0
+  load 9296
+end
+
+// C: int calc_code_size(void)
+//    exprcalc.c lines 193
+export func exprcalc_calc_code_size -> i32
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // exprcalc.c:193  int calc_code_size(void) { return ncode; }
+  push 0
+  load 9300
+end
+
+// C: int calc_var(int k)
+//    exprcalc.c lines 194
+export func exprcalc_calc_var -> i32
+  param k
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // exprcalc.c:194  int calc_var(int k) { return vars[(unsigned)k % 26]; }
+  get k
+  push 26
+  mod_u
+  push 2
+  shl
+  push 11632
+  add
+  load
+end
+
+// C: int example(int k)
+//    exprcalc.c lines 205
+export func exprcalc_example -> i32
+  param k
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // exprcalc.c:205  int example(int k) { return calc(EXAMPLES[(unsigned)k % NEX]); }
+  get k
+  push 24
+  mod_u
+  push 2
+  shl
+  push 8288
+  add
+  load
+  call exprcalc_calc
+end
+
+// C: int example_error(int k)
+//    exprcalc.c lines 206
+export func exprcalc_example_error -> i32
+  param k
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // exprcalc.c:206  int example_error(int k) { calc(EXAMPLES[(unsigned)k % NEX]); return err * 1000 + ncode; }
+  get k
+  push 24
+  mod_u
+  push 2
+  shl
+  push 8288
+  add
+  load
+  call exprcalc_calc
+  drop
+  push 0
+  load 9296
+  push 1000
+  mul
+  push 0
+  load 9300
+  add
+end
+
+// C: void p_number(void)
+//    exprcalc.c lines 84
+func p_number
+  // exprcalc.c:84  static void p_number(void) { emit(OP_NUM); emit(tok_val); next(); }
+  push 0
+  call emit
+  push 0
+  load 11736
+  call emit
+  call next
+end
+
+// C: void p_name(void)
+//    exprcalc.c lines 88-103
+func p_name
+  local i
+  local n
+  local f
+  local l3
+  local __case
+  // exprcalc.c:88  int n = tok_name; next();
+  push 0
+  set i
+  push 0
+  load 11740
+  set n
+  call next
+  block
+    block
+      block
+        block
+          push 0
+          load 9304
+          push -8
+          add
+          set __case
+          // switch over `__case`: 5 cases, 4 targets
+          get __case
+          push 4
+          lt_u
+          if    // cases below 4
+            get __case
+            push 1
+            lt_u
+            if    // cases below 1
+              jump 3
+            end
+            jump 3
+          end
+          get __case
+          push 5
+          lt_u
+          if    // cases below 5
+            jump 1
+          end
+          jump 2
+        end
+        // exprcalc.c:89  if (tok == T_EQ) { next(); expr(P_ASSIGN); if (n >= 26) { err = 3; return; } emit(OP_SE...
+        call next
+        push 1
+        call expr
+        get n
+        push 26
+        lt
+        eqz
+        if
+          push 0
+          push 3
+          store 9296
+          // exprcalc.c:103  }
+          return
+        end
+        push 2
+        call emit
+        // exprcalc.c:89  if (tok == T_EQ) { next(); expr(P_ASSIGN); if (n >= 26) { err = 3; return; } emit(OP_SE...
+        get n
+        call emit
+        // exprcalc.c:103  }
+        return
+      end
+      push -1
+      set f
+      push 8704
+      set l3
+      // exprcalc.c:92  for (int i = 0; i < NFUNCS; i++) if (name_hash(FUNCS[i].name) == n) f = i;
+      loop
+        get i
+        get f
+        get l3
+        load
+        call name_hash
+        get n
+        eq
+        select
+        set f
+        get l3
+        push 12
+        add
+        set l3
+        get i
+        push 1
+        add
+        tee i
+        push 6
+        ne
+        branch 0
+      end
+      push 0
+      set i
+      get f
+      push 0
+      ge
+      // exprcalc.c:93  if (f < 0) { err = 4; return; }
+      eqz
+      if
+        push 0
+        push 4
+        store 9296
+        // exprcalc.c:103  }
+        return
+      end
+      // exprcalc.c:94  next();
+      call next
+      push 0
+      load 9304
+      push 9
+      eq
+      branch 1
+      // exprcalc.c:95  if (tok != T_RP) for (;;) { expr(P_ASSIGN); k++; if (tok != T_COMMA) break; next(); }
+      push 1
+      set i
+      loop
+        push 1
+        call expr
+        push 0
+        load 9304
+        tee l3
+        push 10
+        eq
+        eqz
+        if
+          get l3
+          push 9
+          eq
+          branch 3
+          // exprcalc.c:96  if (tok != T_RP) { err = 2; return; }
+          push 0
+          push 2
+          store 9296
+          // exprcalc.c:103  }
+          return
+        end
+        get i
+        push 1
+        add
+        set i
+        // exprcalc.c:95  if (tok != T_RP) for (;;) { expr(P_ASSIGN); k++; if (tok != T_COMMA) break; next(); }
+        call next
+        jump 0
+      end
+    end
+    get n
+    push 26
+    lt
+    // exprcalc.c:101  if (n >= 26) { err = 3; return; }
+    eqz
+    if
+      push 0
+      push 3
+      store 9296
+      // exprcalc.c:103  }
+      return
+    end
+    push 1
+    call emit
+    // exprcalc.c:102  emit(OP_GET); emit(n);
+    get n
+    call emit
+    // exprcalc.c:103  }
+    return
+  end
+  get f
+  push 12
+  mul
+  push 8712
+  add
+  load
+  set l3
+  // exprcalc.c:97  next();
+  call next
+  // exprcalc.c:98  if (k != FUNCS[f].nargs) { err = 6; return; }
+  get i
+  get l3
+  eq
+  eqz
+  if
+    push 0
+    push 6
+    store 9296
+    // exprcalc.c:103  }
+    return
+  end
+  push 21
+  call emit
+  // exprcalc.c:99  emit(OP_CALL); emit(f); return;
+  get f
+  call emit
+end
+
+// C: int name_hash(const char * s)
+//    exprcalc.c lines 77
+func name_hash -> i32
+  param s
+  local l0
+  local h
+  // exprcalc.c:77  static int name_hash(const char *s) { int h = 0; while (*s) h = h * 31 + *s++; return 1...
+  get s
+  load8
+  tee l0
+  eqz
+  if
+    push 100
+    return
+  end
+  get s
+  push 1
+  add
+  set s
+  push 0
+  set h
+  loop
+    get h
+    push 31
+    mul
+    get l0
+    push 24
+    shl
+    push 24
+    shr
+    add
+    set h
+    get s
+    load8
+    set l0
+    get s
+    push 1
+    add
+    set s
+    get l0
+    branch 0
+  end
+  get h
+  push 2147483647
+  and
+  push 1000003
+  mod_u
+  push 100
+  add
+end
+
+// C: void p_binary(void)
+//    exprcalc.c lines 113-117
+func p_binary
+  local t
+  // exprcalc.c:113  int t = tok; next();
+  push 0
+  load 9304
+  set t
+  call next
+  // exprcalc.c:114  int p = rule_of(t)->prec;
+  get t
+  call rule_of
+  load 8
+  get t
+  push 7
+  ne
+  add
+  call expr
+  // exprcalc.c:116  emit(op_of(t));
+  get t
+  call op_of
+  call emit
+end
+
+// C: int op_of(int t)
+//    exprcalc.c lines 104-110
+func op_of -> i32
+  param t
+  local l0
+  // exprcalc.c:104  static int op_of(int t) {
+  push 16
+  set l0
+  get t
+  push -2
+  add
+  tee t
+  push 15
+  gt_u
+  // exprcalc.c:105  switch (t) {
+  eqz
+  if
+    get t
+    push 2
+    shl
+    push 9228
+    add
+    load
+    set l0
+  end
+  // exprcalc.c:110  }
+  get l0
+end
+
+// C: void p_unary(void)
+//    exprcalc.c lines 86
+func p_unary
+  local t
+  // exprcalc.c:86  static void p_unary(void) { int t = tok; next(); expr(P_UNARY); emit(t == T_MINUS ? OP_...
+  push 0
+  load 9304
+  set t
+  call next
+  push 10
+  call expr
+  push 9
+  push 10
+  get t
+  push 3
+  eq
+  select
+  call emit
+end
+
+// C: void p_group(void)
+//    exprcalc.c lines 85
+func p_group
+  // exprcalc.c:85  static void p_group(void) { next(); expr(P_ASSIGN); if (tok != T_RP) err = 2; else next...
+  call next
+  push 1
+  call expr
+  push 0
+  load 9304
+  push 9
+  eq
+  eqz
+  if
+    push 0
+    push 2
+    store 9296
+    return
+  end
+  call next
+end
+
+// C: void p_and(void)
+//    exprcalc.c lines 118
+func p_and
+  local j
+  // exprcalc.c:118  static void p_and(void) { next(); emit(OP_JZ); int j = ncode; emit(0); emit(OP_DROP); e...
+  call next
+  push 17
+  call emit
+  push 0
+  load 9300
+  set j
+  push 0
+  call emit
+  push 20
+  call emit
+  push 5
+  call expr
+  get j
+  push 2
+  shl
+  push 9328
+  add
+  push 0
+  load 9300
+  store
+end
+
+// C: void p_or(void)
+//    exprcalc.c lines 119
+func p_or
+  local j
+  // exprcalc.c:119  static void p_or(void) { next(); emit(OP_JNZ); int j = ncode; emit(0); emit(OP_DROP); e...
+  call next
+  push 18
+  call emit
+  push 0
+  load 9300
+  set j
+  push 0
+  call emit
+  push 20
+  call emit
+  push 4
+  call expr
+  get j
+  push 2
+  shl
+  push 9328
+  add
+  push 0
+  load 9300
+  store
+end
+
+// C: void p_cond(void)
+//    exprcalc.c lines 121-124
+func p_cond
+  local j1
+  local j2
+  // exprcalc.c:121  next(); emit(OP_JZ); int j1 = ncode; emit(0); emit(OP_DROP); expr(P_ASSIGN);
+  call next
+  push 17
+  call emit
+  push 0
+  load 9300
+  set j1
+  push 0
+  call emit
+  push 20
+  call emit
+  push 1
+  call expr
+  push 0
+  load 9304
+  push 23
+  eq
+  // exprcalc.c:122  if (tok != T_COLON) { err = 2; return; }
+  eqz
+  if
+    push 0
+    push 2
+    store 9296
+    // exprcalc.c:124  }
+    return
+  end
+  // exprcalc.c:123  next(); emit(OP_JMP); int j2 = ncode; emit(0); code[j1] = ncode; emit(OP_DROP); expr(P_...
+  call next
+  push 19
+  call emit
+  push 0
+  load 9300
+  set j2
+  push 0
+  call emit
+  get j1
+  push 2
+  shl
+  push 9328
+  add
+  push 0
+  load 9300
+  store
+  push 20
+  call emit
+  push 2
+  call expr
+  get j2
+  push 2
+  shl
+  push 9328
+  add
+  push 0
+  load 9300
+  store
+end
+
+// C: int f_abs(const int * a)
+//    exprcalc.c lines 66
+func f_abs -> i32
+  param a
+  // exprcalc.c:66  static int f_abs(const int *a) { return a[0] < 0 ? -a[0] : a[0]; }
+  get a
+  load
+  tee a
+  get a
+  push 31
+  shr
+  tee a
+  xor
+  get a
+  sub
+end
+
+// C: int f_min(const int * a)
+//    exprcalc.c lines 67
+func f_min -> i32
+  param a
+  local l0
+  // exprcalc.c:67  static int f_min(const int *a) { return a[0] < a[1] ? a[0] : a[1]; }
+  get a
+  load
+  tee l0
+  get a
+  load 4
+  tee a
+  get l0
+  get a
+  lt
+  select
+end
+
+// C: int f_max(const int * a)
+//    exprcalc.c lines 68
+func f_max -> i32
+  param a
+  local l0
+  // exprcalc.c:68  static int f_max(const int *a) { return a[0] > a[1] ? a[0] : a[1]; }
+  get a
+  load
+  tee l0
+  get a
+  load 4
+  tee a
+  get l0
+  get a
+  gt
+  select
+end
+
+// C: int f_gcd(const int * a)
+//    exprcalc.c lines 69
+func f_gcd -> i32
+  param a_y_t
+  local x
+  local y
+  // exprcalc.c:69  static int f_gcd(const int *a) { int x = f_abs(a), y = a[1] < 0 ? -a[1] : a[1]; while (...
+  get a_y_t
+  call f_abs
+  set x
+  get a_y_t
+  load 4
+  tee a_y_t
+  eqz
+  if
+    get x
+    return
+  end
+  get a_y_t
+  get a_y_t
+  push 31
+  shr
+  tee y
+  xor
+  get y
+  sub
+  set a_y_t
+  loop
+    get x
+    get a_y_t
+    tee y
+    mod
+    set a_y_t
+    get y
+    set x
+    get a_y_t
+    branch 0
+  end
+  get y
+end
+
+// C: int f_sqrt(const int * a)
+//    exprcalc.c lines 70
+func f_sqrt -> i32
+  param a
+  local l0
+  local l1
+  local l2
+  // exprcalc.c:70  static int f_sqrt(const int *a) { if (a[0] <= 0) return 0; int r = 0; while ((r + 1) <=...
+  get a
+  load
+  tee l0
+  push 1
+  ge
+  eqz
+  if
+    push 0
+    return
+  end
+  push -1
+  set a
+  loop
+    get a
+    push 2
+    add
+    set l1
+    get a
+    push 1
+    add
+    tee l2
+    set a
+    get l2
+    get l0
+    get l1
+    div_u
+    lt
+    branch 0
+  end
+  get l2
+end
+
+// C: int f_pow(const int * a)
+//    exprcalc.c lines 72
+func f_pow -> i32
+  param a
+  // exprcalc.c:72  static int f_pow(const int *a) { return ipow(a[0], a[1]); }
+  get a
+  load
+  get a
+  load 4
+  call ipow
+end
+
+// C: int ipow(int b, int e)
+//    exprcalc.c lines 71
+func ipow -> i32
+  param b
+  param e
+  local r
+  local l1
+  // exprcalc.c:71  static int ipow(int b, int e) { int r = 1; if (e < 0) return 0; while (e) { if (e & 1) ...
+  push 0
+  set r
+  get e
+  push 0
+  lt
+  eqz
+  if
+    get e
+    eqz
+    if
+      push 1
+      return
+    end
+    push 1
+    set r
+    loop
+      get b
+      push 1
+      get e
+      push 1
+      and
+      select
+      get r
+      mul
+      set r
+      get e
+      push 1
+      gt_u
+      set l1
+      get b
+      get b
+      mul
+      set b
+      get e
+      push 1
+      shr_u
+      set e
+      get l1
+      branch 0
+    end
+  end
+  get r
+end
+
+// C: void x_num(void)
+//    exprcalc.c lines 145
+func x_num
+  local l0
+  // exprcalc.c:145  static void x_num(void) { push(code[pc++]); }
+  push 0
+  push 0
+  load 9312
+  tee l0
+  push 1
+  add
+  store 9312
+  get l0
+  push 2
+  shl
+  push 9328
+  add
+  load
+  call push_
+end
+
+// C: int push(int v)
+//    exprcalc.c lines 143
+func push_
+  param v
+  local l0
+  // exprcalc.c:143  static int push(int v) { if (sp >= 64) { err = 7; return 0; } stack[sp++] = v; return 1; }
+  push 0
+  load 9308
+  tee l0
+  push 64
+  lt
+  eqz
+  if
+    push 0
+    push 7
+    store 9296
+    return
+  end
+  push 0
+  get l0
+  push 1
+  add
+  store 9308
+  get l0
+  push 2
+  shl
+  push 11376
+  add
+  get v
+  store
+end
+
+// C: void x_get(void)
+//    exprcalc.c lines 146
+func x_get
+  local l0
+  // exprcalc.c:146  static void x_get(void) { push(vars[code[pc++]]); }
+  push 0
+  push 0
+  load 9312
+  tee l0
+  push 1
+  add
+  store 9312
+  get l0
+  push 2
+  shl
+  push 9328
+  add
+  load
+  push 2
+  shl
+  push 11632
+  add
+  load
+  call push_
+end
+
+// C: void x_set(void)
+//    exprcalc.c lines 147
+func x_set
+  local v
+  local l1
+  // exprcalc.c:147  static void x_set(void) { int v = pop(); vars[code[pc++]] = v; push(v); }
+  call pop
+  set v
+  push 0
+  push 0
+  load 9312
+  tee l1
+  push 1
+  add
+  store 9312
+  get l1
+  push 2
+  shl
+  push 9328
+  add
+  load
+  push 2
+  shl
+  push 11632
+  add
+  get v
+  store
+  get v
+  call push_
+end
+
+// C: int pop(void)
+//    exprcalc.c lines 144
+func pop -> i32
+  local l0
+  local l1
+  // exprcalc.c:144  static int pop(void) { return sp > 0 ? stack[--sp] : 0; }
+  push 0
+  set l0
+  push 0
+  load 9308
+  tee l1
+  push 1
+  lt
+  eqz
+  if
+    push 0
+    get l1
+    push -1
+    add
+    tee l0
+    store 9308
+    get l0
+    push 2
+    shl
+    push 11376
+    add
+    load
+    set l0
+  end
+  get l0
+end
+
+// C: void x_add(void)
+//    exprcalc.c lines 148
+func x_add
+  // exprcalc.c:148  static void x_add(void) { int b = pop(), a = pop(); push((int)((unsigned)a + (unsigned)...
+  call pop
+  call pop
+  add
+  call push_
+end
+
+// C: void x_sub(void)
+//    exprcalc.c lines 149
+func x_sub
+  local b
+  // exprcalc.c:149  static void x_sub(void) { int b = pop(), a = pop(); push((int)((unsigned)a - (unsigned)...
+  call pop
+  set b
+  call pop
+  get b
+  sub
+  call push_
+end
+
+// C: void x_mul(void)
+//    exprcalc.c lines 150
+func x_mul
+  // exprcalc.c:150  static void x_mul(void) { int b = pop(), a = pop(); push((int)((unsigned)a * (unsigned)...
+  call pop
+  call pop
+  mul
+  call push_
+end
+
+// C: void x_div(void)
+//    exprcalc.c lines 151
+func x_div
+  local b
+  local a
+  // exprcalc.c:151  static void x_div(void) { int b = pop(), a = pop(); if (!b || (a == -2147483647 - 1 && ...
+  call pop
+  set b
+  call pop
+  set a
+  block
+    get b
+    eqz
+    eqz
+    if
+      get b
+      push -1
+      ne
+      branch 1
+      get a
+      push -2147483648
+      ne
+      branch 1
+    end
+    push 0
+    push 8
+    store 9296
+    push 0
+    call push_
+    return
+  end
+  get a
+  get b
+  div
+  call push_
+end
+
+// C: void x_mod(void)
+//    exprcalc.c lines 152
+func x_mod
+  local b
+  local a
+  // exprcalc.c:152  static void x_mod(void) { int b = pop(), a = pop(); if (!b || b == -1) { if (!b) err = ...
+  call pop
+  set b
+  call pop
+  set a
+  block
+    get b
+    push 1
+    add
+    push 1
+    gt_u
+    eqz
+    if
+      push 0
+      set a
+      get b
+      branch 1
+      push 0
+      push 8
+      store 9296
+      push 0
+      call push_
+      return
+    end
+    get a
+    get b
+    mod
+    set a
+  end
+  get a
+  call push_
+end
+
+// C: void x_pow(void)
+//    exprcalc.c lines 153
+func x_pow
+  local b
+  // exprcalc.c:153  static void x_pow(void) { int b = pop(), a = pop(); push(ipow(a, b)); }
+  call pop
+  set b
+  call pop
+  get b
+  call ipow
+  call push_
+end
+
+// C: void x_neg(void)
+//    exprcalc.c lines 154
+func x_neg
+  // exprcalc.c:154  static void x_neg(void) { push((int)(0u - (unsigned)pop())); }
+  push 0
+  call pop
+  sub
+  call push_
+end
+
+// C: void x_not(void)
+//    exprcalc.c lines 155
+func x_not
+  // exprcalc.c:155  static void x_not(void) { push(!pop()); }
+  call pop
+  eqz
+  call push_
+end
+
+// C: void x_eq(void)
+//    exprcalc.c lines 156
+func x_eq
+  // exprcalc.c:156  static void x_eq(void) { int b = pop(), a = pop(); push(a == b); }
+  call pop
+  call pop
+  eq
+  call push_
+end
+
+// C: void x_ne(void)
+//    exprcalc.c lines 157
+func x_ne
+  // exprcalc.c:157  static void x_ne(void) { int b = pop(), a = pop(); push(a != b); }
+  call pop
+  call pop
+  ne
+  call push_
+end
+
+// C: void x_lt(void)
+//    exprcalc.c lines 158
+func x_lt
+  local b
+  // exprcalc.c:158  static void x_lt(void) { int b = pop(), a = pop(); push(a < b); }
+  call pop
+  set b
+  call pop
+  get b
+  lt
+  call push_
+end
+
+// C: void x_le(void)
+//    exprcalc.c lines 159
+func x_le
+  local b
+  // exprcalc.c:159  static void x_le(void) { int b = pop(), a = pop(); push(a <= b); }
+  call pop
+  set b
+  call pop
+  get b
+  le
+  call push_
+end
+
+// C: void x_gt(void)
+//    exprcalc.c lines 160
+func x_gt
+  local b
+  // exprcalc.c:160  static void x_gt(void) { int b = pop(), a = pop(); push(a > b); }
+  call pop
+  set b
+  call pop
+  get b
+  gt
+  call push_
+end
+
+// C: void x_ge(void)
+//    exprcalc.c lines 161
+func x_ge
+  local b
+  // exprcalc.c:161  static void x_ge(void) { int b = pop(), a = pop(); push(a >= b); }
+  call pop
+  set b
+  call pop
+  get b
+  ge
+  call push_
+end
+
+// C: void x_jz(void)
+//    exprcalc.c lines 162
+func x_jz
+  local l0
+  // exprcalc.c:162  static void x_jz(void) { int t = code[pc++]; if (!stack[sp - 1]) pc = t; }
+  push 0
+  push 0
+  load 9312
+  tee l0
+  push 1
+  add
+  store 9312
+  push 0
+  load 9308
+  push 2
+  shl
+  push 11372
+  add
+  load
+  eqz
+  if
+    push 0
+    get l0
+    push 2
+    shl
+    push 9328
+    add
+    load
+    store 9312
+  end
+end
+
+// C: void x_jnz(void)
+//    exprcalc.c lines 163
+func x_jnz
+  local l0
+  // exprcalc.c:163  static void x_jnz(void) { int t = code[pc++]; if (stack[sp - 1]) pc = t; }
+  push 0
+  push 0
+  load 9312
+  tee l0
+  push 1
+  add
+  store 9312
+  push 0
+  load 9308
+  push 2
+  shl
+  push 11372
+  add
+  load
+  eqz
+  eqz
+  if
+    push 0
+    get l0
+    push 2
+    shl
+    push 9328
+    add
+    load
+    store 9312
+  end
+end
+
+// C: void x_jmp(void)
+//    exprcalc.c lines 164
+func x_jmp
+  // exprcalc.c:164  static void x_jmp(void) { pc = code[pc]; }
+  push 0
+  push 0
+  load 9312
+  push 2
+  shl
+  push 9328
+  add
+  load
+  store 9312
+end
+
+// C: void x_drop(void)
+//    exprcalc.c lines 165
+func x_drop
+  // exprcalc.c:165  static void x_drop(void) { pop(); }
+  call pop
+  drop
+end
+
+// C: void x_call(void)
+//    exprcalc.c lines 166-170
+func x_call
+  local l0
+  local n_i
+  local f
+  local l3
+  local __a
+  local __ylo
+  local __yhi
+  // exprcalc.c:166  static void x_call(void) {
+  global_get __stack_pointer
+  push 16
+  sub
+  tee l0
+  global_set __stack_pointer
+  // exprcalc.c:167  int f = code[pc++], n = FUNCS[f].nargs, a[2] = { 0, 0 };
+  push 0
+  push 0
+  load 9312
+  tee n_i
+  push 1
+  add
+  store 9312
+  get n_i
+  push 2
+  shl
+  push 9328
+  add
+  load
+  set f
+  get l0
+  push 0  push 0    // 0 (64-bit)
+  set __yhi  set __ylo  tee __a  get __ylo  store 8  get __a  get __yhi  store 12    // a 64-bit store: low word, high word
+  get f
+  push 12
+  mul
+  push 8712
+  add
+  load
+  tee n_i
+  push 1
+  add
+  set l3
+  // exprcalc.c:168  for (int i = n - 1; i >= 0; i--) a[i] = pop();
+  get n_i
+  push 2
+  shl
+  get l0
+  push 8
+  add
+  add
+  push -4
+  add
+  set n_i
+  loop
+    get n_i
+    call pop
+    store
+    get n_i
+    push -4
+    add
+    set n_i
+    get l3
+    push -1
+    add
+    tee l3
+    push 1
+    gt
+    branch 0
+  end
+  // exprcalc.c:169  push(FUNCS[f].fn(a));
+  get l0
+  push 8
+  add
+  get f
+  push 12
+  mul
+  push 8708
+  add
+  load
+  call __nb_dispatch_1
+  call push_
+  // exprcalc.c:170  }
+  get l0
+  push 16
+  add
+  global_set __stack_pointer
+end
+
+// A call through a C function pointer of type (void).
+// The pointer is the function's slot in the table; 30 functions of this type, found by halving (at most 5 compares, then the call):
+//   1: x_num              2: x_get              3: x_set              4: x_add
+//   5: x_sub              6: x_mul              7: x_div              8: x_mod
+//   9: x_pow              10: x_neg             11: x_not             12: x_eq
+//   13: x_ne              14: x_lt              15: x_le              16: x_gt
+//   17: x_ge              18: x_jz              19: x_jnz             20: x_jmp
+//   21: x_drop            22: x_call            23: p_number          24: p_name
+//   25: p_binary          26: p_unary           27: p_group           28: p_and
+//   29: p_or              30: p_cond
+// Any other slot (empty, or a function of another type) traps, as WebAssembly does (C: undefined).
+func __nb_dispatch_0
+  param slot
+  get slot push 16 lt_u
+  if    // slots 1 to 15
+    get slot push 8 lt_u
+    if    // slots 1 to 7
+      get slot push 4 lt_u
+      if    // slots 1 to 3
+        get slot push 2 lt_u
+        if    // slot 1
+          get slot push 1 ne
+          if
+            get slot call __nb_trap_call_through_bad_function_pointer
+          end
+          // slot 1: x_num
+          call x_num
+          return
+        end
+        get slot push 3 lt_u
+        if    // slot 2
+          // slot 2: x_get
+          call x_get
+          return
+        end
+        // slot 3: x_set
+        call x_set
+        return
+      end
+      get slot push 6 lt_u
+      if    // slots 4 to 5
+        get slot push 5 lt_u
+        if    // slot 4
+          // slot 4: x_add
+          call x_add
+          return
+        end
+        // slot 5: x_sub
+        call x_sub
+        return
+      end
+      get slot push 7 lt_u
+      if    // slot 6
+        // slot 6: x_mul
+        call x_mul
+        return
+      end
+      // slot 7: x_div
+      call x_div
+      return
+    end
+    get slot push 12 lt_u
+    if    // slots 8 to 11
+      get slot push 10 lt_u
+      if    // slots 8 to 9
+        get slot push 9 lt_u
+        if    // slot 8
+          // slot 8: x_mod
+          call x_mod
+          return
+        end
+        // slot 9: x_pow
+        call x_pow
+        return
+      end
+      get slot push 11 lt_u
+      if    // slot 10
+        // slot 10: x_neg
+        call x_neg
+        return
+      end
+      // slot 11: x_not
+      call x_not
+      return
+    end
+    get slot push 14 lt_u
+    if    // slots 12 to 13
+      get slot push 13 lt_u
+      if    // slot 12
+        // slot 12: x_eq
+        call x_eq
+        return
+      end
+      // slot 13: x_ne
+      call x_ne
+      return
+    end
+    get slot push 15 lt_u
+    if    // slot 14
+      // slot 14: x_lt
+      call x_lt
+      return
+    end
+    // slot 15: x_le
+    call x_le
+    return
+  end
+  get slot push 23 lt_u
+  if    // slots 16 to 22
+    get slot push 19 lt_u
+    if    // slots 16 to 18
+      get slot push 17 lt_u
+      if    // slot 16
+        // slot 16: x_gt
+        call x_gt
+        return
+      end
+      get slot push 18 lt_u
+      if    // slot 17
+        // slot 17: x_ge
+        call x_ge
+        return
+      end
+      // slot 18: x_jz
+      call x_jz
+      return
+    end
+    get slot push 21 lt_u
+    if    // slots 19 to 20
+      get slot push 20 lt_u
+      if    // slot 19
+        // slot 19: x_jnz
+        call x_jnz
+        return
+      end
+      // slot 20: x_jmp
+      call x_jmp
+      return
+    end
+    get slot push 22 lt_u
+    if    // slot 21
+      // slot 21: x_drop
+      call x_drop
+      return
+    end
+    // slot 22: x_call
+    call x_call
+    return
+  end
+  get slot push 27 lt_u
+  if    // slots 23 to 26
+    get slot push 25 lt_u
+    if    // slots 23 to 24
+      get slot push 24 lt_u
+      if    // slot 23
+        // slot 23: p_number
+        call p_number
+        return
+      end
+      // slot 24: p_name
+      call p_name
+      return
+    end
+    get slot push 26 lt_u
+    if    // slot 25
+      // slot 25: p_binary
+      call p_binary
+      return
+    end
+    // slot 26: p_unary
+    call p_unary
+    return
+  end
+  get slot push 29 lt_u
+  if    // slots 27 to 28
+    get slot push 28 lt_u
+    if    // slot 27
+      // slot 27: p_group
+      call p_group
+      return
+    end
+    // slot 28: p_and
+    call p_and
+    return
+  end
+  get slot push 30 lt_u
+  if    // slot 29
+    // slot 29: p_or
+    call p_or
+    return
+  end
+  get slot push 30 ne
+  if
+    get slot call __nb_trap_call_through_bad_function_pointer
+  end
+  // slot 30: p_cond
+  call p_cond
+end
+
+// A call through a C function pointer of type (i32) -> i32.
+// The pointer is the function's slot in the table; 6 functions of this type, found by halving (at most 3 compares, then the call):
+//   31: f_abs             32: f_min             33: f_max             34: f_gcd
+//   35: f_sqrt            36: f_pow
+// Any other slot (empty, or a function of another type) traps, as WebAssembly does (C: undefined).
+func __nb_dispatch_1 -> i32
+  param a0
+  param slot
+  get slot push 34 lt_u
+  if    // slots 31 to 33
+    get slot push 32 lt_u
+    if    // slot 31
+      get slot push 31 ne
+      if
+        get slot call __nb_trap_call_through_bad_function_pointer
+      end
+      // slot 31: f_abs
+      get a0 call f_abs
+      return
+    end
+    get slot push 33 lt_u
+    if    // slot 32
+      // slot 32: f_min
+      get a0 call f_min
+      return
+    end
+    // slot 33: f_max
+    get a0 call f_max
+    return
+  end
+  get slot push 35 lt_u
+  if    // slot 34
+    // slot 34: f_gcd
+    get a0 call f_gcd
+    return
+  end
+  get slot push 36 lt_u
+  if    // slot 35
+    // slot 35: f_sqrt
+    get a0 call f_sqrt
+    return
+  end
+  get slot push 36 ne
+  if
+    get slot call __nb_trap_call_through_bad_function_pointer
+  end
+  // slot 36: f_pow
+  get a0 call f_pow
+end
+
+// A call through a function pointer that holds no function of the type
+// called: an empty slot, a function of another type, or a number that was
+// never a function's address. C leaves it undefined; WebAssembly traps;
+// so does this, and the trap message carries this function's name.
+func __nb_trap_call_through_bad_function_pointer
+  param slot
+  get slot eqz
+  if
+    call __nb_trap_call_through_null_function_pointer
+  end
+  push 1 push 0 div drop
+end
+
+// The same for a NULL function pointer (slot 0 is always empty).
+func __nb_trap_call_through_null_function_pointer
+  push 1 push 0 div drop
+end
+
+// The module's init calls this for each data block: the block's text is
+// read 4 KB at a time (host_data_read_at) into the spare page and turned
+// into bytes at dst: hex: pairs of hex digits (anything else is passed
+// over); text: each character is its byte, a backslash and two hex
+// digits one byte, line ends are not bytes.
+func __nb_data
+  param blk
+  param dst
+  param n
+  param hex
+  local off
+  local got
+  local i
+  local c
+  local d
+  local v
+  local k
+  block
+    loop
+      get n push 0 le branch 1
+      push __nb_self get blk get off push 65552 push 4096 call host_data_read_at set got
+      get got push 0 le branch 1
+      get off get got add set off
+      push 0 set i
+      block
+        loop
+          get i get got ge branch 1
+          get n push 0 le branch 1
+          push 65552 get i add load8 set c
+          get i push 1 add set i
+          get c call __nb_hexval set d
+          get hex get k or
+          if
+            get d push 0 ge
+            if
+              get v push 4 shl get d or set v
+              get k push 1 add set k
+              get k get hex push 2 mul get hex eqz push 3 mul add eq
+              if
+                get dst get v store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+                push 0 set k
+                push 0 set v
+              end
+            end
+          else
+            get c push 92 eq
+            if
+              push 1 set k
+              push 0 set v
+            else
+              get c push 10 ne
+              if
+                get dst get c store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+              end
+            end
+          end
+          jump 0
+        end
+      end
+      get got push 4096 lt branch 1
+      jump 0
+    end
+  end
+end
+
+// a hex digit's value, -1 for anything else
+func __nb_hexval -> i32
+  param c
+  get c push 48 ge get c push 57 le and
+  if
+    get c push 48 sub
+    return
+  end
+  get c push 97 ge get c push 102 le and
+  if
+    get c push 87 sub
+    return
+  end
+  get c push 65 ge get c push 70 le and
+  if
+    get c push 55 sub
+    return
+  end
+  push -1
+end
+
+// EXEC: 88 bytes at 8192 (C: void (*const[22] EXEC; segment .rodata.EXEC), hex
+// data EXEC
+//| 01000000 02000000 03000000 04000000 05000000 06000000 07000000 08000000
+//| 09000000 0a000000 0b000000 0c000000 0d000000 0e000000 0f000000 10000000
+//| 11000000 12000000 13000000 14000000 15000000 16000000
+// end EXEC
+
+// EXAMPLE: 96 bytes at 8288 (C: const char *const[24] EXAMPLES; segment .rodata.EXAMPLES), hex
+// data EXAMPLE
+//| 61220000 6b220000 77220000 83220000 8a220000 91220000 b4220000 d1220000
+//| f7220000 06230000 19230000 3f230000 4e230000 79230000 7f230000 83230000
+//| 8a230000 91230000 98230000 ae230000 b9230000 cf230000 e1230000 f2230000
+// end EXAMPLE
+
+// RULES: 312 bytes at 8384 (C: const rule[26] RULES; segment .rodata.RULES), hex
+// data RULES
+//| 17000000 00000000 00000000 18000000 00000000 00000000 00000000 19000000
+//| 07000000 1a000000 19000000 07000000 00000000 19000000 08000000 00000000
+//| 19000000 08000000 00000000 19000000 08000000 00000000 19000000 09000000
+//| 1b000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+//| 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+//| 19000000 05000000 00000000 19000000 05000000 00000000 19000000 06000000
+//| 00000000 19000000 06000000 00000000 19000000 06000000 00000000 19000000
+//| 06000000 00000000 1c000000 04000000 00000000 1d000000 03000000 1a000000
+//| 00000000 00000000 00000000 1e000000 02000000 00000000 00000000 00000000
+//| 00000000 00000000 00000000 00000000 00000000 00000000
+// end RULES
+
+// FUNCS: 72 bytes at 8704 (C: const structure [6] FUNCS; segment .rodata.FUNCS), hex
+// data FUNCS
+//| 48220000 1f000000 01000000 4c220000 20000000 02000000 50220000 21000000
+//| 02000000 54220000 22000000 02000000 58220000 23000000 01000000 5d220000
+//| 24000000 02000000
+// end FUNCS
+
+// str: 73 bytes at 8776, 11 C symbols together, text: \xx is a byte, line ends are not (the shell keeps 12 blocks a module):
+//   +0 (at 8776): 4 bytes, C: a string constant; segment .rodata..L.str
+//   +4 (at 8780): 4 bytes, C: a string constant; segment .rodata..L.str.1
+//   +8 (at 8784): 4 bytes, C: a string constant; segment .rodata..L.str.2
+//   +12 (at 8788): 4 bytes, C: a string constant; segment .rodata..L.str.3
+//   +16 (at 8792): 5 bytes, C: a string constant; segment .rodata..L.str.4
+//   +21 (at 8797): 4 bytes, C: a string constant; segment .rodata..L.str.5
+//   +25 (at 8801): 10 bytes, C: a string constant; segment .rodata..L.str.6
+//   +35 (at 8811): 12 bytes, C: a string constant; segment .rodata..L.str.7
+//   +47 (at 8823): 12 bytes, C: a string constant; segment .rodata..L.str.8
+//   +59 (at 8835): 7 bytes, C: a string constant; segment .rodata..L.str.9
+//   +66 (at 8842): 7 bytes, C: a string constant; segment .rodata..L.str.10
+// data str
+//| abs\00
+//| min\00
+//| max\00
+//| gcd\00
+//| sqrt\00
+//| pow\00
+//| 1 + 2 * 3\00
+//| (1 + 2) * 3\00
+//| 2 ** 3 ** 2\00
+//| -7 / 2\00
+//| -7 % 3\00
+// end str
+
+// str_11: 64 bytes at 8849, 2 C symbols together, text: \xx is a byte, line ends are not (the shell keeps 12 blocks a module):
+//   +0 (at 8849): 35 bytes, C: a string constant; segment .rodata..L.str.11
+//   +35 (at 8884): 29 bytes, C: a string constant; segment .rodata..L.str.12
+// data str_11
+//| x = 7; y = x * (x + 1) / 2; y % 10\00
+//| max(3, 9) ** 2 - gcd(84, 36)\00
+// end str_11
+
+// str_13: 72 bytes at 8913, 3 C symbols together, text: \xx is a byte, line ends are not (the shell keeps 12 blocks a module):
+//   +0 (at 8913): 38 bytes, C: a string constant; segment .rodata..L.str.13
+//   +38 (at 8951): 15 bytes, C: a string constant; segment .rodata..L.str.14
+//   +53 (at 8966): 19 bytes, C: a string constant; segment .rodata..L.str.15
+// data str_13
+//| a = 5; a > 3 && a < 10 ? a * 100 : -1\00
+//| a = 0; a || 42\00
+//| !0 + !5 + (3 != 4)\00
+// end str_13
+
+// str_16: 53 bytes at 8985, 2 C symbols together, text: \xx is a byte, line ends are not (the shell keeps 12 blocks a module):
+//   +0 (at 8985): 38 bytes, C: a string constant; segment .rodata..L.str.16
+//   +38 (at 9023): 15 bytes, C: a string constant; segment .rodata..L.str.17
+// data str_16
+//| sqrt(1000000) + abs(-12) + min(4, -4)\00
+//| pow(2, 30) * 2\00
+// end str_16
+
+// str_18: 74 bytes at 9038, 6 C symbols together, text: \xx is a byte, line ends are not (the shell keeps 12 blocks a module):
+//   +0 (at 9038): 43 bytes, C: a string constant; segment .rodata..L.str.18
+//   +43 (at 9081): 6 bytes, C: a string constant; segment .rodata..L.str.19
+//   +49 (at 9087): 4 bytes, C: a string constant; segment .rodata..L.str.20
+//   +53 (at 9091): 7 bytes, C: a string constant; segment .rodata..L.str.21
+//   +60 (at 9098): 7 bytes, C: a string constant; segment .rodata..L.str.22
+//   +67 (at 9105): 7 bytes, C: a string constant; segment .rodata..L.str.23
+// data str_18
+//| n = 10; f = 1; f = f * n; n = n - 1; f * n\00
+//| 1 / 0\00
+//| 3 +\00
+//| foo(1)\00
+//| max(1)\00
+//| (1 + 2\00
+// end str_18
+
+// str_24: 116 bytes at 9112, 6 C symbols together, text: \xx is a byte, line ends are not (the shell keeps 12 blocks a module):
+//   +0 (at 9112): 22 bytes, C: a string constant; segment .rodata..L.str.24
+//   +22 (at 9134): 11 bytes, C: a string constant; segment .rodata..L.str.25
+//   +33 (at 9145): 22 bytes, C: a string constant; segment .rodata..L.str.26
+//   +55 (at 9167): 18 bytes, C: a string constant; segment .rodata..L.str.27
+//   +73 (at 9185): 17 bytes, C: a string constant; segment .rodata..L.str.28
+//   +90 (at 9202): 26 bytes, C: a string constant; segment .rodata..L.str.29
+// data str_24
+//| b = 2147483647; b + 1\00
+//| 1 < 2 == 1\00
+//| q = 3; q ? q * q : 99\00
+//| 0 ? 1 : 0 ? 2 : 3\00
+//| sqrt(2147483647)\00
+//| gcd(-48, 18) + pow(-3, 3)\00
+// end str_24
+
+// switch: 64 bytes at 9228 (C: .rodata..Lswitch.table.op_of; segment .rodata..Lswitch.table.op_of), hex
+// data switch
+//| 03000000 04000000 05000000 06000000 07000000 08000000 10000000 10000000
+//| 10000000 10000000 10000000 0b000000 0c000000 0d000000 0e000000 0f000000
+// end switch
+
+// The C this module was translated from: exprcalc.c (block source)
+// data source
+//| /* exprcalc (tests/pipeline/p37_exprcalc.c is the same C): a small calculator in the way of
+//|  * real interpreters: a Pratt parser (each token's parse functions and
+//|  * precedence in a table of function pointers, as clox in "Crafting
+//|  * Interpreters"), compiling to bytecode for a small machine whose
+//|  * instructions are a table of handler functions, and named functions
+//|  * (abs min max gcd sqrt pow) in a table of their own.
+//|  *
+//|  *   calc("x = 7; y = x * (x + 1) / 2; y % 10")     -> 8
+//|  *   calc("max(3, 9) ** 2 - gcd(84, 36)")           -> 69
+//|  *   calc("a = 5; a > 3 && a < 10 ? a * 100 : -1")  -> 500
+//|  *
+//|  * Whole numbers (int, wrapping), variables a to z (kept between calls),
+//|  * + - * / % ** (power), == != < <= > >=, && || ! (short-circuit), ?:,
+//|  * unary -, parentheses, `;` between statements (the value is the last
+//|  * one's). calc_error() says what went wrong (0: nothing), calc_code_size()
+//|  * how long the last bytecode was. */
+//|
+//| /* ── the tokens ── */
+//| enum { T_NUM, T_NAME, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PCT, T_POW, T_LP, T_RP, T_COMMA, T_SEMI,
+//|        T_EQ, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_AND, T_OR, T_NOT, T_Q, T_COLON, T_END, T_BAD, T_COUNT };
+//| static const char *src;
+//| static int tok, tok_val, tok_name, err;
+//| static int is_digit(int c) { return c >= '0' && c <= '9'; }
+//| static int is_alpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+//| static void next(void) {
+//|     while (*src == ' ' || *src == '\t' || *src == '\n') src++;
+//|     char c = *src;
+//|     if (!c) { tok = T_END; return; }
+//|     if (is_digit(c)) { tok_val = 0; while (is_digit(*src)) tok_val = tok_val * 10 + (*src++ - '0'); tok = T_NUM; return; }
+//|     if (is_alpha(c)) {
+//|         const char *s = src; int h = 0;
+//|         while (is_alpha(*src) || is_digit(*src)) h = h * 31 + *src++;
+//|         tok = T_NAME; tok_name = (src - s == 1) ? (s[0] | 32) - 'a' : 100 + (h & 0x7fffffff) % 1000003;
+//|         return;
+//|     }
+//|     src++;
+//|     switch (c) {
+//|     case '+': tok = T_PLUS; return;
+//|     case '-': tok = T_MINUS; return;
+//|     case '*': if (*src == '*') { src++; tok = T_POW; } else tok = T_STAR; return;
+//|     case '/': tok = T_SLASH; return;
+//|     case '%': tok = T_PCT; return;
+//|     case '(': tok = T_LP; return;
+//|     case ')': tok = T_RP; return;
+//|     case ',': tok = T_COMMA; return;
+//|     case ';': tok = T_SEMI; return;
+//|     case '?': tok = T_Q; return;
+//|     case ':': tok = T_COLON; return;
+//|     case '=': if (*src == '=') { src++; tok = T_EQEQ; } else tok = T_EQ; return;
+//|     case '!': if (*src == '=') { src++; tok = T_NE; } else tok = T_NOT; return;
+//|     case '<': if (*src == '=') { src++; tok = T_LE; } else tok = T_LT; return;
+//|     case '>': if (*src == '=') { src++; tok = T_GE; } else tok = T_GT; return;
+//|     case '&': if (*src == '&') { src++; tok = T_AND; return; } break;
+//|     case '|': if (*src == '|') { src++; tok = T_OR; return; } break;
+//|     }
+//|     tok = T_BAD;
+//| }
+//|
+//| /* ── the bytecode ── */
+//| enum { OP_NUM, OP_GET, OP_SET, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD, OP_POW, OP_NEG, OP_NOT,
+//|        OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE, OP_JZ, OP_JNZ, OP_JMP, OP_DROP, OP_CALL, OP_COUNT };
+//| static int code[512], ncode;
+//| static void emit(int x) { if (ncode < 512) code[ncode++] = x; else err = 5; }
+//|
+//| /* ── the named functions: a table of pointers ── */
+//| static int f_abs(const int *a) { return a[0] < 0 ? -a[0] : a[0]; }
+//| static int f_min(const int *a) { return a[0] < a[1] ? a[0] : a[1]; }
+//| static int f_max(const int *a) { return a[0] > a[1] ? a[0] : a[1]; }
+//| static int f_gcd(const int *a) { int x = f_abs(a), y = a[1] < 0 ? -a[1] : a[1]; while (y) { int t = x % y; x = y; y = t; } return x; }
+//| static int f_sqrt(const int *a) { if (a[0] <= 0) return 0; int r = 0; while ((r + 1) <= a[0] / (r + 1)) r++; return r; }
+//| static int ipow(int b, int e) { int r = 1; if (e < 0) return 0; while (e) { if (e & 1) r *= b; b *= b; e >>= 1; } return r; }
+//| static int f_pow(const int *a) { return ipow(a[0], a[1]); }
+//| static const struct { const char *name; int (*fn)(const int *); int nargs; } FUNCS[] = {
+//|     { "abs", f_abs, 1 }, { "min", f_min, 2 }, { "max", f_max, 2 }, { "gcd", f_gcd, 2 }, { "sqrt", f_sqrt, 1 }, { "pow", f_pow, 2 },
+//| };
+//| enum { NFUNCS = sizeof FUNCS / sizeof FUNCS[0] };
+//| static int name_hash(const char *s) { int h = 0; while (*s) h = h * 31 + *s++; return 100 + (h & 0x7fffffff) % 1000003; }
+//|
+//| /* ── the parser: a rule per token, function pointers ── */
+//| enum { P_NONE, P_ASSIGN, P_COND, P_OR, P_AND, P_EQ, P_CMP, P_TERM, P_FACTOR, P_POW, P_UNARY };
+//| typedef void (*parse_fn)(void);
+//| typedef struct { parse_fn prefix, infix; int prec; } rule;
+//| static void expr(int prec);
+//| static void p_number(void) { emit(OP_NUM); emit(tok_val); next(); }
+//| static void p_group(void) { next(); expr(P_ASSIGN); if (tok != T_RP) err = 2; else next(); }
+//| static void p_unary(void) { int t = tok; next(); expr(P_UNARY); emit(t == T_MINUS ? OP_NEG : OP_NOT); }
+//| static void p_name(void) {
+//|     int n = tok_name; next();
+//|     if (tok == T_EQ) { next(); expr(P_ASSIGN); if (n >= 26) { err = 3; return; } emit(OP_SET); emit(n); return; }
+//|     if (tok == T_LP) {
+//|         int f = -1, k = 0;
+//|         for (int i = 0; i < NFUNCS; i++) if (name_hash(FUNCS[i].name) == n) f = i;
+//|         if (f < 0) { err = 4; return; }
+//|         next();
+//|         if (tok != T_RP) for (;;) { expr(P_ASSIGN); k++; if (tok != T_COMMA) break; next(); }
+//|         if (tok != T_RP) { err = 2; return; }
+//|         next();
+//|         if (k != FUNCS[f].nargs) { err = 6; return; }
+//|         emit(OP_CALL); emit(f); return;
+//|     }
+//|     if (n >= 26) { err = 3; return; }
+//|     emit(OP_GET); emit(n);
+//| }
+//| static int op_of(int t) {
+//|     switch (t) {
+//|     case T_PLUS: return OP_ADD; case T_MINUS: return OP_SUB; case T_STAR: return OP_MUL; case T_SLASH: return OP_DIV;
+//|     case T_PCT: return OP_MOD; case T_POW: return OP_POW; case T_EQEQ: return OP_EQ; case T_NE: return OP_NE;
+//|     case T_LT: return OP_LT; case T_LE: return OP_LE; case T_GT: return OP_GT; default: return OP_GE;
+//|     }
+//| }
+//| static const rule *rule_of(int t);
+//| static void p_binary(void) {
+//|     int t = tok; next();
+//|     int p = rule_of(t)->prec;
+//|     expr(t == T_POW ? p : p + 1);          /* ** groups to the right */
+//|     emit(op_of(t));
+//| }
+//| static void p_and(void) { next(); emit(OP_JZ); int j = ncode; emit(0); emit(OP_DROP); expr(P_AND + 1); code[j] = ncode; }
+//| static void p_or(void) { next(); emit(OP_JNZ); int j = ncode; emit(0); emit(OP_DROP); expr(P_OR + 1); code[j] = ncode; }
+//| static void p_cond(void) {
+//|     next(); emit(OP_JZ); int j1 = ncode; emit(0); emit(OP_DROP); expr(P_ASSIGN);
+//|     if (tok != T_COLON) { err = 2; return; }
+//|     next(); emit(OP_JMP); int j2 = ncode; emit(0); code[j1] = ncode; emit(OP_DROP); expr(P_COND); code[j2] = ncode;
+//| }
+//| static const rule RULES[T_COUNT] = {
+//|     [T_NUM] = { p_number, 0, P_NONE }, [T_NAME] = { p_name, 0, P_NONE }, [T_LP] = { p_group, 0, P_NONE },
+//|     [T_MINUS] = { p_unary, p_binary, P_TERM }, [T_NOT] = { p_unary, 0, P_NONE }, [T_PLUS] = { 0, p_binary, P_TERM },
+//|     [T_STAR] = { 0, p_binary, P_FACTOR }, [T_SLASH] = { 0, p_binary, P_FACTOR }, [T_PCT] = { 0, p_binary, P_FACTOR },
+//|     [T_POW] = { 0, p_binary, P_POW }, [T_EQEQ] = { 0, p_binary, P_EQ }, [T_NE] = { 0, p_binary, P_EQ },
+//|     [T_LT] = { 0, p_binary, P_CMP }, [T_LE] = { 0, p_binary, P_CMP }, [T_GT] = { 0, p_binary, P_CMP },
+//|     [T_GE] = { 0, p_binary, P_CMP }, [T_AND] = { 0, p_and, P_AND }, [T_OR] = { 0, p_or, P_OR }, [T_Q] = { 0, p_cond, P_COND },
+//| };
+//| static const rule *rule_of(int t) { return &RULES[t]; }
+//| static void expr(int prec) {
+//|     parse_fn pre = rule_of(tok)->prefix;
+//|     if (!pre) { err = 1; return; }
+//|     pre();
+//|     while (!err && prec <= rule_of(tok)->prec) rule_of(tok)->infix();
+//| }
+//|
+//| /* ── the machine: one handler function an instruction ── */
+//| static int stack[64], sp, pc, vars[26];
+//| static int push(int v) { if (sp >= 64) { err = 7; return 0; } stack[sp++] = v; return 1; }
+//| static int pop(void) { return sp > 0 ? stack[--sp] : 0; }
+//| static void x_num(void) { push(code[pc++]); }
+//| static void x_get(void) { push(vars[code[pc++]]); }
+//| static void x_set(void) { int v = pop(); vars[code[pc++]] = v; push(v); }
+//| static void x_add(void) { int b = pop(), a = pop(); push((int)((unsigned)a + (unsigned)b)); }
+//| static void x_sub(void) { int b = pop(), a = pop(); push((int)((unsigned)a - (unsigned)b)); }
+//| static void x_mul(void) { int b = pop(), a = pop(); push((int)((unsigned)a * (unsigned)b)); }
+//| static void x_div(void) { int b = pop(), a = pop(); if (!b || (a == -2147483647 - 1 && b == -1)) { err = 8; push(0); } else push(a / b); }
+//| static void x_mod(void) { int b = pop(), a = pop(); if (!b || b == -1) { if (!b) err = 8; push(0); } else push(a % b); }
+//| static void x_pow(void) { int b = pop(), a = pop(); push(ipow(a, b)); }
+//| static void x_neg(void) { push((int)(0u - (unsigned)pop())); }
+//| static void x_not(void) { push(!pop()); }
+//| static void x_eq(void) { int b = pop(), a = pop(); push(a == b); }
+//| static void x_ne(void) { int b = pop(), a = pop(); push(a != b); }
+//| static void x_lt(void) { int b = pop(), a = pop(); push(a < b); }
+//| static void x_le(void) { int b = pop(), a = pop(); push(a <= b); }
+//| static void x_gt(void) { int b = pop(), a = pop(); push(a > b); }
+//| static void x_ge(void) { int b = pop(), a = pop(); push(a >= b); }
+//| static void x_jz(void) { int t = code[pc++]; if (!stack[sp - 1]) pc = t; }
+//| static void x_jnz(void) { int t = code[pc++]; if (stack[sp - 1]) pc = t; }
+//| static void x_jmp(void) { pc = code[pc]; }
+//| static void x_drop(void) { pop(); }
+//| static void x_call(void) {
+//|     int f = code[pc++], n = FUNCS[f].nargs, a[2] = { 0, 0 };
+//|     for (int i = n - 1; i >= 0; i--) a[i] = pop();
+//|     push(FUNCS[f].fn(a));
+//| }
+//| static void (*const EXEC[OP_COUNT])(void) = {
+//|     x_num, x_get, x_set, x_add, x_sub, x_mul, x_div, x_mod, x_pow, x_neg, x_not,
+//|     x_eq, x_ne, x_lt, x_le, x_gt, x_ge, x_jz, x_jnz, x_jmp, x_drop, x_call,
+//| };
+//|
+//| int calc(const char *text) {
+//|     src = text; err = 0; ncode = 0;
+//|     next();
+//|     for (;;) {
+//|         expr(P_ASSIGN);
+//|         if (err) return 0;
+//|         if (tok == T_END) break;
+//|         if (tok != T_SEMI) { err = 2; return 0; }
+//|         next();
+//|         if (tok == T_END) break;
+//|         emit(OP_DROP);
+//|     }
+//|     sp = 0; pc = 0;
+//|     while (pc < ncode && !err) EXEC[code[pc++]]();
+//|     return sp ? stack[sp - 1] : 0;
+//| }
+//| int calc_error(void) { return err; }
+//| int calc_code_size(void) { return ncode; }
+//| int calc_var(int k) { return vars[(unsigned)k % 26]; }
+//|
+//| /* the examples, by number (for the tests: their calls take numbers) */
+//| static const char *const EXAMPLES[] = {
+//|     "1 + 2 * 3", "(1 + 2) * 3", "2 ** 3 ** 2", "-7 / 2", "-7 % 3", "x = 7; y = x * (x + 1) / 2; y % 10",
+//|     "max(3, 9) ** 2 - gcd(84, 36)", "a = 5; a > 3 && a < 10 ? a * 100 : -1", "a = 0; a || 42", "!0 + !5 + (3 != 4)",
+//|     "sqrt(1000000) + abs(-12) + min(4, -4)", "pow(2, 30) * 2", "n = 10; f = 1; f = f * n; n = n - 1; f * n",
+//|     "1 / 0", "3 +", "foo(1)", "max(1)", "(1 + 2", "b = 2147483647; b + 1", "1 < 2 == 1",
+//|     "q = 3; q ? q * q : 99", "0 ? 1 : 0 ? 2 : 3", "sqrt(2147483647)", "gcd(-48, 18) + pow(-3, 3)",
+//| };
+//| enum { NEX = sizeof EXAMPLES / sizeof EXAMPLES[0] };
+//| int example(int k) { return calc(EXAMPLES[(unsigned)k % NEX]); }
+//| int example_error(int k) { calc(EXAMPLES[(unsigned)k % NEX]); return err * 1000 + ncode; }
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: EXEC EXAMPLE RULES FUNCS str str_11 str_13 str_16 str_18 str_24 switch source
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

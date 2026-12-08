@@ -1,0 +1,570 @@
+// cas9: 1
+// name: cdemo
+// version: 1
+// category: library
+// description: a small C library (gcd, isqrt, crc8, day_letters, add_to_total) translated from C by the pipeline
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: cdemo__nb_init
+// public: cdemo_gcd cdemo_isqrt cdemo_crc8 cdemo_day_letters cdemo_add_to_total
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+//
+// TRANSLATED FROM C, not compiled: this is the C below (data block
+// `source`: cdemo.c) written as NB, function by function.
+// Each function keeps its C name and starts with its C signature and
+// the lines it came from; a comment gives the C line a statement came
+// from. The C's data are the data blocks at the end, one per C symbol,
+// copied into memory at the same addresses by cdemo__nb_init.
+//   from:       cdemo.c
+//   clang:      clang --target=wasm32 -O2 -fno-inline -fno-unroll-loops -g -nostdlib -mno-bulk-memory -nostdinc -isystem libc/include -Wl,--no-entry -Wl,--export-all -Wl,--allow-undefined -Wl,--no-merge-data-segments -Wl,--stack-first -Wl,-z,stack-size=8192 cdemo.c
+//   clang is:   Ubuntu clang version 18.1.3 (1ubuntu1)
+//   translator: tools/pipeline/wasm2nb_neos.js 8 (tools/pipeline/c2nb.sh)
+//   translated: 2026-12-02
+//   again:      sh tools/pipeline/c2nb.sh --check THIS.nb (the source must give this text)
+//
+// Memory (as clang laid it out; NB memory is the same addresses):
+//   0 .. 8192  the C stack (grows down from 8192; below 0 NB traps)
+//   8192 .. 8300  the C's data (the blocks below, and zeroed data)
+//   8304 .. 65536  free for a heap (__heap_base .. __heap_end)
+//   65536 .. 131072  the page NEos adds (memory: is clang's pages + 1): a scratch
+//       word at 65536, the loader's buffer at 65552 (4 KB, used only by the init),
+//       the `string` constants and the bridge (callers' strings) in its top 24 KB.
+//   A heap ends at __heap_end; memory.grow adds pages above the added one.
+//
+// Each exported function (but one this C calls itself) starts by setting
+// the C stack pointer to its top (8192): every call out of this module goes to the kernel's services or
+// the pipeline's libraries, none of which call back, so no call into it is
+// running then; a call that trapped (NEos's 256-deep calls, the budget)
+// leaves nothing on the C stack for the next one.
+
+string __nb_self "cdemo"
+string __nb_b_crc8_table "crc8_table"
+string __nb_b_days "days"
+string __nb_b_str "str"
+string __nb_b_str_1 "str_1"
+string __nb_b_str_2 "str_2"
+string __nb_b_str_3 "str_3"
+string __nb_b_str_4 "str_4"
+string __nb_b_str_5 "str_5"
+string __nb_b_str_6 "str_6"
+
+global __stack_pointer i32 8192
+
+// The module's start: the C's data into memory, then C's constructors.
+export func cdemo__nb_init
+  push __nb_b_crc8_table push 8192 push 16 push 1 call __nb_data
+  push __nb_b_days push 8208 push 28 push 1 call __nb_data
+  push __nb_b_str push 8236 push 7 push 0 call __nb_data
+  push __nb_b_str_1 push 8243 push 8 push 0 call __nb_data
+  push __nb_b_str_2 push 8251 push 10 push 0 call __nb_data
+  push __nb_b_str_3 push 8261 push 9 push 0 call __nb_data
+  push __nb_b_str_4 push 8270 push 7 push 0 call __nb_data
+  push __nb_b_str_5 push 8277 push 9 push 0 call __nb_data
+  push __nb_b_str_6 push 8286 push 7 push 0 call __nb_data
+  call __wasm_call_ctors
+end
+
+// (clang's own: __wasm_call_ctors)
+func __wasm_call_ctors
+end
+
+// C: int gcd(int a, int b)
+//    cdemo.c lines 8-16
+export func cdemo_gcd -> i32
+  param a
+  param b
+  local b_2
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // cdemo.c:8  int gcd(int a, int b) {
+  get a
+  get a
+  push 31
+  shr
+  tee b_2
+  xor
+  get b_2
+  sub
+  set a
+  // cdemo.c:11  while (b) {
+  get b
+  eqz
+  if
+    get a
+    return
+  end
+  // cdemo.c:16  return a;
+  get b
+  get b
+  push 31
+  shr
+  tee b_2
+  xor
+  get b_2
+  sub
+  set b
+  // cdemo.c:10  if (b < 0) b = -b;
+  loop
+    get a
+    get b
+    tee b_2
+    mod_u
+    set b
+    get b_2
+    set a
+    // cdemo.c:11  while (b) {
+    get b
+    branch 0
+  end
+  // cdemo.c:16  return a;
+  get b_2
+end
+
+// C: int isqrt(int n)
+//    cdemo.c lines 20-28
+export func cdemo_isqrt -> i32
+  param n
+  local y
+  local x
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // cdemo.c:20  int isqrt(int n) {
+  get n
+  push 1
+  gt
+  // cdemo.c:21  if (n < 2) return n < 0 ? -1 : n;
+  eqz
+  if
+    get n
+    push -1
+    get n
+    push -1
+    gt
+    select
+    return
+  end
+  // cdemo.c:28  }
+  get n
+  push 1
+  add
+  push 1
+  shr_u
+  tee y
+  get n
+  lt_u
+  // cdemo.c:23  while (y < x) {
+  eqz
+  if
+    get n
+    return
+  end
+  // cdemo.c:28  }
+  loop
+    get n
+    get y
+    tee x
+    div_u
+    get x
+    add
+    push 1
+    shr_u
+    tee y
+    get x
+    lt_u
+    branch 0
+  end
+  // cdemo.c:28  }
+  get x
+end
+
+// C: int crc8(int n)
+//    cdemo.c lines 35-42
+export func cdemo_crc8 -> i32
+  param n
+  local l0
+  local c
+  local l2
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // cdemo.c:35  int crc8(int n) {
+  push 0
+  set l0
+  push 0
+  set c
+  // cdemo.c:38  c ^= ((unsigned)n >> (8 * i)) & 0xff;
+  loop
+    get n
+    get l0
+    shr_u
+    push 255
+    and
+    get c
+    xor
+    tee c
+    push 4
+    shr_u
+    push 8192
+    add
+    load8
+    tee l2
+    push 4
+    shl
+    push 240
+    and
+    get l2
+    get c
+    push 4
+    shl
+    xor
+    push 240
+    and
+    push 4
+    shr_u
+    push 8192
+    add
+    load8
+    xor
+    set c
+    // cdemo.c:40  c = ((c << 4) ^ crc8_table[c >> 4]) & 0xff;
+    get l0
+    push 8
+    add
+    tee l0
+    push 32
+    ne
+    branch 0
+  end
+  // cdemo.c:42  return (int)c;
+  get c
+end
+
+// C: int day_letters(int d)
+//    cdemo.c lines 49-53
+export func cdemo_day_letters -> i32
+  param d
+  local s
+  local l1
+  local n
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // cdemo.c:49  int day_letters(int d) {
+  get d
+  push 7
+  mod
+  tee d
+  push 7
+  add
+  get d
+  get d
+  push -8
+  gt_u
+  select
+  push 2
+  shl
+  push 8208
+  add
+  load
+  set s
+  // cdemo.c:50  const char *s = days[((d % 7) + 7) % 7];
+  push 0
+  set d
+  // cdemo.c:52  while (s[n]) n++;
+  loop
+    get s
+    get d
+    add
+    set l1
+    get d
+    push 1
+    add
+    tee n
+    set d
+    get l1
+    load8
+    branch 0
+  end
+  get n
+  push -1
+  add
+end
+
+// C: int add_to_total(int x)
+//    cdemo.c lines 59-60
+export func cdemo_add_to_total -> i32
+  param x
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // cdemo.c:59  total += x;
+  push 0
+  push 0
+  load 8296
+  get x
+  add
+  tee x
+  store 8296
+  // cdemo.c:60  return total;
+  get x
+end
+
+// The module's init calls this for each data block: the block's text is
+// read 4 KB at a time (host_data_read_at) into the spare page and turned
+// into bytes at dst: hex: pairs of hex digits (anything else is passed
+// over); text: each character is its byte, a backslash and two hex
+// digits one byte, line ends are not bytes.
+func __nb_data
+  param blk
+  param dst
+  param n
+  param hex
+  local off
+  local got
+  local i
+  local c
+  local d
+  local v
+  local k
+  block
+    loop
+      get n push 0 le branch 1
+      push __nb_self get blk get off push 65552 push 4096 call host_data_read_at set got
+      get got push 0 le branch 1
+      get off get got add set off
+      push 0 set i
+      block
+        loop
+          get i get got ge branch 1
+          get n push 0 le branch 1
+          push 65552 get i add load8 set c
+          get i push 1 add set i
+          get c call __nb_hexval set d
+          get hex get k or
+          if
+            get d push 0 ge
+            if
+              get v push 4 shl get d or set v
+              get k push 1 add set k
+              get k get hex push 2 mul get hex eqz push 3 mul add eq
+              if
+                get dst get v store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+                push 0 set k
+                push 0 set v
+              end
+            end
+          else
+            get c push 92 eq
+            if
+              push 1 set k
+              push 0 set v
+            else
+              get c push 10 ne
+              if
+                get dst get c store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+              end
+            end
+          end
+          jump 0
+        end
+      end
+      get got push 4096 lt branch 1
+      jump 0
+    end
+  end
+end
+
+// a hex digit's value, -1 for anything else
+func __nb_hexval -> i32
+  param c
+  get c push 48 ge get c push 57 le and
+  if
+    get c push 48 sub
+    return
+  end
+  get c push 97 ge get c push 102 le and
+  if
+    get c push 87 sub
+    return
+  end
+  get c push 65 ge get c push 70 le and
+  if
+    get c push 55 sub
+    return
+  end
+  push -1
+end
+
+// crc8_table: 16 bytes at 8192 (C: const unsigned char[16] crc8_table; segment .rodata.crc8_table), hex
+// data crc8_table
+//| 00070e09 1c1b1215 383f3631 24232a2d
+// end crc8_table
+
+// days: 28 bytes at 8208 (C: const char *const[7] days; segment .rodata.days), hex
+// data days
+//| 2c200000 33200000 3b200000 45200000 4e200000 55200000 5e200000
+// end days
+
+// str: 7 bytes at 8236 (C: a string constant; segment .rodata..L.str), text: \xx is a byte, line ends are not
+// data str
+//| Monday\00
+// end str
+
+// str_1: 8 bytes at 8243 (C: a string constant; segment .rodata..L.str.1), text: \xx is a byte, line ends are not
+// data str_1
+//| Tuesday\00
+// end str_1
+
+// str_2: 10 bytes at 8251 (C: a string constant; segment .rodata..L.str.2), text: \xx is a byte, line ends are not
+// data str_2
+//| Wednesday\00
+// end str_2
+
+// str_3: 9 bytes at 8261 (C: a string constant; segment .rodata..L.str.3), text: \xx is a byte, line ends are not
+// data str_3
+//| Thursday\00
+// end str_3
+
+// str_4: 7 bytes at 8270 (C: a string constant; segment .rodata..L.str.4), text: \xx is a byte, line ends are not
+// data str_4
+//| Friday\00
+// end str_4
+
+// str_5: 9 bytes at 8277 (C: a string constant; segment .rodata..L.str.5), text: \xx is a byte, line ends are not
+// data str_5
+//| Saturday\00
+// end str_5
+
+// str_6: 7 bytes at 8286 (C: a string constant; segment .rodata..L.str.6), text: \xx is a byte, line ends are not
+// data str_6
+//| Sunday\00
+// end str_6
+
+// The C this module was translated from: cdemo.c (block source)
+// data source
+//| /* cdemo.c: a small C library, translated into the NEos module cdemo.nb
+//|  * by tools/pipeline/c2nb.sh (sh tools/pipeline/c2nb.sh -o
+//|  * modules/demo/cdemo.nb tools/pipeline/examples/cdemo.c). Try it in the
+//|  * terminal: call cdemo_gcd 84 36, call cdemo_isqrt 1000000,
+//|  * call cdemo_day_letters 3, read cdemo. */
+//|
+//| /* the greatest common divisor (Euclid) */
+//| int gcd(int a, int b) {
+//|     if (a < 0) a = -a;
+//|     if (b < 0) b = -b;
+//|     while (b) {
+//|         int t = a % b;
+//|         a = b;
+//|         b = t;
+//|     }
+//|     return a;
+//| }
+//|
+//| /* the whole square root, by Newton's steps */
+//| int isqrt(int n) {
+//|     if (n < 2) return n < 0 ? -1 : n;
+//|     unsigned x = (unsigned)n, y = (x + 1) / 2;
+//|     while (y < x) {
+//|         x = y;
+//|         y = (x + (unsigned)n / x) / 2;
+//|     }
+//|     return (int)x;
+//| }
+//|
+//| /* CRC-8 (polynomial 0x07) of the 4 bytes of n, with a table */
+//| static const unsigned char crc8_table[16] = {
+//|     0x00, 0x07, 0x0e, 0x09, 0x1c, 0x1b, 0x12, 0x15,
+//|     0x38, 0x3f, 0x36, 0x31, 0x24, 0x23, 0x2a, 0x2d,
+//| };
+//| int crc8(int n) {
+//|     unsigned c = 0;
+//|     for (int i = 0; i < 4; i++) {
+//|         c ^= ((unsigned)n >> (8 * i)) & 0xff;
+//|         c = ((c << 4) ^ crc8_table[c >> 4]) & 0xff;
+//|         c = ((c << 4) ^ crc8_table[c >> 4]) & 0xff;
+//|     }
+//|     return (int)c;
+//| }
+//|
+//| /* the days of the week: how many letters day d (0 = Monday) has */
+//| static const char *const days[7] = {
+//|     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+//| };
+//| int day_letters(int d) {
+//|     const char *s = days[((d % 7) + 7) % 7];
+//|     int n = 0;
+//|     while (s[n]) n++;
+//|     return n;
+//| }
+//|
+//| /* a running total kept between calls (the module's memory keeps it) */
+//| static int total;
+//| int add_to_total(int x) {
+//|     total += x;
+//|     return total;
+//| }
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: crc8_table days str str_1 str_2 str_3 str_4 str_5 str_6 source
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

@@ -1,0 +1,225 @@
+// cas9: 1
+// name: hardening
+// version: 0
+// category: stub
+// description: security hardening: readable modules kept, signed text, memory walls, smaller C surface, owned connections, sealed secrets
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Hardening NEos
+//| Written 2026-11-29, after comparing NEos with Linux, Windows and
+//| macOS. Still to decide, item by item.
+//|
+//| THREAT MODEL (decided by the person, 2026-11-29): only attacks that
+//| come in through software count: the network, web pages, what the
+//| agent reads, modules from elsewhere (FOREIGN). Someone with the Pi
+//| or the card in hand, a planted USB stick or device, and the person
+//| being talked into trusting something are out of scope: "anyone that
+//| picks up a usb from a parking lot shouldn't have a comp anyway".
+//| So the steps aimed only at physical access (5 signed text, 7 sealed
+//| secrets) drop to last and optional; everything else stays.
+//|
+//| THE RULE THIS KEEPS (the person): NEos is never shipped compiled.
+//| Every module is NB text on the card, read and compiled on the device
+//| when it loads. Whatever runs can be read, line by line, by the person
+//| or the agent (read MOD). Hardening must never trade that away: no
+//| module ever arrives as a binary, and every protection works on the
+//| text or on what the device makes from it.
+//|
+//| What readable text already gives, and the big systems do not have:
+//| - nothing hidden: a module is its own documentation and its own
+//|   audit; the checker runs on every module before it loads
+//| - one translator: the device's own compiler is the only thing that
+//|   turns text into machine code, so it is the one place to get right
+//| - updates can be read: what changed in a module is a text diff
+//|
+//| WHAT IS NOT TEXT (said plainly, the short list to watch):
+//| - the kernel (C, compiled once): small, open source, built the same
+//|   way every time; its hash is shown at boot so a changed kernel is seen
+//| - the Pi's boot firmware (start.elf, fixup.dat, bootcode.bin) and the
+//|   wifi chip's firmware (data blocks of cyw43455_fw.nb, hex text but a
+//|   binary from Cypress): not ours, cannot be checked on a Pi 3 (no
+//|   secure boot); listed, kept unchanged, their hashes shown
+//|
+//| THE STEPS, cheapest and most useful first. The rule over the order
+//| (the person, 2026-11-29): modules before kernel changes. Steps 3, 4
+//| (owned connections, parsers moved into modules: see rings) and 6 are
+//| done in modules first; 1, 2 and 8 change the kernel and come after,
+//| each as small as it can be.
+//|
+//| 1 Memory walls the processor enforces (W^X), at EL1 as now.
+//|   Today all RAM is writable and executable. With the MMU already on
+//|   (mmu.c): kernel code read-only and executable; kernel data, stacks
+//|   and every module's memory not executable; the native compiler
+//|   writes a module's machine code, then the page becomes read-only and
+//|   executable, never both writable and executable. A bug that writes
+//|   where it should not can then no longer run what it wrote. Guard
+//|   pages (unmapped) below each stack. Cost: small, mmu.c and the
+//|   native compiler's code buffer. Test: a module (and a C test) that
+//|   tries to write into code or run its data traps.
+//|
+//| 2 Hardening flags for the C (the kernel, lwIP, Mbed TLS, FAT, USB).
+//|   -fstack-protector-strong with a random canary from the hardware
+//|   random number generator, -D_FORTIFY_SOURCE where picolibc has it,
+//|   -fno-strict-overflow kept off where code relies on wrap. Cheap.
+//|
+//| 3 Check the translator against the reference.
+//|   The interpreter is the reference; the native compiler must agree
+//|   with it. A differential test in make check: generated NB programs
+//|   (and every module's functions with sample inputs) run in both, the
+//|   same results and the same traps, or the test fails. The checker
+//|   and both backends fuzzed with hostile text (tests/security/nb has
+//|   the start).
+//|
+//| 4 Less C reading outside input (the whole-machine risk).
+//|   - netfilter: lwIP drops every inbound frame that is not a reply to
+//|     a connection NEos opened (and ARP/DHCP for itself); no ping
+//|     answers unless the person turns them on
+//|   - conntemp: every connection has an owner; only its module may use
+//|     the handle (today any module can use any)
+//|   - each parser fuzzed in make check: TLS records, DHCP, DNS, FAT
+//|     directories, USB descriptors, PNG
+//|   - the USB path stays in C for now; later the HID report parsing
+//|     (keys, mouse) can move into an NB module, readable like the rest
+//|
+//| 5 Signed text (who may make a module the system's). OPTIONAL under
+//|   the threat model: today no module arrives over the network, so a
+//|   signature guards only against card and update tampering (out of
+//|   scope). Worth it again the day modules can be fetched over the
+//|   network (then: required before that path exists).
+//|   The person makes one key pair on a computer (a tool in tools/, not
+//|   on the Pi); the public key is built into the kernel and its short
+//|   fingerprint shown at boot. A module file carries a signature over
+//|   its code part (the text before the footer: the footer and data
+//|   blocks change as it runs and are not signed). At load:
+//|   - signed by the person's key: may be the system's (MODULES/)
+//|   - unsigned or a bad signature: loaded fenced, as FOREIGN, and said
+//|     on the screen, never refused silently and never trusted
+//|   - an update zip: the same, file by file; NEos shows which modules
+//|     changed and lets the person read each diff before it applies
+//|   The text stays readable: the signature is one line at the end.
+//|   Open question: modules made on the Pi itself (the forge, the
+//|   agent with the person's yes). They cannot be signed by a key the Pi
+//|   does not hold. Proposal: they are the system's on THIS card only,
+//|   listed by hash in a list the person's key signs at the next update,
+//|   or the Pi asks for a short passphrase that unlocks a device key.
+//|
+//| 6 Footer keys that change rights are not the module's own.
+//|   open, unload, budget, memory, core, clamp and grants (hwgrant): set
+//|   only by the system, the guard or the person, kept in the signed
+//|   part or in the guard's table, never trusted from a footer a module
+//|   or a copied file wrote. (Partly done for non-system modules.)
+//|
+//| 7 Secrets sealed on the card. OPTIONAL under the threat model (only
+//|   a card in someone's hand reads them).
+//|   The wifi password and any key on the card encrypted (AES-GCM, in
+//|   Mbed TLS already) with a key from a passphrase typed at boot, or,
+//|   weaker, from the Pi's serial number (stops a card read on another
+//|   machine, not someone with the Pi too). The API key stays in memory
+//|   only, as now.
+//|
+//| 8 Separate address spaces (the large step, later).
+//|   Module code at EL0 with its own page tables per domain, the kernel
+//|   at EL1 reached only by the trampoline's calls (SVC). The interpreter
+//|   and compiler checks stay as a second wall. Then a module bug can no
+//|   longer reach the kernel even if a check is wrong. Needs: the call
+//|   path through an exception, per-domain tables, copying buffers (the
+//|   bridge already copies).
+//|
+//| ALREADY IN PLACE (2026-11-29): every call through the kernel, domains
+//| checked on every call, FOREIGN modules get no function, the checker
+//| on every load, call depth and memory and function limits, the agent
+//| asks before any change, the forge reachable only by the person and
+//| the agent, nothing listens on the network, received data never
+//| dropped silently.
+//|
+//| WHAT STAYS TRUE WHATEVER IS DONE: whoever holds the SD card and the
+//| Pi can change anything (no secure boot on a Pi 3). Out of scope (the
+//| threat model above).
+//|
+//| AFTER STEPS 1-4, 6 and 8, within the threat model: ahead of desktop
+//| Linux, Windows and macOS (two walls around every module, nothing by
+//| default, readable code, almost nothing reachable from outside). The
+//| one gap left is the C that reads outside input inside the kernel
+//| (lwIP, Mbed TLS; USB is physical, out of scope). Step 9, the next
+//| after these: lwIP and Mbed TLS out of the kernel into a fenced module
+//| with its own address space, so a bug there owns only that module.
+//| Also cheap after step 1: the kernel at a random place in memory.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Hardening: memory walls, signed readable text, less C, sealed secrets

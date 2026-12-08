@@ -1,0 +1,460 @@
+# p41: strtol strtoll strtoull atoi strtod strtof atof qsort bsearch abs div
+i parse_l 0 0
+i parse_l 0 10
+i parse_l 0 16
+i parse_l 0 8
+i parse_l 0 2
+i parse_l 0 36
+l parse_ll lii 0 0
+l parse_ll lii 0 10
+l parse_ll lii 0 16
+l parse_ull lii 0 0
+i parse_ul32 0
+i atoi_of 0
+i parse_l 1 0
+i parse_l 1 10
+i parse_l 1 16
+i parse_l 1 8
+i parse_l 1 2
+i parse_l 1 36
+l parse_ll lii 1 0
+l parse_ll lii 1 10
+l parse_ll lii 1 16
+l parse_ull lii 1 0
+i parse_ul32 1
+i atoi_of 1
+i parse_l 2 0
+i parse_l 2 10
+i parse_l 2 16
+i parse_l 2 8
+i parse_l 2 2
+i parse_l 2 36
+l parse_ll lii 2 0
+l parse_ll lii 2 10
+l parse_ll lii 2 16
+l parse_ull lii 2 0
+i parse_ul32 2
+i atoi_of 2
+i parse_l 3 0
+i parse_l 3 10
+i parse_l 3 16
+i parse_l 3 8
+i parse_l 3 2
+i parse_l 3 36
+l parse_ll lii 3 0
+l parse_ll lii 3 10
+l parse_ll lii 3 16
+l parse_ull lii 3 0
+i parse_ul32 3
+i atoi_of 3
+i parse_l 4 0
+i parse_l 4 10
+i parse_l 4 16
+i parse_l 4 8
+i parse_l 4 2
+i parse_l 4 36
+l parse_ll lii 4 0
+l parse_ll lii 4 10
+l parse_ll lii 4 16
+l parse_ull lii 4 0
+i parse_ul32 4
+i atoi_of 4
+i parse_l 5 0
+i parse_l 5 10
+i parse_l 5 16
+i parse_l 5 8
+i parse_l 5 2
+i parse_l 5 36
+l parse_ll lii 5 0
+l parse_ll lii 5 10
+l parse_ll lii 5 16
+l parse_ull lii 5 0
+i parse_ul32 5
+i atoi_of 5
+i parse_l 6 0
+i parse_l 6 10
+i parse_l 6 16
+i parse_l 6 8
+i parse_l 6 2
+i parse_l 6 36
+l parse_ll lii 6 0
+l parse_ll lii 6 10
+l parse_ll lii 6 16
+l parse_ull lii 6 0
+i parse_ul32 6
+i atoi_of 6
+i parse_l 7 0
+i parse_l 7 10
+i parse_l 7 16
+i parse_l 7 8
+i parse_l 7 2
+i parse_l 7 36
+l parse_ll lii 7 0
+l parse_ll lii 7 10
+l parse_ll lii 7 16
+l parse_ull lii 7 0
+i parse_ul32 7
+i atoi_of 7
+i parse_l 8 0
+i parse_l 8 10
+i parse_l 8 16
+i parse_l 8 8
+i parse_l 8 2
+i parse_l 8 36
+l parse_ll lii 8 0
+l parse_ll lii 8 10
+l parse_ll lii 8 16
+l parse_ull lii 8 0
+i parse_ul32 8
+i atoi_of 8
+i parse_l 9 0
+i parse_l 9 10
+i parse_l 9 16
+i parse_l 9 8
+i parse_l 9 2
+i parse_l 9 36
+l parse_ll lii 9 0
+l parse_ll lii 9 10
+l parse_ll lii 9 16
+l parse_ull lii 9 0
+i parse_ul32 9
+i atoi_of 9
+i parse_l 10 0
+i parse_l 10 10
+i parse_l 10 16
+i parse_l 10 8
+i parse_l 10 2
+i parse_l 10 36
+l parse_ll lii 10 0
+l parse_ll lii 10 10
+l parse_ll lii 10 16
+l parse_ull lii 10 0
+i parse_ul32 10
+i atoi_of 10
+i parse_l 11 0
+i parse_l 11 10
+i parse_l 11 16
+i parse_l 11 8
+i parse_l 11 2
+i parse_l 11 36
+l parse_ll lii 11 0
+l parse_ll lii 11 10
+l parse_ll lii 11 16
+l parse_ull lii 11 0
+i parse_ul32 11
+i atoi_of 11
+i parse_l 12 0
+i parse_l 12 10
+i parse_l 12 16
+i parse_l 12 8
+i parse_l 12 2
+i parse_l 12 36
+l parse_ll lii 12 0
+l parse_ll lii 12 10
+l parse_ll lii 12 16
+l parse_ull lii 12 0
+i parse_ul32 12
+i atoi_of 12
+i parse_l 13 0
+i parse_l 13 10
+i parse_l 13 16
+i parse_l 13 8
+i parse_l 13 2
+i parse_l 13 36
+l parse_ll lii 13 0
+l parse_ll lii 13 10
+l parse_ll lii 13 16
+l parse_ull lii 13 0
+i parse_ul32 13
+i atoi_of 13
+i parse_l 14 0
+i parse_l 14 10
+i parse_l 14 16
+i parse_l 14 8
+i parse_l 14 2
+i parse_l 14 36
+l parse_ll lii 14 0
+l parse_ll lii 14 10
+l parse_ll lii 14 16
+l parse_ull lii 14 0
+i parse_ul32 14
+i atoi_of 14
+i parse_l 15 0
+i parse_l 15 10
+i parse_l 15 16
+i parse_l 15 8
+i parse_l 15 2
+i parse_l 15 36
+l parse_ll lii 15 0
+l parse_ll lii 15 10
+l parse_ll lii 15 16
+l parse_ull lii 15 0
+i parse_ul32 15
+i atoi_of 15
+i parse_l 16 0
+i parse_l 16 10
+i parse_l 16 16
+i parse_l 16 8
+i parse_l 16 2
+i parse_l 16 36
+l parse_ll lii 16 0
+l parse_ll lii 16 10
+l parse_ll lii 16 16
+l parse_ull lii 16 0
+i parse_ul32 16
+i atoi_of 16
+i parse_l 17 0
+i parse_l 17 10
+i parse_l 17 16
+i parse_l 17 8
+i parse_l 17 2
+i parse_l 17 36
+l parse_ll lii 17 0
+l parse_ll lii 17 10
+l parse_ll lii 17 16
+l parse_ull lii 17 0
+i parse_ul32 17
+i atoi_of 17
+i parse_l 18 0
+i parse_l 18 10
+i parse_l 18 16
+i parse_l 18 8
+i parse_l 18 2
+i parse_l 18 36
+l parse_ll lii 18 0
+l parse_ll lii 18 10
+l parse_ll lii 18 16
+l parse_ull lii 18 0
+i parse_ul32 18
+i atoi_of 18
+i parse_l 19 0
+i parse_l 19 10
+i parse_l 19 16
+i parse_l 19 8
+i parse_l 19 2
+i parse_l 19 36
+l parse_ll lii 19 0
+l parse_ll lii 19 10
+l parse_ll lii 19 16
+l parse_ull lii 19 0
+i parse_ul32 19
+i atoi_of 19
+i parse_l 20 0
+i parse_l 20 10
+i parse_l 20 16
+i parse_l 20 8
+i parse_l 20 2
+i parse_l 20 36
+l parse_ll lii 20 0
+l parse_ll lii 20 10
+l parse_ll lii 20 16
+l parse_ull lii 20 0
+i parse_ul32 20
+i atoi_of 20
+i parse_l 21 0
+i parse_l 21 10
+i parse_l 21 16
+i parse_l 21 8
+i parse_l 21 2
+i parse_l 21 36
+l parse_ll lii 21 0
+l parse_ll lii 21 10
+l parse_ll lii 21 16
+l parse_ull lii 21 0
+i parse_ul32 21
+i atoi_of 21
+i parse_l 22 0
+i parse_l 22 10
+i parse_l 22 16
+i parse_l 22 8
+i parse_l 22 2
+i parse_l 22 36
+l parse_ll lii 22 0
+l parse_ll lii 22 10
+l parse_ll lii 22 16
+l parse_ull lii 22 0
+i parse_ul32 22
+i atoi_of 22
+i parse_l 23 0
+i parse_l 23 10
+i parse_l 23 16
+i parse_l 23 8
+i parse_l 23 2
+i parse_l 23 36
+l parse_ll lii 23 0
+l parse_ll lii 23 10
+l parse_ll lii 23 16
+l parse_ull lii 23 0
+i parse_ul32 23
+i atoi_of 23
+i parse_l 24 0
+i parse_l 24 10
+i parse_l 24 16
+i parse_l 24 8
+i parse_l 24 2
+i parse_l 24 36
+l parse_ll lii 24 0
+l parse_ll lii 24 10
+l parse_ll lii 24 16
+l parse_ull lii 24 0
+i parse_ul32 24
+i atoi_of 24
+l parse_d di 0
+i parse_d_end 0
+l parse_f fi 0
+l atof_of di 0
+l parse_d di 1
+i parse_d_end 1
+l parse_f fi 1
+l atof_of di 1
+l parse_d di 2
+i parse_d_end 2
+l parse_f fi 2
+l atof_of di 2
+l parse_d di 3
+i parse_d_end 3
+l parse_f fi 3
+l atof_of di 3
+l parse_d di 4
+i parse_d_end 4
+l parse_f fi 4
+l atof_of di 4
+l parse_d di 5
+i parse_d_end 5
+l parse_f fi 5
+l atof_of di 5
+l parse_d di 6
+i parse_d_end 6
+l parse_f fi 6
+l atof_of di 6
+l parse_d di 7
+i parse_d_end 7
+l parse_f fi 7
+l atof_of di 7
+l parse_d di 8
+i parse_d_end 8
+l parse_f fi 8
+l atof_of di 8
+l parse_d di 9
+i parse_d_end 9
+l parse_f fi 9
+l atof_of di 9
+l parse_d di 10
+i parse_d_end 10
+l parse_f fi 10
+l atof_of di 10
+l parse_d di 11
+i parse_d_end 11
+l parse_f fi 11
+l atof_of di 11
+l parse_d di 12
+i parse_d_end 12
+l parse_f fi 12
+l atof_of di 12
+l parse_d di 13
+i parse_d_end 13
+l parse_f fi 13
+l atof_of di 13
+l parse_d di 14
+i parse_d_end 14
+l parse_f fi 14
+l atof_of di 14
+l parse_d di 15
+i parse_d_end 15
+l parse_f fi 15
+l atof_of di 15
+l parse_d di 16
+i parse_d_end 16
+l parse_f fi 16
+l atof_of di 16
+l parse_d di 17
+i parse_d_end 17
+l parse_f fi 17
+l atof_of di 17
+l parse_d di 18
+i parse_d_end 18
+l parse_f fi 18
+l atof_of di 18
+l parse_d di 19
+i parse_d_end 19
+l parse_f fi 19
+l atof_of di 19
+l parse_d di 20
+i parse_d_end 20
+l parse_f fi 20
+l atof_of di 20
+l parse_d di 21
+i parse_d_end 21
+l parse_f fi 21
+l atof_of di 21
+l parse_d di 22
+i parse_d_end 22
+l parse_f fi 22
+l atof_of di 22
+l parse_d di 23
+i parse_d_end 23
+l parse_f fi 23
+l atof_of di 23
+l parse_d di 24
+i parse_d_end 24
+l parse_f fi 24
+l atof_of di 24
+l parse_d di 25
+i parse_d_end 25
+l parse_f fi 25
+l atof_of di 25
+l parse_d di 26
+i parse_d_end 26
+l parse_f fi 26
+l atof_of di 26
+l parse_d di 27
+i parse_d_end 27
+l parse_f fi 27
+l atof_of di 27
+l parse_d di 28
+i parse_d_end 28
+l parse_f fi 28
+l atof_of di 28
+l parse_d di 29
+i parse_d_end 29
+l parse_f fi 29
+l atof_of di 29
+l parse_d di 30
+i parse_d_end 30
+l parse_f fi 30
+l atof_of di 30
+l parse_d di 31
+i parse_d_end 31
+l parse_f fi 31
+l atof_of di 31
+l parse_d di 32
+i parse_d_end 32
+l parse_f fi 32
+l atof_of di 32
+i sorts 0 0
+i sorts 1 0
+i sorts 2 1
+i sorts 10 0
+i sorts 100 1
+i sorts 1000 0
+i sorts 1000 1
+i sorts 7 0
+i finds 0
+i finds 1
+i finds 2
+i finds 3
+i finds 4
+i finds 5
+i finds 6
+i finds 7
+i finds 8
+i finds 9
+i absdiv 7 2
+i absdiv -7 2
+i absdiv 7 -2
+i absdiv -2147483647 3
+i absdiv 0 5
+i absdiv 100 0
+i absdiv 123456 -789
+i checked 5
+t checked 0 ~ __assert_fail

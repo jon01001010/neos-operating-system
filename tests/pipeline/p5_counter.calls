@@ -1,0 +1,8 @@
+i get_counter
+i bump 5
+i bump -20
+i get_counter
+i table_at 0
+i table_at 2
+i table_at 3
+i table_at 4

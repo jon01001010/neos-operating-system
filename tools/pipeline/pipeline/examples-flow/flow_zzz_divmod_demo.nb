@@ -1,0 +1,198 @@
+// name: flow_zzz_divmod_demo
+// version: 1
+// category: flow
+// description: dataflow demo — DIVMOD multi-output node
+// public: flow_zzz_divmod_demo_init
+// memory: 1
+// requires: flow_graph flow_ops flow_engine
+// init: flow_zzz_divmod_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose dataflow demo — DIVMOD multi-output node
+//
+// extern void flow_graph_init()
+// extern i32  flow_add_node(i32, i32)
+// extern void flow_add_edge(i32, i32, i32)
+// extern void flow_add_edge_o(i32, i32, i32, i32)
+// extern i32  flow_engine_run()
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_zzz_divmod_demo — multi-output dataflow
+// ══════════════════════════════════════════════════════════════════════
+//
+// A single DIVMOD node produces both quotient and remainder. The
+// downstream graph then computes q*7 + r and asserts it equals 100.
+//
+//   [CONST 100]──┐
+//                ├──[DIVMOD]── out0 = 14 (quotient) ──┐
+//   [CONST 7]────┤      └──── out1 = 2  (remainder) ─┐│
+//        │       │                                   ││
+//        │       └───────────────────────────────────┐│
+//        │                                          ┌▼▼┐
+//        └─────────────────────────────────────────►│MUL│ (q * 7)
+//                                                   └─┬─┘
+//                                                     │
+//                                                ┌────┴────┐
+//                                                │   ADD   │ (q*7 + r)
+//                                                └────┬────┘
+//                                                     │
+//                                                ┌────┴────┐
+//                                                │   EQ    │ (== 100)
+//                                                └────┬────┘
+//                                                     │
+//                                                  [PRINT]
+//
+// Three constants (100, 7, 100), one DIVMOD (multi-out), one MUL, one ADD,
+// one EQ, one PRINT. Eight nodes total. Expect: prints 1 (true).
+//
+// Without multi-output you'd need separate DIV and MOD nodes — nine
+// nodes. The architectural saving on real silicon: ONE divider runs,
+// producing both q and r in the same cycles.
+
+const OP_CONST   0
+const OP_ADD     1
+const OP_MUL     3
+const OP_PRINT   4
+const OP_EQ     12
+const OP_DIVMOD 19
+
+export func flow_zzz_divmod_demo_init
+  local c100a
+  local c7
+  local c100b
+  local n_dm
+  local n_mul
+  local n_add
+  local n_eq
+  local n_print
+
+  push 73737
+  call host_print
+
+  call flow_graph_init
+
+  push OP_CONST
+  push 100
+  call flow_add_node
+  set c100a
+
+  push OP_CONST
+  push 7
+  call flow_add_node
+  set c7
+
+  push OP_CONST
+  push 100
+  call flow_add_node
+  set c100b
+
+  push OP_DIVMOD
+  push 0
+  call flow_add_node
+  set n_dm
+
+  push OP_MUL
+  push 0
+  call flow_add_node
+  set n_mul
+
+  push OP_ADD
+  push 0
+  call flow_add_node
+  set n_add
+
+  push OP_EQ
+  push 0
+  call flow_add_node
+  set n_eq
+
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set n_print
+
+  // DIVMOD inputs: 100, 7
+  get c100a
+  get n_dm
+  push 0
+  call flow_add_edge
+  get c7
+  get n_dm
+  push 1
+  call flow_add_edge
+
+  // MUL inputs: DIVMOD.out0 (quotient), 7
+  // Use flow_add_edge_o to specify source output index 0
+  get n_dm
+  push 0
+  get n_mul
+  push 0
+  call flow_add_edge_o
+  get c7
+  get n_mul
+  push 1
+  call flow_add_edge
+
+  // ADD inputs: MUL.out0, DIVMOD.out1 (remainder)
+  get n_mul
+  get n_add
+  push 0
+  call flow_add_edge
+  // DIVMOD.out1 → ADD.in1
+  get n_dm
+  push 1
+  get n_add
+  push 1
+  call flow_add_edge_o
+
+  // EQ: ADD output == 100
+  get n_add
+  get n_eq
+  push 0
+  call flow_add_edge
+  get c100b
+  get n_eq
+  push 1
+  call flow_add_edge
+
+  // PRINT
+  get n_eq
+  get n_print
+  push 0
+  call flow_add_edge
+
+  // Print intermediate quotient and remainder too (for visibility)
+  // Build print nodes for each DIVMOD output
+  local pq
+  local pr
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set pq
+  push OP_PRINT
+  push 0
+  call flow_add_node
+  set pr
+  // pq <- DIVMOD.out0
+  get n_dm
+  push 0
+  get pq
+  push 0
+  call flow_add_edge_o
+  // pr <- DIVMOD.out1
+  get n_dm
+  push 1
+  get pr
+  push 0
+  call flow_add_edge_o
+
+  call flow_engine_run
+  drop
+
+  push 93939
+  call host_print
+end

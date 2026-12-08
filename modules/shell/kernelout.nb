@@ -1,0 +1,157 @@
+// cas9: 1
+// name: kernelout
+// version: 0
+// category: stub
+// description: the plan: C out of the kernel into modules, one piece at a time, each tested before the next
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Kernel out: the C into modules, one piece at a time
+//| Set as the plan 2026-11-29 (the person: "we do module then test then
+//| next and test"). The design is in rings; the reasons in hardening.
+//|
+//| HOW EVERY STEP GOES
+//| 1 Move one piece: the C becomes an NB module (clang -> WebAssembly ->
+//|   tools/pipeline -> NB text), or is written as NB where it is small.
+//|   The kernel keeps only what the piece needs from it (a few host
+//|   functions), nothing else changes in the same step.
+//| 2 Test off the device: make check (with a test for the piece, the old
+//|   behaviour kept), QEMU boot and use.
+//| 3 Zip; test on the Pi.
+//| 4 Measure and write down here: the kernel's size (kernel8.img and its
+//|   zeroed memory), the module's size, its speed against the C.
+//| 5 Only then the next step. A step that fails is fixed or undone before
+//|   anything else moves.
+//|
+//| THE STEPS (modules before kernel changes; the network first, it is the
+//| way in under the threat model). Sizes: compiled, measured 2026-11-29.
+//| Kernel today: kernel8.img 590 KB, 1.35 MB zeroed memory.
+//|
+//| [ ] 1 network: lwIP 87 KB + its glue (neos_net.c) -> module net
+//|       Kernel keeps: frames in and out for the wifi module (already
+//|       host calls), the timer. Test: make check's network tests and the
+//|       security net scenarios against the module; on the Pi web
+//|       http://example.com.
+//| [ ] 2 TLS: Mbed TLS 206 KB + certificate list (ca_roots.c) -> module
+//|       tls, calling net for its own connections. Test: tests/security/
+//|       net TLS cases, the agent test; on the Pi web example.com and
+//|       the agent.
+//| [ ] 3 drawing: host_draw.c 22 KB -> a module drawing into the screen
+//|       buffer it is given. Test: test_draw (pixel-exact hashes), QEMU
+//|       screenshots before and after match.
+//| [ ] 4 host services: the other host_*.c, 53 KB (persist, plan,
+//|       clipboard, kreg, input, audio, log, time ...): one service per
+//|       sub-step, each tested; a few stay as thin kernel calls.
+//| [ ] 5 the shell: shell_host.c 82 KB: footers, data blocks and the
+//|       update merge into a module; the loading itself stays (it moves
+//|       with step 8).
+//| [ ] 6 storage: FAT + the SD drivers, 21 KB -> module storage. The
+//|       kernel keeps a tiny read-only card reader to load the first
+//|       modules (storage among them). Test: test_fat, fsck of the card
+//|       image, a save and a reboot in QEMU and on the Pi.
+//| [ ] 7 USB: CherryUSB + keyboard/mouse code, 53 KB -> module usb. The
+//|       kernel keeps a small service that starts transfers (the
+//|       controller does DMA: the kernel checks where data goes). After
+//|       the split-timing fix is proved on the Pi (CLAUDE.md, USB).
+//| [ ] 8 the NB toolchain: parser, checker, compiler, interpreter, 84 KB
+//|       -> the loader module, once modules run at EL0 (rings steps 5-6).
+//| Then the kernel steps of rings (W^X, the SVC gate, EL0), the same way:
+//| one at a time, tested.
+//|
+//| AIM: kernel8.img about 60-70 KB (51 KB of what stays today plus the
+//| new gate, page tables, grants, DMA service, event routing; the last
+//| part an estimate), about 60 KB zeroed memory. The code moved becomes
+//| modules on the card: the system as a whole grows a little, the part
+//| with full rights shrinks about tenfold.
+//|
+//| MEASURED AFTER EACH STEP (fill in)
+//|   step  kernel8.img  zeroed  module  speed vs C  date
+//|   0     590 KB       1.35 MB -       -           2026-11-29
+//|
+//| THE OLD KERNEL STAYS (the person, 2026-12-06: "you are keeping the old
+//| kernel while working on the new"): today's kernel8.img stays the one
+//| in the zip and keeps working the whole time. The small kernel (the
+//| end goal: an exokernel, ~2-3k lines: the call gate, pages per domain,
+//| the timer, interrupts to their owners, hardware grants) is a second
+//| image beside it (kernel8-exo.img, chosen by one line in config.txt),
+//| same card, same modules. It takes over only after make check, make
+//| prove, QEMU, the Pi and the watch all pass; then the old one goes to
+//| attic/ with its history. Pieces move one at a time, as the table above.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Kernel out: C into modules one piece at a time, test each

@@ -1,0 +1,13 @@
+{
+  "name": "js-arrays-end-to-end",
+  "description": "calc_demo.js uses for-of arrays (arr_new/push/get/len from substrate array.nb, mocked in nbrun). Tests calc_sum_arr, calc_max, calc_squares_sum end-to-end. Catches regressions in JS array lowering and the array substrate.",
+  "pipeline": [
+    "cp examples-neos/calc_demo.js $WORK/",
+    "node acorn2pars.js $WORK/calc_demo.js > $WORK/calc_demo.pars.json",
+    "node parstype.js $WORK/calc_demo.pars.json > $WORK/calc_demo.typed.json",
+    "node pars2nb.js $WORK/calc_demo.typed.json --module=calc_demo --description='JS arrays test' > $WORK/calc_demo.nb",
+    "node nbasm.js $WORK/calc_demo.nb > $WORK/calc_demo.json"
+  ],
+  "run": "node -e \"const { loadModule, runFunction } = require('./nbrun.js'); const registry = {}; const mod = loadModule('$WORK/calc_demo.json', registry); const vm = { registry, modules: [mod], caller_memory: null }; const cases = [['calc_sum_arr', [], 15], ['calc_max', [], 9], ['calc_squares_sum', [5], 30]]; let fails = 0; for (const [fn, args, want] of cases) { const got = runFunction(vm, registry[fn], args); if (got !== want) { console.error('FAIL ' + fn + '(' + args.join(',') + ') = ' + got + ', want ' + want); fails++; } } if (fails > 0) process.exit(1); console.log('arrays-ok ' + cases.length + ' cases');\"",
+  "expect_stdout": "arrays-ok 3 cases"
+}

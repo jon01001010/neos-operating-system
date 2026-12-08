@@ -1,0 +1,464 @@
+// cas9: 1
+// name: scroll
+// version: 1
+// category: ui
+// description: scrollable region with inertia
+// format: nb
+// decoder: kernel
+// public: scr_new scr_set scr_scroll scr_drag scr_release scr_pos scr_tick scr_visible scr_reset scr_count
+// memory: 1
+// init: scr_init
+// unload: no
+// host:
+
+// Memory layout:
+//   0: next_id  4: reserved
+//   Scroll regions at 64, each 32 bytes:
+//   [viewport_h:i32][content_h:i32][scroll_y:i32][velocity:i32]
+//   [dragging:i32][drag_start_y:i32][drag_scroll_start:i32][active:i32]
+//   Max 16 regions
+
+const SCR_BASE 64
+const SCR_SIZE 32
+const SCR_MAX 16
+
+export func scr_init
+  push 0
+  push 0
+  store
+end
+
+func _soff -> i32
+  param id
+  push SCR_BASE
+  get id
+  push SCR_SIZE
+  mul
+  add
+end
+
+// scr_new(viewport_h, content_h) -> id
+export func scr_new -> i32
+  param vh
+  param ch
+  local id
+  local off
+  push 0
+  load
+  set id
+  get id
+  push SCR_MAX
+  ge
+  if
+    push -1
+    return
+  end
+  get id
+  call _soff
+  set off
+  get off
+  get vh
+  store
+  get off
+  push 4
+  add
+  get ch
+  store
+  get off
+  push 8
+  add
+  push 0
+  store
+  get off
+  push 12
+  add
+  push 0
+  store
+  get off
+  push 16
+  add
+  push 0
+  store
+  get off
+  push 28
+  add
+  push 1
+  store
+  push 0
+  get id
+  push 1
+  add
+  store
+  get id
+end
+
+// scr_set(id, viewport_h, content_h) — update dimensions
+export func scr_set
+  param id
+  param vh
+  param ch
+  local off
+  get id
+  call _soff
+  set off
+  get off
+  get vh
+  store
+  get off
+  push 4
+  add
+  get ch
+  store
+end
+
+// scr_scroll(id, delta) — scroll by delta pixels
+export func scr_scroll
+  param id
+  param delta
+  local off
+  local sy
+  local maxs
+  get id
+  call _soff
+  set off
+  get off
+  push 8
+  add
+  load
+  get delta
+  add
+  set sy
+  // clamp: min 0
+  get sy
+  push 0
+  lt
+  if
+    push 0
+    set sy
+  end
+  // clamp: max = content_h - viewport_h
+  get off
+  push 4
+  add
+  load
+  get off
+  load
+  sub
+  set maxs
+  get maxs
+  push 0
+  lt
+  if
+    push 0
+    set maxs
+  end
+  get sy
+  get maxs
+  gt
+  if
+    get maxs
+    set sy
+  end
+  get off
+  push 8
+  add
+  get sy
+  store
+end
+
+// scr_drag(id, y) — start or continue drag at screen y
+export func scr_drag
+  param id
+  param y
+  local off
+  get id
+  call _soff
+  set off
+  get off
+  push 16
+  add
+  load
+  eqz
+  if
+    // start drag
+    get off
+    push 16
+    add
+    push 1
+    store
+    get off
+    push 20
+    add
+    get y
+    store
+    get off
+    push 24
+    add
+    get off
+    push 8
+    add
+    load
+    store
+    get off
+    push 12
+    add
+    push 0
+    store
+  else
+    // continue drag: scroll = drag_scroll_start + (drag_start_y - y)
+    local delta
+    local new_scroll
+    get off
+    push 20
+    add
+    load
+    get y
+    sub
+    set delta
+    get off
+    push 24
+    add
+    load
+    get delta
+    add
+    set new_scroll
+    // store velocity for inertia
+    get off
+    push 12
+    add
+    get delta
+    push 4
+    div
+    store
+    // update drag_start for next frame
+    get off
+    push 20
+    add
+    get y
+    store
+    get off
+    push 24
+    add
+    get new_scroll
+    store
+    // apply with clamping
+    get id
+    get new_scroll
+    get off
+    push 8
+    add
+    load
+    sub
+    call scr_scroll
+  end
+end
+
+// scr_release(id) — end drag, start inertia
+export func scr_release
+  param id
+  local off
+  get id
+  call _soff
+  set off
+  get off
+  push 16
+  add
+  push 0
+  store
+end
+
+// scr_pos(id) -> current scroll position
+export func scr_pos -> i32
+  param id
+  get id
+  call _soff
+  push 8
+  add
+  load
+end
+
+// scr_tick(id) — apply inertia, decay velocity
+export func scr_tick
+  param id
+  local off
+  local vel
+  get id
+  call _soff
+  set off
+  // skip if dragging
+  get off
+  push 16
+  add
+  load
+  if
+    return
+  end
+  get off
+  push 12
+  add
+  load
+  set vel
+  get vel
+  eqz
+  if
+    return
+  end
+  // apply velocity
+  get id
+  get vel
+  call scr_scroll
+  // decay: vel = vel * 9 / 10
+  get vel
+  push 9
+  mul
+  push 10
+  div
+  set vel
+  // stop if tiny
+  get vel
+  push 0
+  lt
+  if
+    get vel
+    push -1
+    gt
+    if
+      push 0
+      set vel
+    end
+  else
+    get vel
+    push 1
+    lt
+    if
+      push 0
+      set vel
+    end
+  end
+  get off
+  push 12
+  add
+  get vel
+  store
+end
+
+// scr_visible(id, item_y, item_h) -> 1 if item is visible in viewport
+export func scr_visible -> i32
+  param id
+  param iy
+  param ih
+  local off
+  local sy
+  local vh
+  get id
+  call _soff
+  set off
+  get off
+  push 8
+  add
+  load
+  set sy
+  get off
+  load
+  set vh
+  // item bottom above viewport top?
+  get iy
+  get ih
+  add
+  get sy
+  le
+  if
+    push 0
+    return
+  end
+  // item top below viewport bottom?
+  get iy
+  get sy
+  get vh
+  add
+  ge
+  if
+    push 0
+    return
+  end
+  push 1
+end
+
+// scr_reset — clear all
+export func scr_reset
+  push 0
+  push 0
+  store
+end
+
+// scr_count -> number of regions
+export func scr_count -> i32
+  push 0
+  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

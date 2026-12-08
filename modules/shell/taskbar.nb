@@ -1,0 +1,1128 @@
+// cas9: 1
+// name: taskbar
+// version: 2
+// category: service
+// description: draws the task bar: badge, one button per window, key hints, status icons, uptime
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: taskbar_height taskbar_begin taskbar_count taskbar_button taskbar_title taskbar_end taskbar_hit
+// host:
+// extern i32 button_hit(i32, i32, i32, i32, i32, i32)
+// extern void button_draw(str, i32, i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_clip(i32, i32, i32, i32)
+// extern i32 host_time_ms()
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern void host_draw_text_scale(i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_stroke(i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_call_ok()
+//
+// The bar along the bottom of the screen is drawn here and nowhere
+// else. The desktop knows which windows exist and which keys do what;
+// it tells the bar in three steps each time the bar is painted:
+//
+//   taskbar_begin(w, h)            the screen is w by h: background and badge
+//   taskbar_button(name, focused)  once per open window, left to right
+//   taskbar_end(hint, alert)       the status icons, the uptime clock, and
+//                                  the hint text if there is room; alert = 1
+//                                  marks a mode the user has to leave
+//
+// The desktop's compact layout (small screens) has no buttons: instead
+// of them it calls
+//   taskbar_title(name)            the name of the one window shown
+//                                  (empty: none) and the more and close
+//                                  marks after it (footer `marks`)
+// and the bar of that paint has no hints and no word before the clock.
+// Small screens' windows have no title bar (frame: bare_below), so the
+// close mark is a way to close one there; with `marks: 0` the open
+// windows list (a hold on the badge: the desktop, openlist.nb) is.
+//
+// taskbar_height() says how much of the screen the bar takes, so the
+// desktop can keep windows, icons and the menu clear of it.
+//
+// taskbar_hit(x, y) says what is at a point of the bar: -1 not on the
+// bar, -2 the badge, -3 the empty bar (the compact bar: the name),
+// -5 the close mark, -10-k the status icon of the k-th word of
+// status_icons (the desktop opens that module's window), otherwise the
+// number of the window button.
+//
+// The status icons, all at the right end of the bar, in one row ending
+// at the clock, in the order of status_icons (the person's design, see
+// the statusicons note). A module that is not there has no icon and
+// takes no room. Each says only its state:
+//   wifi       the wifi module's footer key state: 0 nothing yet, 1 the
+//              chip answers, 2 its firmware runs, 3 connected
+//   battery    the function battery_status(which), wherever it is:
+//              0 percent 0..100 or -1 no battery fitted, 1 charging 0/1,
+//              2 on USB power 0/1; -1 when it cannot tell. Asked only
+//              when the bar is painted. A battery: an outline filled to
+//              the percent (red under 15%, green while charging) and
+//              the number (battery_text); no battery but USB power: a
+//              plug; nothing known: no icon
+//   bluetooth  the bluetooth module's footer key state: 0 off, 1 on,
+//              2 connected
+//
+// How it looks comes from this file's own footer:
+//
+//   height            least height of the bar in pixels (it grows to fit
+//                     the text)
+//   font_size         the bar's text: 8 normal, 16 twice the size, ...
+//                     (up to 32); the icons, badge and close mark follow
+//   bg, edge          the bar and the line along its top
+//   badge, badge_text the NEos badge
+//   button_w          width of a window button
+//   button, button_text              a button of a window without focus
+//   button_focus, button_text_focus  the button of the focused window
+//   clock_color       the uptime digits
+//   hint_color        the key hints and the word before the clock
+//   alert_color       the key hints in a mode (alert = 1)
+//   inset_x           the bar's contents kept that far from both sides
+//   inset_bottom      a strip left clear under the bar (rounded corners)
+//   status_icons      which status icons, in order (wifi battery bluetooth)
+//   battery_text      1 the number beside the outline, 0 the outline
+//                     alone, 2 the number alone (short of room)
+//   close, close_text the compact bar's close mark
+//   more, more_text   the compact bar's more mark (the parameters)
+//   marks             1 the compact bar has the more and close marks
+//                     after the name; 0 none (the watch: the open
+//                     windows list, a hold on the badge, has them as
+//                     finger-sized buttons, and the name gets the room)
+
+// state kept between begin, button and end
+const T_W 0
+const T_Y 4
+const T_H 8
+const T_BX 12
+const T_CPT 16
+// how many window buttons this paint has (taskbar_count; 0 unknown)
+const T_NBTN 20
+// the inset from the sides (inset_x), kept for taskbar_hit
+const T_IX 24
+// the text scale of this paint (font_size / 8)
+const T_S 28
+// where the status area starts (status_left)
+const T_SL 32
+// the compact bar's close mark: its left edge (0: none) and size
+const T_CX 36
+const T_CW 40
+// how many status icons this paint has
+const T_NIC 44
+// what battery_status said this paint: percent, charging, usb
+const T_BP 48
+const T_BC 52
+const T_BU 56
+// the compact bar's more mark (the shown module's parameters), 0 none
+const T_MX 60
+// the marks' drop below the bar's top margin when they are made smaller
+const T_CYO 64
+// the clock's digits "HH:MM"
+const TBUF 64
+// a number's digits and %
+const NUMB 96
+// the status icons laid out: per icon kind, word, x, width
+const ICONS 128
+const ICON_MAX 8
+// the status_icons list, and one word of it
+const LIST 256
+const LIST_MAX 120
+const WORD 384
+// battery_status's argument
+const ARGS 416
+
+// the kinds of status icon
+const K_WIFI 1
+const K_BAT 2
+const K_BT 3
+
+string M_WIFI "wifi"
+string M_BAT "battery"
+string M_BT "bluetooth"
+string K_WSTATE "state"
+string FN_BAT "battery_status"
+string FN_CLOCK "clock_minutes"
+string DEF_STATUS "wifi battery bluetooth"
+
+string P_LABELTXT "label"
+// room for a label (written into; 40 characters and the NUL)
+string LBUF "                                         "
+string SELF "taskbar"
+string P_HEIGHT "height"
+string P_FONT "font_size"
+string P_IX "inset_x"
+string P_IB "inset_bottom"
+string P_BG "bg"
+string P_EDGE "edge"
+string P_BADGE "badge"
+string P_BADGE_TEXT "badge_text"
+string P_BTN_W "button_w"
+string P_BTN "button"
+string P_BTN_TEXT "button_text"
+string P_BTN_FOC "button_focus"
+string P_BTN_TEXT_FOC "button_text_focus"
+string P_CLOCK "clock_color"
+string P_HINT "hint_color"
+string P_ALERT "alert_color"
+string P_STATUS "status_icons"
+string P_BATTXT "battery_text"
+string P_CLOSE "close"
+string P_MORE "more"
+string P_MORE_TEXT "more_text"
+string P_CLOSE_TEXT "close_text"
+string P_MARKS "marks"
+string STR_NEOS "NEos"
+string STR_UP "up"
+
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// copy the string b to a (NUL after)
+func scpy
+  param a
+  param b
+  local i
+  block loop
+    get a  get i  add  get b  get i  add  load8  store8
+    get b  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func imax2 -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+func imin2 -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+// one number of one of this module's parameters
+func num -> i32
+  param key
+  param idx
+  param def
+  push SELF  get key  get idx  get def  call host_cas10_num
+end
+
+// fill colour from one of this module's parameters
+func ink
+  param key
+  param r
+  param g
+  param b
+  get key  push 0  get r  call num
+  get key  push 1  get g  call num
+  get key  push 2  get b  call num
+  call host_draw_fill
+end
+
+// the text scale: font_size / 8, 1 to 4
+func tscale -> i32
+  local s
+  push P_FONT  push 0  push 8  call num  push 8  div  set s
+  get s  push 1  call imax2  push 4  call imin2
+end
+
+// text at (x, y) in the bar's scale
+func say
+  param x
+  param y
+  param s
+  push T_S  load  call host_draw_text_scale
+  get x  get y  get s  call host_draw_str
+  push 1  call host_draw_text_scale
+end
+
+// the width of n characters of the bar's text
+func chars -> i32
+  param n
+  get n  push 8  mul  push T_S  load  mul
+end
+
+// two decimal digits at addr
+func put2
+  param addr
+  param n
+  get addr  get n  push 10  div  push 10  mod  push 48  add  store8
+  get addr  push 1  add  get n  push 10  mod  push 48  add  store8
+end
+
+// y of a line of text centred in the bar
+func text_y -> i32
+  push T_Y  load  push T_H  load  push 16  push T_S  load  mul  sub  push 2  div  add
+end
+
+// the name to show for module m: its footer's label if it has one
+// (a folder named with spaces), else its name
+func shown -> i32
+  param m
+  get m  push P_LABELTXT  push LBUF  push 40  call host_cas10_str  push 0  gt
+  if
+    push LBUF  return
+  end
+  get m
+end
+
+// the bar's own height, without the inset under it: height, at least
+// room for a line of text and its margins
+func bar_h -> i32
+  push P_HEIGHT  push 0  push 32  call num  push 20  call imax2
+  call tscale  push 16  mul  push 16  add  call imax2
+end
+
+// the room the desktop keeps for the bar: its height and inset_bottom
+// (a strip left clear under it: a screen with rounded corners)
+export func taskbar_height -> i32
+  call bar_h  push P_IB  push 0  push 0  call num  push 0  call imax2  add
+end
+
+// ── the status icons ────────────────────────────────────────────────
+
+// what battery_status says about which (-1 when there is none to ask)
+func bat -> i32
+  param which
+  local v
+  push ARGS  get which  store
+  push FN_BAT  push ARGS  push 1  push 0  call host_call  set v
+  call host_call_ok  eqz
+  if
+    push -1  return
+  end
+  get v
+end
+
+// ask the battery once a paint
+func bat_read
+  push T_BP  push 0  call bat  store
+  push T_BC  push -1  store
+  push T_BU  push -1  store
+  call host_call_ok
+  if
+    push T_BC  push 1  call bat  store
+    push T_BU  push 2  call bat  store
+  end
+  push T_BP  load  push 100  gt
+  if
+    push T_BP  push 100  store
+  end
+end
+
+// the percent and % at NUMB; its length
+func bat_digits -> i32
+  local p
+  local n
+  push T_BP  load  set p
+  get p  push 100  ge
+  if
+    push NUMB  push 49  store8
+    push NUMB  push 1  add  push 48  store8
+    push NUMB  push 2  add  push 48  store8
+    push 3  set n
+  else
+    get p  push 10  ge
+    if
+      push NUMB  get p  call put2
+      push 2  set n
+    else
+      push NUMB  get p  push 48  add  store8
+      push 1  set n
+    end
+  end
+  push NUMB  get n  add  push 37  store8
+  push NUMB  get n  add  push 1  add  push 0  store8
+  get n  push 1  add
+end
+
+// which kind of icon a word of status_icons names (0: none)
+func kind_of -> i32
+  param w
+  get w  push M_WIFI  call seq
+  if
+    push K_WIFI  return
+  end
+  get w  push M_BAT  call seq
+  if
+    push K_BAT  return
+  end
+  get w  push M_BT  call seq
+  if
+    push K_BT  return
+  end
+  push 0
+end
+
+// how wide the icon of that kind is this paint (0: none, no room)
+func icon_w -> i32
+  param k
+  local s
+  local t
+  local w
+  push T_S  load  set s
+  get k  push K_WIFI  eq
+  if
+    push M_WIFI  push K_WSTATE  push 0  push -1  call host_cas10_num  push 0  ge
+    if
+      push 16  get s  mul  return
+    end
+    push 0  return
+  end
+  get k  push K_BT  eq
+  if
+    push M_BT  push K_WSTATE  push 0  push -1  call host_cas10_num  push 0  ge
+    if
+      push 10  get s  mul  return
+    end
+    push 0  return
+  end
+  get k  push K_BAT  eq
+  if
+    push T_BP  load  push 0  ge
+    if
+      push P_BATTXT  push 0  push 1  call num  set t
+      push 22  get s  mul  set w
+      get t  push 2  eq
+      if
+        call bat_digits  call chars  return
+      end
+      get t  push 1  eq
+      if
+        get w  push 4  get s  mul  add  call bat_digits  call chars  add  set w
+      end
+      get w  return
+    end
+    push T_BU  load  push 1  eq
+    if
+      push 10  get s  mul  return
+    end
+  end
+  push 0
+end
+
+// the left edge of the clock (and of "up" before it)
+func clock_left -> i32
+  push T_CPT  load
+  if
+    push T_W  load  push 5  call chars  sub  push 8  sub  return
+  end
+  push T_W  load  push 5  call chars  sub  push 12  sub  push 3  call chars  sub
+end
+
+// copy word number i of the list (from LIST) to WORD; 0 if there is none
+func word_at -> i32
+  param i
+  local p
+  local c
+  local n
+  local k
+  push LIST  set p
+  block loop
+    // skip spaces
+    block loop
+      get p  load8  push 32  eq  eqz  branch 1
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get p  load8  eqz
+    if
+      push 0  return
+    end
+    push 0  set k
+    block loop
+      get p  load8  set c
+      get c  eqz  get c  push 32  eq  or  branch 1
+      get k  push 30  lt
+      if
+        push WORD  get k  add  get c  store8
+        get k  push 1  add  set k
+      end
+      get p  push 1  add  set p
+      jump 0
+    end end
+    push WORD  get k  add  push 0  store8
+    get n  get i  eq
+    if
+      push 1  return
+    end
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push 0
+end
+
+// lay out the status icons: one row ending 8 pixels before the clock,
+// in the order of status_icons; status_left is 8 pixels before the first
+func lay_status
+  local i
+  local n
+  local k
+  local w
+  local tot
+  local x
+  local q
+  push SELF  push P_STATUS  push LIST  push LIST_MAX  call host_cas10_str  push 0  le
+  if
+    push LIST  push DEF_STATUS  call scpy
+  end
+  block loop
+    get n  push ICON_MAX  ge  branch 1
+    get i  call word_at  eqz  branch 1
+    push WORD  call kind_of  set k
+    get k  call icon_w  set w
+    get w  push 0  gt
+    if
+      push ICONS  get n  push 16  mul  add  set q
+      get q  get k  store
+      get q  push 4  add  get i  store
+      get q  push 12  add  get w  store
+      get tot  get w  add  push 8  add  set tot
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_NIC  get n  store
+  call clock_left  get tot  sub  set x
+  push T_SL  get x  push 8  sub  store
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push ICONS  get i  push 16  mul  add  set q
+    get q  push 8  add  get x  store
+    get x  get q  push 12  add  load  add  push 8  add  set x
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// where the status area starts (the first status icon, else the clock):
+// window buttons and the compact bar's name stop 8 pixels before it
+func status_left -> i32
+  push T_SL  load
+end
+
+// the wifi icon: three bars of rising height, coloured by the state
+func wifi_icon
+  param x
+  local st
+  local yb
+  local i
+  local s
+  push T_S  load  set s
+  push M_WIFI  push K_WSTATE  push 0  push -1  call host_cas10_num  set st
+  push 96  push 102  push 126  call host_draw_fill
+  get st  push 1  eq
+  if
+    push 236  push 176  push 64  call host_draw_fill
+  end
+  get st  push 2  eq
+  if
+    push 92  push 160  push 255  call host_draw_fill
+  end
+  get st  push 3  ge
+  if
+    push 96  push 220  push 128  call host_draw_fill
+  end
+  push T_Y  load  push T_H  load  add  push 6  sub  set yb
+  block loop
+    get i  push 3  ge  branch 1
+    get x  get i  push 6  mul  get s  mul  add
+    get yb  get i  push 4  mul  push 4  add  get s  mul  sub
+    push 4  get s  mul
+    get i  push 4  mul  push 4  add  get s  mul  call host_draw_rect
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the battery: an outline filled to the percent, the number; or a plug
+func bat_icon
+  param x
+  local s
+  local cy
+  local y0
+  local t
+  local p
+  local r
+  local g
+  local b
+  push T_S  load  set s
+  push T_Y  load  push T_H  load  push 2  div  add  set cy
+  push T_BP  load  set p
+  push 226  set r
+  push 230  set g
+  push 246  set b
+  get p  push 15  lt
+  if
+    push 240  set r
+    push 72  set g
+    push 64  set b
+  end
+  push T_BC  load  push 1  eq
+  if
+    push 96  set r
+    push 220  set g
+    push 128  set b
+  end
+  get p  push 0  lt
+  if
+    // no battery, on USB power: a plug
+    push P_CLOCK  push 226  push 230  push 246  call ink
+    get x  push 2  get s  mul  add  get cy  push 8  get s  mul  sub  push 2  get s  mul  push 4  get s  mul  call host_draw_rect
+    get x  push 6  get s  mul  add  get cy  push 8  get s  mul  sub  push 2  get s  mul  push 4  get s  mul  call host_draw_rect
+    get x  get cy  push 4  get s  mul  sub  push 10  get s  mul  push 6  get s  mul  get s  call host_draw_rrect
+    get x  push 3  get s  mul  add  get cy  push 2  get s  mul  add  push 4  get s  mul  push 2  get s  mul  call host_draw_rect
+    get x  push 4  get s  mul  add  get cy  push 4  get s  mul  add  push 2  get s  mul  push 4  get s  mul  call host_draw_rect
+    return
+  end
+  get r  get g  get b  call host_draw_fill
+  push P_BATTXT  push 0  push 1  call num  set t
+  get t  push 2  eq
+  if
+    call bat_digits  drop
+    get x  call text_y  push NUMB  call say
+    return
+  end
+  get cy  push 5  get s  mul  sub  set y0
+  // the outline and its nub
+  get x  get y0  push 20  get s  mul  get s  call host_draw_rect
+  get x  get y0  push 9  get s  mul  add  push 20  get s  mul  get s  call host_draw_rect
+  get x  get y0  get s  push 10  get s  mul  call host_draw_rect
+  get x  push 19  get s  mul  add  get y0  get s  push 10  get s  mul  call host_draw_rect
+  get x  push 20  get s  mul  add  get cy  push 2  get s  mul  sub  push 2  get s  mul  push 4  get s  mul  call host_draw_rect
+  // filled to the percent
+  get x  push 2  get s  mul  add  get y0  push 2  get s  mul  add
+  push 16  get s  mul  get p  mul  push 100  div  push 6  get s  mul  call host_draw_rect
+  get t  push 1  eq
+  if
+    call bat_digits  drop
+    get x  push 26  get s  mul  add  call text_y  push NUMB  call say
+  end
+end
+
+// the bluetooth mark: its rune, coloured by the state
+func bt_icon
+  param x
+  local s
+  local cy
+  local st
+  push T_S  load  set s
+  push T_Y  load  push T_H  load  push 2  div  add  set cy
+  push M_BT  push K_WSTATE  push 0  push -1  call host_cas10_num  set st
+  push 96  push 102  push 126  call host_draw_stroke_color
+  get st  push 1  eq
+  if
+    push 92  push 160  push 255  call host_draw_stroke_color
+  end
+  get st  push 2  ge
+  if
+    push 150  push 210  push 255  call host_draw_stroke_color
+  end
+  push 2  get s  mul  call host_draw_stroke
+  get x  push 4  get s  mul  add  get cy  push 7  get s  mul  sub  get x  push 4  get s  mul  add  get cy  push 7  get s  mul  add  call host_draw_line
+  get x  push 4  get s  mul  add  get cy  push 7  get s  mul  sub  get x  push 9  get s  mul  add  get cy  push 3  get s  mul  sub  call host_draw_line
+  get x  push 9  get s  mul  add  get cy  push 3  get s  mul  sub  get x  get cy  push 4  get s  mul  add  call host_draw_line
+  get x  push 4  get s  mul  add  get cy  push 7  get s  mul  add  get x  push 9  get s  mul  add  get cy  push 3  get s  mul  add  call host_draw_line
+  get x  push 9  get s  mul  add  get cy  push 3  get s  mul  add  get x  get cy  push 4  get s  mul  sub  call host_draw_line
+  push 1  call host_draw_stroke
+  push 0  push 0  push 0  call host_draw_stroke_color
+end
+
+// draw the icons laid out by lay_status
+func status_icons
+  local i
+  local q
+  local k
+  local x
+  block loop
+    get i  push T_NIC  load  ge  branch 1
+    push ICONS  get i  push 16  mul  add  set q
+    get q  load  set k
+    get q  push 8  add  load  set x
+    get k  push K_WIFI  eq
+    if
+      get x  call wifi_icon
+    end
+    get k  push K_BAT  eq
+    if
+      get x  call bat_icon
+    end
+    get k  push K_BT  eq
+    if
+      get x  call bt_icon
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// ── the bar ─────────────────────────────────────────────────────────
+
+// the badge's width
+func badge_w -> i32
+  push STR_NEOS  call slen  call chars  push 20  add
+end
+
+export func taskbar_begin
+  param w
+  param sh
+  local h
+  local y
+  local bw
+  local ix
+  push T_S  call tscale  store
+  call bar_h  set h
+  get sh  call taskbar_height  sub  set y
+  // inset_x: the bar's contents kept that far from both sides (a screen
+  // with rounded corners); right-placed parts follow T_W
+  push P_IX  push 0  push 0  call num  push 0  call imax2  set ix
+  push T_IX  get ix  store
+  push T_W  get w  get ix  sub  store
+  push T_Y  get y  store
+  push T_H  get h  store
+  push T_CPT  push 0  store
+  push T_NBTN  push 0  store
+  push T_CX  push 0  store
+  call bat_read
+  call lay_status
+
+  push P_BG  push 12  push 14  push 22  call ink
+  push 0  get y  get w  get sh  get y  sub  call host_draw_rect
+  push P_EDGE  push 40  push 46  push 68  call ink
+  push 0  get y  get w  push 1  call host_draw_rect
+
+  call badge_w  set bw
+  push P_BADGE  push 86  push 140  push 255  call ink
+  push SELF  get ix  push 8  add  get y  push 6  add  get bw  get h  push 12  sub  push 12  call button_draw
+  push P_BADGE_TEXT  push 255  push 255  push 255  call ink
+  get ix  push 18  add  call text_y  push STR_NEOS  call say
+
+  push T_BX  get ix  get bw  add  push 18  add  store
+end
+
+// the desktop says how many window buttons come (after taskbar_begin)
+export func taskbar_count
+  param n
+  push T_NBTN  get n  store
+end
+
+// a window button's width: button_w (96), narrower when that many do
+// not fit between the badge and the status area; at least 24
+func btn_w -> i32
+  local bw
+  local n
+  local room
+  push P_BTN_W  push 0  push 96  call num  set bw
+  push T_NBTN  load  set n
+  get n  push 0  gt
+  if
+    call badge_w  push 18  add  push T_IX  load  add  set room
+    call status_left  get room  sub  get n  div  push 6  sub  set room
+    get room  get bw  lt
+    if
+      get room  set bw
+    end
+  end
+  get bw  push 24  lt
+  if
+    push 24  set bw
+  end
+  get bw
+end
+
+export func taskbar_button
+  param name
+  param focused
+  local bx
+  local bw
+  local y
+  local h
+  push T_BX  load  set bx
+  push T_Y  load  set y
+  push T_H  load  set h
+  call btn_w  set bw
+  // not past the status area: the last button that fits is narrowed to
+  // end there, any after it are not drawn
+  get bx  get bw  add  call status_left  gt
+  if
+    call status_left  get bx  sub  set bw
+    get bw  push 24  lt
+    if
+      push T_BX  call status_left  store
+      return
+    end
+  end
+  get focused
+  if
+    push P_BTN_FOC  push 50  push 66  push 112  call ink
+  else
+    push P_BTN  push 28  push 32  push 46  call ink
+  end
+  push SELF  get bx  get y  push 6  add  get bw  get h  push 12  sub  push 12  call button_draw
+  get bx  push 6  add  get y  get bw  push 12  sub  get h  call host_draw_clip
+  get focused
+  if
+    push P_BTN_TEXT_FOC  push 240  push 244  push 255  call ink
+  else
+    push P_BTN_TEXT  push 150  push 156  push 178  call ink
+  end
+  get bx  push 8  add  call text_y  get name  call shown  call say
+  push 0  push 0  push 0  push 0  call host_draw_clip
+  push T_BX  get bx  get bw  add  push 6  add  store
+end
+
+// the compact bar: the name of the window shown, from where the buttons
+// would start, and a close mark right after it, before the status icons
+export func taskbar_title
+  param name
+  local x
+  local w
+  local cw
+  local cx
+  local y
+  local d
+  push T_CPT  push 1  store
+  // the clock moves right in the compact bar: lay out again
+  call lay_status
+  push T_BX  load  push 4  sub  set x
+  push T_Y  load  set y
+  // the close mark: a square the bar's height less its margins
+  push T_H  load  push 12  sub  set cw
+  push T_CW  get cw  store
+  push T_CX  push 0  store
+  push T_MX  push 0  store
+  push T_CYO  push 0  store
+  // after the name: the more mark (the module's parameters, what a right
+  // click opens on the Pi), then the close mark; `marks: 0` (the watch)
+  // leaves them out: the open windows list (a hold on the badge) has
+  // both, finger-sized, and the name gets the room
+  get name  load8  push P_MARKS  push 0  push 1  call num  push 0  ne  and
+  if
+    call status_left  get cw  push 2  mul  sub  push 4  sub  set cx
+    // short of room (a narrow screen, the battery's number): the marks
+    // are made smaller to fit, centred in the bar, before the name; a
+    // finger still hits them at the button module's touch_min
+    get cx  get x  push 8  add  lt
+    if
+      call status_left  get x  sub  push 12  sub  push 2  div  set d
+      get d  push 20  ge
+      if
+        get d  set cw
+        push T_CW  get cw  store
+        push T_CYO  push T_H  load  push 12  sub  get cw  sub  push 2  div  store
+        call status_left  get cw  push 2  mul  sub  push 4  sub  set cx
+      end
+    end
+    get cx  get x  push 8  add  ge
+    if
+      get x  get name  call slen  call chars  add  push 8  add  get cx  call imin2  set cx
+      push T_MX  get cx  store
+      push T_CX  get cx  get cw  add  push 4  add  store
+    end
+  end
+  call status_left  get x  sub  set w
+  push T_MX  load
+  if
+    push T_MX  load  push 8  sub  get x  sub  set w
+  end
+  // whole characters only
+  get w  push 1  call chars  div  call chars  set w
+  get w  push 8  ge
+  if
+    push P_BTN_TEXT_FOC  push 240  push 244  push 255  call ink
+    get x  get y  get w  push T_H  load  call host_draw_clip
+    get x  call text_y  get name  call say
+    push 0  push 0  push 0  push 0  call host_draw_clip
+  end
+  // the marks, lower if they were made smaller
+  get y  push T_CYO  load  add  set y
+  // the more mark: three dots, one above another
+  push T_MX  load  set cx
+  get cx
+  if
+    push P_MORE  push 52  push 58  push 80  call ink
+    push SELF  get cx  get y  push 6  add  get cw  get cw  push 12  call button_draw
+    push P_MORE_TEXT  push 236  push 240  push 252  call ink
+    get cw  push 8  div  push 2  call imax2  set d
+    get cx  get cw  push 2  div  add  get d  push 2  div  sub  set w
+    get w  get y  push 6  add  get cw  push 4  div  add  get d  push 2  div  sub  get d  get d  call host_draw_rect
+    get w  get y  push 6  add  get cw  push 2  div  add  get d  push 2  div  sub  get d  get d  call host_draw_rect
+    get w  get y  push 6  add  get cw  push 3  mul  push 4  div  add  get d  push 2  div  sub  get d  get d  call host_draw_rect
+  end
+  push T_CX  load  set cx
+  get cx
+  if
+    push P_CLOSE  push 120  push 44  push 52  call ink
+    push SELF  get cx  get y  push 6  add  get cw  get cw  push 12  call button_draw
+    push P_CLOSE_TEXT  push 255  push 236  push 236  call stroke_ink
+    push T_S  load  push 1  add  call host_draw_stroke
+    get cw  push 3  div  set d
+    get cx  get d  add  get y  push 6  add  get d  add
+    get cx  get cw  add  get d  sub  get y  push 6  add  get cw  add  get d  sub  call host_draw_line
+    get cx  get cw  add  get d  sub  get y  push 6  add  get d  add
+    get cx  get d  add  get y  push 6  add  get cw  add  get d  sub  call host_draw_line
+    push 1  call host_draw_stroke
+    push 0  push 0  push 0  call host_draw_stroke_color
+  end
+end
+
+// the stroke colour from one of this module's parameters
+func stroke_ink
+  param key
+  param r
+  param g
+  param b
+  get key  push 0  get r  call num
+  get key  push 1  get g  call num
+  get key  push 2  get b  call num
+  call host_draw_stroke_color
+end
+
+// what is at (x, y): -1 not on the bar, -2 the NEos badge, -3 empty bar,
+// -5 the compact bar's close mark, -6 its more mark (the parameters), -10-k the status icon of word k of
+// status_icons, otherwise the number of the window button (0 = leftmost)
+export func taskbar_hit -> i32
+  param x
+  param y
+  local bw
+  local w
+  local i
+  local q
+  local ix
+  get y  push T_Y  load  lt
+  if
+    push -1  return
+  end
+  // the status icons, a little wider than drawn
+  block loop
+    get i  push T_NIC  load  ge  branch 1
+    push ICONS  get i  push 16  mul  add  set q
+    get q  push 8  add  load  set ix
+    get x  get ix  push 4  sub  ge  get x  get ix  get q  push 12  add  load  add  push 4  add  lt  and
+    if
+      push -10  get q  push 4  add  load  sub  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // the more mark, before the close mark's wide area
+  push T_MX  load
+  if
+    push T_MX  load  push T_Y  load  push 6  add  push T_CYO  load  add  push T_CW  load  push T_CW  load  get x  get y  call button_hit
+    get x  push T_MX  load  ge  get x  push T_CX  load  lt  and  or
+    if
+      push -6  return
+    end
+  end
+  // the close mark: from just after the name to the status icons, the
+  // whole height of the bar (a finger's width)
+  push T_CX  load
+  if
+    get x  push T_CX  load  push 8  sub  ge  get x  call status_left  push 4  add  lt  and
+    push T_CX  load  push T_Y  load  push 6  add  push T_CYO  load  add  push T_CW  load  push T_CW  load  get x  get y  call button_hit  or
+    if
+      push -5  return
+    end
+  end
+  call badge_w  set bw
+  get x  push T_IX  load  push 8  add  get bw  add  lt
+  if
+    push -2  return
+  end
+  get x  call status_left  ge
+  if
+    push -3  return
+  end
+  call btn_w  set w
+  get x  get bw  push 18  add  push T_IX  load  add  sub  set x
+  get x  push 0  lt
+  if
+    push -3  return
+  end
+  get x  get w  push 6  add  mod  get w  ge
+  if
+    push -3  return
+  end
+  get x  get w  push 6  add  div
+end
+
+export func taskbar_end
+  param hint
+  param alert
+  local w
+  local min
+  local hx
+  push T_W  load  set w
+
+  // the time of day when the clock module knows it (clock_minutes: the
+  // watch, from a time server), else the time since boot "HH:MM"
+  push FN_CLOCK  push ARGS  push 0  push 0  call host_call  set min
+  call host_call_ok  eqz  get min  push 0  lt  or
+  if
+    call host_time_ms  push 60000  div  set min
+  end
+  push TBUF  get min  push 60  div  push 100  mod  call put2
+  push TBUF  push 2  add  push 58  store8
+  push TBUF  push 3  add  get min  push 60  mod  call put2
+  push TBUF  push 5  add  push 0  store8
+  call status_icons
+  push T_CPT  load
+  if
+    // compact: the time alone
+    push P_CLOCK  push 226  push 230  push 246  call ink
+    call clock_left  call text_y  push TBUF  call say
+    return
+  end
+  push P_HINT  push 110  push 116  push 140  call ink
+  call clock_left  call text_y  push STR_UP  call say
+  push P_CLOCK  push 226  push 230  push 246  call ink
+  get w  push 5  call chars  sub  push 12  sub  call text_y  push TBUF  call say
+
+  // key hints, if there is room after the buttons and before the icons
+  call clock_left  push 32  sub  call status_left  call imin2  get hint  call slen  call chars  sub  set hx
+  get hx  push T_BX  load  push 8  add  gt
+  if
+    get alert
+    if
+      push P_ALERT  push 255  push 200  push 110  call ink
+    else
+      push P_HINT  push 110  push 116  push 140  call ink
+    end
+    get hx  call text_y  get hint  call say
+  end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 12 14 22                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 110 116 140              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// height: 32                           
+// edge: 40 46 68                       
+// badge: 86 140 255                    
+// badge_text: 255 255 255              
+// button_w: 96                         
+// button: 28 32 46                     
+// button_text: 150 156 178             
+// button_focus: 50 66 112              
+// button_text_focus: 240 244 255       
+// clock_color: 226 230 246             
+// alert_color: 255 200 110             
+// inset_x: 0                           
+// inset_bottom: 0                      
+// status_icons: wifi battery bluetooth 
+// battery_text: 1                      
+// close: 120 44 52                     
+// close_text: 255 236 236              
+// btn_radius: 6                        
+// marks: 1                             

@@ -1,0 +1,433 @@
+// cas9: 1
+// name: wasmhdr
+// version: 1
+// category: translate
+// description: parse WASM binary headers and sections
+// format: nb
+// decoder: kernel
+// public: wasm_parse wasm_find_section wasm_section_size wasm_func_count wasm_code_offset wasm_code_size
+// memory: 1
+// init:
+// host:
+// extern i32 host_mem_request(i32)
+
+// WASM binary layout:
+// 0-3: magic 0x00 0x61 0x73 0x6D
+// 4-7: version 0x01 0x00 0x00 0x00
+// 8+:  sections: [id:1][size:LEB128][payload:size bytes]
+// Section IDs: 1=type 2=import 3=func 5=memory 7=export 10=code
+// LEB128: read bytes while bit 7 set, accumulate 7 bits per byte
+
+// leb128 bytes_read stored in global — caller reads after decode
+global leb_bytes 0
+
+func leb128_decode -> i32
+  param addr i32
+  local result i32
+  local shift i32
+  local byte i32
+  local pos i32
+  push 0
+  set result
+  push 0
+  set shift
+  get addr
+  set pos
+  block
+    loop
+      get pos
+      load8
+      set byte
+      get result
+      get byte
+      push 127
+      and
+      get shift
+      shl
+      or
+      set result
+      get pos
+      push 1
+      add
+      set pos
+      get shift
+      push 7
+      add
+      set shift
+      get byte
+      push 128
+      and
+      eqz
+      branch 1
+      jump 0
+    end
+  end
+  get pos
+  get addr
+  sub
+  global_set leb_bytes
+  get result
+  return
+end
+
+// wasm_parse(addr, len) -> 1 if valid WASM, 0 otherwise
+export func wasm_parse -> i32
+  param addr i32
+  param len i32
+  get len
+  push 8
+  lt
+  if
+    push 0
+    return
+  end
+  // magic: 00 61 73 6D
+  get addr
+  load8
+  push 0
+  ne
+  if
+    push 0
+    return
+  end
+  get addr
+  push 1
+  add
+  load8
+  push 97
+  ne
+  if
+    push 0
+    return
+  end
+  get addr
+  push 2
+  add
+  load8
+  push 115
+  ne
+  if
+    push 0
+    return
+  end
+  get addr
+  push 3
+  add
+  load8
+  push 109
+  ne
+  if
+    push 0
+    return
+  end
+  // version: 01 00 00 00
+  get addr
+  push 4
+  add
+  load8
+  push 1
+  ne
+  if
+    push 0
+    return
+  end
+  push 1
+  return
+end
+
+// wasm_find_section(addr, len, id) -> offset of section payload, or -1
+export func wasm_find_section -> i32
+  param addr i32
+  param len i32
+  param id i32
+  local pos i32
+  local end_pos i32
+  local sec_id i32
+  local sec_size i32
+  // start after 8-byte header
+  get addr
+  push 8
+  add
+  set pos
+  get addr
+  get len
+  add
+  set end_pos
+  block
+    loop
+      get pos
+      get end_pos
+      ge
+      branch 1
+      // read section id
+      get pos
+      load8
+      set sec_id
+      get pos
+      push 1
+      add
+      set pos
+      // read section size (LEB128)
+      get pos
+      call leb128_decode
+      set sec_size
+      get pos
+      global_get leb_bytes
+      add
+      set pos
+      // match?
+      get sec_id
+      get id
+      eq
+      if
+        get pos
+        return
+      end
+      // skip payload
+      get pos
+      get sec_size
+      add
+      set pos
+      jump 0
+    end
+  end
+  push -1
+  return
+end
+
+// wasm_section_size(addr, off) -> size of section at raw offset
+// off is offset from start of file to the section id byte
+export func wasm_section_size -> i32
+  param addr i32
+  param off i32
+  get addr
+  get off
+  add
+  push 1
+  add
+  call leb128_decode
+  return
+end
+
+// wasm_func_count(addr, len) -> number of functions in code section
+export func wasm_func_count -> i32
+  param addr i32
+  param len i32
+  local code_off i32
+  get addr
+  get len
+  push 10
+  call wasm_find_section
+  set code_off
+  get code_off
+  push -1
+  eq
+  if
+    push 0
+    return
+  end
+  get code_off
+  call leb128_decode
+  return
+end
+
+// wasm_code_offset(addr, len, idx) -> absolute offset of function body N
+export func wasm_code_offset -> i32
+  param addr i32
+  param len i32
+  param idx i32
+  local code_off i32
+  local pos i32
+  local count i32
+  local i i32
+  local body_size i32
+  get addr
+  get len
+  push 10
+  call wasm_find_section
+  set code_off
+  get code_off
+  push -1
+  eq
+  if
+    push -1
+    return
+  end
+  get code_off
+  call leb128_decode
+  set count
+  get code_off
+  global_get leb_bytes
+  add
+  set pos
+  get idx
+  get count
+  ge
+  if
+    push -1
+    return
+  end
+  push 0
+  set i
+  block
+    loop
+      get i
+      get idx
+      ge
+      branch 1
+      get pos
+      call leb128_decode
+      set body_size
+      get pos
+      global_get leb_bytes
+      add
+      get body_size
+      add
+      set pos
+      get i
+      push 1
+      add
+      set i
+      jump 0
+    end
+  end
+  // skip target's size LEB to get body start
+  get pos
+  call leb128_decode
+  drop
+  get pos
+  global_get leb_bytes
+  add
+  return
+end
+
+// wasm_code_size(addr, len, idx) -> size of function body N
+export func wasm_code_size -> i32
+  param addr i32
+  param len i32
+  param idx i32
+  local code_off i32
+  local pos i32
+  local count i32
+  local i i32
+  local body_size i32
+  get addr
+  get len
+  push 10
+  call wasm_find_section
+  set code_off
+  get code_off
+  push -1
+  eq
+  if
+    push -1
+    return
+  end
+  get code_off
+  call leb128_decode
+  set count
+  get code_off
+  global_get leb_bytes
+  add
+  set pos
+  get idx
+  get count
+  ge
+  if
+    push -1
+    return
+  end
+  push 0
+  set i
+  block
+    loop
+      get i
+      get idx
+      ge
+      branch 1
+      get pos
+      call leb128_decode
+      set body_size
+      get pos
+      global_get leb_bytes
+      add
+      get body_size
+      add
+      set pos
+      get i
+      push 1
+      add
+      set i
+      jump 0
+    end
+  end
+  get pos
+  call leb128_decode
+  return
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

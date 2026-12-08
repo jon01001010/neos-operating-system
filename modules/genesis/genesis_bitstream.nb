@@ -1,0 +1,201 @@
+// cas9: 1
+// name: bitstream
+// version: 2
+// category: data
+// description: reads bits from a block of bytes, lowest bit first (the order DEFLATE uses)
+// format: nb
+// decoder: kernel
+// memory: 2
+// init:
+// public: bits_put bits_init bits_set_byte bits_read bits_bit bits_peek bits_skip bits_align bits_left bits_eos bits_over
+// host:
+// extern i32 host_mem_copy(i32, i32, i32)
+//
+// One stream at a time. The bytes to read are held in this module's own
+// memory, and there are two ways to put them there, then bits_init(n):
+//
+//   in pieces      bits_put(at, bytes, count) copies count bytes to
+//                  position `at`; a caller declares it
+//                      // extern i32 bits_put(i32, buf, i32)
+//                  so the kernel copies its bytes over (up to 4096 a
+//                  call); returns count, or -1 past 65536 bytes
+//   one by one     bits_set_byte(i, value) for each
+//
+// Bits come out of each byte lowest first, and a number of several bits
+// has its first bit as its lowest: RFC 1951, section 3.1.1.
+//
+//   bits_read(n)   the next n bits (n up to 16) as a number
+//   bits_bit()     the next bit
+//   bits_peek(n)   the next n bits without moving on; past the end of
+//                  the bytes the missing bits read as 0
+//   bits_skip(n)   move on n bits
+//   bits_align()   move on to the start of the next whole byte
+//   bits_left()    whole bytes not yet touched
+//   bits_eos()     1 once every bit has been read
+//   bits_over()    1 if more bits were asked for than there are
+//
+// State: 0 number of bytes, 4 position in bits.
+
+const ST_LEN 0
+const ST_POS 4
+const SRC 256
+const SRC_MAX 65536
+
+export func bits_init
+  param n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  get n  push SRC_MAX  gt
+  if
+    push SRC_MAX  set n
+  end
+  push ST_LEN  get n  store
+  push ST_POS  push 0  store
+  // zero just past the end, so a peek across it reads zeros
+  push SRC  get n  add  push 0  store
+end
+
+// copy n bytes from src (in this module's memory: the kernel put the
+// caller's bytes there) to position at of the stream
+export func bits_put -> i32
+  param at
+  param src
+  param n
+  get at  push 0  lt  get n  push 0  lt  or  get at  get n  add  push SRC_MAX  gt  or
+  if
+    push -1
+    return
+  end
+  push SRC  get at  add  get src  get n  call host_mem_copy  drop
+  get n
+end
+
+export func bits_set_byte
+  param i
+  param value
+  get i  push 0  ge  get i  push SRC_MAX  lt  and
+  if
+    push SRC  get i  add  get value  store8
+  end
+end
+
+export func bits_peek -> i32
+  param n
+  local pos
+  push ST_POS  load  set pos
+  get pos  push 3  shr_u  push ST_LEN  load  ge
+  if
+    push 0
+    return
+  end
+  push SRC  get pos  push 3  shr_u  add  load
+  get pos  push 7  and  shr_u
+  push 1  get n  shl  push 1  sub  and
+end
+
+export func bits_skip
+  param n
+  push ST_POS  push ST_POS  load  get n  add  store
+end
+
+export func bits_read -> i32
+  param n
+  local v
+  get n  call bits_peek  set v
+  push ST_POS  push ST_POS  load  get n  add  store
+  get v
+end
+
+export func bits_bit -> i32
+  push 1  call bits_read
+end
+
+export func bits_align
+  push ST_POS  push ST_POS  load  push 7  add  push -8  and  store
+end
+
+export func bits_left -> i32
+  local n
+  push ST_LEN  load  push ST_POS  load  push 7  add  push 3  shr_u  sub  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  get n
+end
+
+export func bits_eos -> i32
+  push ST_POS  load  push ST_LEN  load  push 3  shl  ge
+end
+
+export func bits_over -> i32
+  push ST_POS  load  push ST_LEN  load  push 3  shl  gt
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

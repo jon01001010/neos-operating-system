@@ -1,0 +1,470 @@
+// cas9: 1
+// name: launcher
+// version: 1
+// category: service
+// description: draws the module menu: panel, scrolling rows, selection, tags
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: launcher_full launcher_rows launcher_begin launcher_row launcher_end launcher_hit launcher_row_h
+// host:
+// extern void button_draw(str, i32, i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+//
+// (The module is called launcher because the name menu was taken by
+// genesis_menu.nb, now in attic/modules/genesis.)
+//
+// The menu panel (Ctrl-L) is drawn here and nowhere else. The desktop
+// keeps the list, the selection and the scrolling; each time the menu
+// is painted it tells this module what to show:
+//
+//   launcher_rows(h, count)      how many rows fit in an area h pixels high,
+//                            at most count
+//   launcher_row_h()          how tall a row is (the desktop scrolls the
+//                            rows through the scroller, a row at a time)
+//   launcher_begin(title, w, h, count, selected, rows)
+//                            the area is w by h: the dimmed backdrop, the
+//                            panel for `rows` rows, the title and the
+//                            position "selected+1 / count"
+//   launcher_row(name, i, flags) row i of the panel, counted from 0
+//                            flags 1 selected, 2 its window is open,
+//                                  4 still to do, 8 less important
+//                            a row that is not still to do is tagged
+//                            with the module's category (Cas9 header)
+//   launcher_end(hint)           the line of key hints at the bottom
+//
+// The desktop's compact layout (small screens) asks for the menu to
+// fill the area instead of floating in the middle of it:
+//
+//   launcher_full(on)            1: from now on the panel is the whole
+//                            area (no dimming, no margins); what does
+//                            not fit on a narrow one (the category tags,
+//                            the key hints) is left out. 0: as before
+//
+// Because the rows are laid out here, this module also answers where
+// they are:
+//
+//   launcher_hit(x, y)           what is at (x, y) of the menu as it was last
+//                            drawn: the row (0 = the first one shown),
+//                            -1 outside the panel, -2 on the panel but
+//                            not on a row
+//
+// How it looks comes from this file's own footer:
+//
+//   width             width of the panel in pixels
+//   row_h             height of one row: each row is a button (the
+//                     person, 2026-11-30: "any selection becomes a
+//                     button"), 48 = three text rows
+//   btn_color         a row's button; the selected one is `select`
+//   dim, dim_color    how strongly (0..255) and in what colour the rest of
+//                     the screen is dimmed
+//   border, panel     the panel's outline and its background
+//   label_color       the title
+//   hint_color        the position counter and the key hints
+//   select, select_text   the selected row
+//   row_text, row_dim     other rows; row_dim for the less important
+//   open_color        the dot on a module whose window is open
+//   todo_color        the tag on a module that is still to do
+
+// state kept between begin, row and end
+const M_PX 0
+const M_PY 4
+const M_PW 8
+const M_PH 12
+const M_RH 16
+const M_FULL 20
+const TBUF 64
+const CBUF 96
+
+// the panel around the rows: title above, hint line below
+const HEAD_H 44
+const CHROME_H 78
+// room kept free above and below the panel
+const MARGIN 62
+
+string P_LABELTXT "label"
+// room for a label (written into; 40 characters and the NUL)
+string LBUF "                                         "
+string SELF "launcher"
+string P_WIDTH "width"
+string P_ROW_H "row_h"
+string P_DIM "dim"
+string P_DIM_COLOR "dim_color"
+string P_BORDER "border"
+string P_PANEL "panel"
+string P_LABEL "label_color"
+string P_HINT "hint_color"
+string P_SELECT "select"
+string P_BTN "btn_color"
+string P_SELECT_TEXT "select_text"
+string P_ROW_TEXT "row_text"
+string P_ROW_DIM "row_dim"
+string P_OPEN "open_color"
+string P_TODO "todo_color"
+string STR_TODO "to do"
+string K_CATEGORY "category"
+
+// one number of one of this module's parameters
+func num -> i32
+  param key
+  param idx
+  param def
+  push SELF  get key  get idx  get def  call host_cas10_num
+end
+
+// fill colour from one of this module's parameters
+func ink
+  param key
+  param r
+  param g
+  param b
+  get key  push 0  get r  call num
+  get key  push 1  get g  call num
+  get key  push 2  get b  call num
+  call host_draw_fill
+end
+
+func row_h -> i32
+  local h
+  push P_ROW_H  push 0  push 48  call num  set h
+  get h  push 18  lt
+  if
+    push 18  set h
+  end
+  get h
+end
+
+// three decimal digits at addr; returns the address after them
+func put3 -> i32
+  param addr
+  param n
+  get addr  get n  push 100  div  push 10  mod  push 48  add  store8
+  get addr  push 1  add  get n  push 10  div  push 10  mod  push 48  add  store8
+  get addr  push 2  add  get n  push 10  mod  push 48  add  store8
+  get addr  push 3  add
+end
+
+// the name to show for module m: its footer's label if it has one
+// (a folder named with spaces), else its name
+func shown -> i32
+  param m
+  get m  push P_LABELTXT  push LBUF  push 40  call host_cas10_str  push 0  gt
+  if
+    push LBUF  return
+  end
+  get m
+end
+
+export func launcher_full
+  param on
+  push M_FULL  get on  store
+end
+
+func slen -> i32
+  param a
+  local n
+  block loop
+    get a  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// how tall a row is (the desktop scrolls the rows through the scroller,
+// a row at a time)
+export func launcher_row_h -> i32
+  call row_h
+end
+
+export func launcher_rows -> i32
+  param h
+  param count
+  local r
+  get h  push CHROME_H  sub
+  push M_FULL  load  eqz
+  if
+    push MARGIN  sub
+  end
+  call row_h  div  set r
+  get r  get count  gt
+  if
+    get count  set r
+  end
+  get r  push 0  lt
+  if
+    push 0  set r
+  end
+  get r
+end
+
+export func launcher_begin
+  param title
+  param w
+  param h
+  param count
+  param sel
+  param rows
+  local pw
+  local ph
+  local px
+  local py
+  local rh
+  call row_h  set rh
+  push P_WIDTH  push 0  push 320  call num  set pw
+  get pw  push 160  lt
+  if
+    push 160  set pw
+  end
+  push CHROME_H  get rows  get rh  mul  add  set ph
+  get w  get pw  sub  push 2  div  set px
+  get h  get ph  sub  push 2  div  set py
+  push M_FULL  load
+  if
+    // the whole area
+    push 0  set px
+    push 0  set py
+    get w  set pw
+    get h  set ph
+  end
+  push M_PX  get px  store
+  push M_PY  get py  store
+  push M_PW  get pw  store
+  push M_PH  get ph  store
+  push M_RH  get rh  store
+
+  push M_FULL  load
+  if
+    push P_PANEL  push 24  push 28  push 42  call ink
+    get px  get py  get pw  get ph  call host_draw_rect
+  else
+  push P_DIM  push 0  push 120  call num  call host_draw_alpha
+  push P_DIM_COLOR  push 0  push 0  push 0  call ink
+  push 0  push 0  get w  get h  call host_draw_rect
+  push 255  call host_draw_alpha
+
+  push P_BORDER  push 86  push 140  push 255  call ink
+  get px  push 1  sub  get py  push 1  sub  get pw  push 2  add  get ph  push 2  add  push 9  call host_draw_rrect
+  push P_PANEL  push 24  push 28  push 42  call ink
+  get px  get py  get pw  get ph  push 8  call host_draw_rrect
+  end
+  push P_LABEL  push 236  push 240  push 252  call ink
+  get px  push 18  add  get py  push 14  add  get title  call host_draw_str
+  // a narrow full panel: the position goes on the bottom line instead
+  push M_FULL  load  get title  call slen  push 8  mul  push 18  add  push 84  add  get pw  gt  and
+  if
+    push TBUF  get sel  push 1  add  call put3  push 47  store8
+    push TBUF  push 4  add  get count  call put3  push 0  store8
+    push P_HINT  push 110  push 116  push 140  call ink
+    get px  push 18  add  get py  get ph  add  push 26  sub  push TBUF  call host_draw_str
+    return
+  end
+  // position, e.g. "012/158"
+  push TBUF  get sel  push 1  add  call put3  push 47  store8
+  push TBUF  push 4  add  get count  call put3  push 0  store8
+  push P_HINT  push 110  push 116  push 140  call ink
+  get px  get pw  add  push 76  sub  get py  push 14  add  push TBUF  call host_draw_str
+end
+
+export func launcher_row
+  param name
+  param i
+  param flags
+  local px
+  local pw
+  local rh
+  local ry
+  local r
+  push M_PX  load  set px
+  push M_PW  load  set pw
+  push M_RH  load  set rh
+  push M_PY  load  push HEAD_H  add  get i  get rh  mul  add  set ry
+  // the row is a button: its rounded box, the text in its middle
+  get flags  push 1  and
+  if
+    push P_SELECT  push 60  push 100  push 180  call ink
+  else
+    push P_BTN  push 40  push 46  push 66  call ink
+  end
+  push SELF  get px  push 8  add  get ry  push 1  add  get pw  push 16  sub  get rh  push 4  sub  push 12  call button_draw
+  get ry  get rh  push 16  sub  push 2  div  add  push 2  sub  set ry
+  get flags  push 1  and
+  if
+    push P_SELECT_TEXT  push 255  push 255  push 255  call ink
+  else
+    get flags  push 8  and
+    if
+      push P_ROW_DIM  push 116  push 122  push 146  call ink
+    else
+      push P_ROW_TEXT  push 186  push 192  push 214  call ink
+    end
+  end
+  get px  push 20  add  get ry  get name  call shown  call host_draw_str
+  get flags  push 2  and
+  if
+    push P_OPEN  push 86  push 140  push 255  call ink
+    get px  get pw  add  push 26  sub  get ry  push 4  add  push 8  push 8  push 4  call host_draw_rrect
+  end
+  // a narrow panel has no room for the tags
+  push M_FULL  load  get pw  push 280  lt  and
+  if
+    return
+  end
+  get flags  push 4  and
+  if
+    push P_TODO  push 214  push 160  push 80  call ink
+    get px  get pw  add  push 84  sub  get ry  push STR_TODO  call host_draw_str
+  else
+    // the module's category, dimmed
+    push CBUF  push 0  store8
+    get name  push K_CATEGORY  push CBUF  push 12  call host_cas9_get  drop
+    push P_ROW_DIM  push 116  push 122  push 146  call ink
+    get px  get pw  add  push 120  sub  get ry  push CBUF  call host_draw_str
+  end
+end
+
+// what is at (x, y), by the geometry kept from the last launcher_begin
+export func launcher_hit -> i32
+  param x
+  param y
+  local px
+  local py
+  local pw
+  local ph
+  local rh
+  local r
+  push M_PX  load  set px
+  push M_PY  load  set py
+  push M_PW  load  set pw
+  push M_PH  load  set ph
+  push M_RH  load  set rh
+  get pw  push 1  lt  get rh  push 1  lt  or
+  if
+    push -1  return
+  end
+  get x  get px  push 1  sub  lt
+  get x  get px  get pw  add  push 1  add  ge  or
+  get y  get py  push 1  sub  lt  or
+  get y  get py  get ph  add  push 1  add  ge  or
+  if
+    push -1  return
+  end
+  // a row is as wide as its selection bar and starts 2 pixels above its text
+  get x  get px  push 8  add  lt
+  get x  get px  get pw  add  push 8  sub  ge  or
+  if
+    push -2  return
+  end
+  get y  get py  push HEAD_H  add  push 2  sub  sub  set y
+  get y  push 0  lt
+  if
+    push -2  return
+  end
+  get y  get rh  div  set r
+  get r  get ph  push CHROME_H  sub  get rh  div  ge
+  if
+    push -2  return
+  end
+  get r
+end
+
+export func launcher_end
+  param hint
+  // a full panel leaves out hints that do not fit (or the position is
+  // on that line)
+  push M_FULL  load
+  if
+    get hint  call slen  push 8  mul  push 36  add  push M_PW  load  gt
+    if
+      return
+    end
+  end
+  push P_HINT  push 110  push 116  push 140  call ink
+  push M_PX  load  push 18  add  push M_PY  load  push M_PH  load  add  push 26  sub  get hint  call host_draw_str
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 110 116 140              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel: 24 28 42                      
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 86 140 255                   
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// width: 320                           
+// row_h: 48                            
+// dim: 120                             
+// dim_color: 0 0 0                     
+// select: 60 100 180                   
+// select_text: 255 255 255             
+// row_text: 186 192 214                
+// row_dim: 116 122 146                 
+// open_color: 86 140 255               
+// todo_color: 214 160 80               
+// btn_color: 40 46 66                  

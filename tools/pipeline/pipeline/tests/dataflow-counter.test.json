@@ -1,0 +1,10 @@
+{
+  "name": "dataflow-counter-via-reg-feedback",
+  "description": "Round 8: clocked dataflow with REG nodes for feedback. A counter built as CONST+ADD+REG with feedback loop. After 10 ticks: 10. After 100 more ticks: 100. After 5 ticks on a fresh graph: 5. Proves cycles in dataflow graphs work — the architectural step that breaks combinational loops.",
+  "pipeline": [
+    "cp examples-flow/flow_graph.nb examples-flow/flow_ops.nb examples-flow/flow_engine.nb examples-flow/flow_zzz_counter_demo.nb $WORK/",
+    "for m in flow_graph flow_ops flow_engine flow_zzz_counter_demo; do node nbasm.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/flow_graph.json $WORK/flow_ops.json $WORK/flow_engine.json $WORK/flow_zzz_counter_demo.json",
+  "expect_lines": [80808, 10, 100, 5, 90808]
+}

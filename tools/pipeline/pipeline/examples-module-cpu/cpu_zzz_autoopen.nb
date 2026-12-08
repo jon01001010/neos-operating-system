@@ -1,0 +1,26 @@
+// name: cpu_zzz_autoopen
+// version: 1
+// category: cpu
+// description: auto-open cpu_view at boot so we can see it in qemu without keyboard
+// public: cpu_zzz_autoopen_init
+// memory: 1
+// requires:
+// init: cpu_zzz_autoopen_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose auto-open cpu_view at boot so we can see it in qemu without keyboard
+//
+// extern i32 launcher_open_app(i32)
+
+// Sort-after-everything-else name ensures the desktop is up before we
+// try to open a window. The launcher is loaded as a normal substrate
+// module; we call it through the kernel registry.
+
+export func cpu_zzz_autoopen_init
+  push 14
+  call launcher_open_app
+  drop
+end

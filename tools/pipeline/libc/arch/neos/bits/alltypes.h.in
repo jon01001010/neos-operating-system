@@ -1,0 +1,18 @@
+/* NEos (wasm32, as clang lays it out; also right on a 64-bit computer,
+ * where the same headers build the C natively to check the translation):
+ * the sizes come from the compiler's own macros. */
+#define _Addr __PTRDIFF_TYPE__
+#define _Int64 __INT64_TYPE__
+#define _Reg __PTRDIFF_TYPE__
+
+#define __BYTE_ORDER 1234
+#define __LONG_MAX __LONG_MAX__
+
+#ifndef __cplusplus
+TYPEDEF __WCHAR_TYPE__ wchar_t;
+#endif
+
+TYPEDEF float float_t;
+TYPEDEF double double_t;
+
+TYPEDEF struct { long long __ll; long double __ld; } max_align_t;

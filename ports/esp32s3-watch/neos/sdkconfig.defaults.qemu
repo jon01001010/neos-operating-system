@@ -1,0 +1,13 @@
+# QEMU build: 16 MB of flash is QEMU's most; its virtual panel.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_NEOS_WATCH_QEMU=y
+# QEMU has no wifi: the OpenCores Ethernet MAC (open_eth) for the
+# receive window (port_net.c; tools/neosq.sh NET=1)
+CONFIG_ETH_USE_OPENETH=y
+# TLS for modules (port_tls.c) in QEMU: its ESP32-S3 AES unit never
+# finished (hung in aes_hal_wait_done) and its SHA unit gave a wrong
+# Finished message (the server: record layer failure), so Mbed TLS does
+# AES and SHA in software here. The real watch keeps both units.
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
+# CONFIG_MBEDTLS_HARDWARE_SHA is not set

@@ -1,0 +1,153 @@
+// cas9: 1
+// name: drawbatch
+// version: 0
+// category: stub
+// description: games draw many calls a second: batch the draws, leave them out of the clamp, or raise it
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| DRAW CALLS AND THE CLAMP (a question for the person, 2026-12-06:
+//| "the games making more calls per second, draws do it and logic would
+//| add a bit"; "question in todo, I'll think about it").
+//|
+//| Measured (Pi QEMU, example_bouncing, 30 balls): 1830 calls a second,
+//| almost all drawing: host_draw_circle and host_draw_fill once a ball
+//| a frame (about 60 calls a frame, ~30 frames a second). New modules
+//| are limited to 10000 calls a second (guard new_budget); a game with
+//| a few hundred shapes a frame, or logic calls on top, passes it.
+//|
+//| The choices:
+//| 1 Draw in batches (suggested): host_draw_rects already draws many
+//|   rectangles in one call; add circles and lines the same way, and
+//|   the Opcode compiler gathers a frame's draws into one call. The
+//|   balls: ~1800 -> ~60 calls a second; every game faster (a kernel
+//|   call costs, the watch most). The compiler and the drawing service
+//|   change, examples rebuilt with `make shipped`; no game changes.
+//| 2 Leave drawing out of the count: a draw paints only the module's
+//|   own window, so the guard counts calls to other modules and
+//|   services only. Simple; a runaway drawing loop goes unseen.
+//| 3 A higher limit for games (say 50000 for apps and examples).
+//|   Quick; treats the symptom.
+//|
+//| 4 A cap on frames, not calls (the person, 2026-12-06: "cap on the
+//|   game themselves? module for the cap. Max fps that then also says
+//|   clamp here if over allowed? Game fps 70 so says allow"). The
+//|   desktop already paces each window by its footer `interval` (33 ms
+//|   = 30 fps). A small module (fps.nb) holds max_fps (e.g. 60) and
+//|   answers the desktop's one question: how often may NAME draw. A
+//|   game asking more (interval 14 = 70 fps) is held to max_fps and the
+//|   HELD pop-up says "NAME asks 70 fps, 60 allowed" with [ Allow ]
+//|   (kept in fps's footer). The guard then limits a game by calls a
+//|   FRAME (calls a second / frames a second), so drawing more shapes
+//|   is not "odd", running faster than allowed is. Batching (1) can
+//|   still come later for speed.
+//|   AS MEMORY IS (the person, the same day: "a sort of frame/
+//|   framebuffer allocator the same as memory, ask and get more"):
+//|   frames are handed out like memory pages. A module starts with a
+//|   default (footer `fps`, e.g. 30, as `memory: N` is its start) and
+//|   asks for more while it runs (fps_ask(n), like mem_grow): given at
+//|   once up to max_fps, past it the HELD pop-up with [ Allow ]; the
+//|   answer is what it got. Given back when its window closes, as
+//|   memory is trimmed then. The guard's clamp follows what was given
+//|   (calls a frame x frames given).
+//|   ONE VISUAL CLAMP? (the person: "if the frame and framebuffer are
+//|   one will it work, an all visual clamps or drawings. The
+//|   framebuffer is different tho"). Two different things:
+//|   - frames a second: time, how often a window draws;
+//|   - a framebuffer: space, pixels held. Today no module has one: all
+//|     draw into the one canvas inside their window's clip. A module's
+//|     own off-screen picture (800x480 = 1.5 MB) would be memory, so it
+//|     belongs to the memory allocator (pages, 4 KB granules), not here.
+//|   What joins them: the work of drawing, PIXELS PAINTED A SECOND
+//|   (area painted x frames). The drawing service already finds every
+//|   pixel a call touches (its clip and dirty box), so it can count
+//|   them per module. One visual budget in one module (built as meter.nb, kind 0:
+//|   footer pixels_per_s, asked for more as memory is): a game drawing
+//|   many small shapes or a few big ones, slowly or fast, is measured
+//|   by what it costs the screen, not by how it splits its calls.
+//|
+//| BUILT, NOT WIRED (the person: "built but not implemented ... can
+//| be used later"): meter.nb, kind 0 pixels (with card read/write and
+//| network in/out: one module for every amount a second). To use it:
+//| the desktop asks meter_use(name, 0, w * h) before painting a
+//| window, games ask meter_ask, the guard shows meter_held, on_pixels 1.
+//|
+//| Waiting for the person's choice.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Draw calls and the clamp: games pass 10000 calls/s by drawing; batch, skip or raise (the person to choose)

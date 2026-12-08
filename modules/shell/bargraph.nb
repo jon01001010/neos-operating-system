@@ -1,0 +1,138 @@
+// cas9: 1
+// name: bargraph
+// version: 2
+// category: app
+// description: animated bar chart
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: bg_tick
+// public: bg_tick
+// host:
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// This module only computes its data series: sixteen values of a
+// triangle wave, each bar a little further along it, moving one step
+// every time it is asked. It writes them as numbers separated by spaces
+// into the working block ~values; its footer asks for that block to be
+// shown as bars. It draws nothing itself.
+
+const NBARS 16
+const PERIOD 60
+const S_PHASE 0
+const OUT 1024
+
+string SELF "bargraph"
+string BLOCK "~values"
+
+// triangle wave: 0 up to PERIOD/2 and back down
+func tri -> i32
+  param t
+  local m
+  get t  push PERIOD  mod  set m
+  get m  push PERIOD  push 2  div  lt
+  if
+    get m  return
+  end
+  push PERIOD  get m  sub
+end
+
+// write n (0..99) in decimal at addr; returns the address after it
+func putnum -> i32
+  param addr
+  param n
+  get n  push 9  gt
+  if
+    get addr  get n  push 10  div  push 48  add  store8
+    get addr  push 1  add  set addr
+  end
+  get addr  get n  push 10  mod  push 48  add  store8
+  get addr  push 1  add
+end
+
+// Called before each paint: advance the wave and write the values.
+export func bg_tick
+  local phase
+  local i
+  local p
+  push S_PHASE  load  push 1  add  push PERIOD  mod  set phase
+  push S_PHASE  get phase  store
+  push OUT  set p
+  block loop
+    get i  push NBARS  ge  branch 1
+    get p  get phase  get i  push 4  mul  add  call tri  call putnum  set p
+    get p  push 32  store8
+    get p  push 1  add  set p
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  push 1  sub  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 300                               
+// h: 174                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: bars ~values                   
+// data:                                
+// interval: 200                        
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

@@ -1,0 +1,19 @@
+// stress: if/else each PUSH a different value; result merges on the stack.
+// stack-phi: after end, top-of-stack came from different s-regs per path.
+export func phi -> i32
+  param a
+  param c
+  get c
+  if
+  get a
+  push 10
+  add
+  else
+  get a
+  push 20
+  add
+  end
+  push 1
+  add
+  return
+end

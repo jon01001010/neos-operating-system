@@ -1,0 +1,140 @@
+// cas9: 1
+// name: iot
+// version: 0
+// category: stub
+// description: a fork of NEos for small IoT machines (ESP32), later
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| IoT fork (later)
+//| A little IoT machine with the NEos kernel, Android-like,
+//| just for that. Apps all in NB.
+//|
+//| The board (already here): ESP32 development board,
+//|   16 MB flash, 1.9" ST7789 170x320 SPI screen,
+//|   WiFi + Bluetooth, CH340 USB serial, USB-C.
+//|   Check the module: WROOM (520 KB RAM) or WROVER (PSRAM).
+//|
+//| First: the ESP32 extends NEos on the Pi.
+//|   Wired by UART (Pi GPIO14 TX -> ESP32 RX, GPIO15 RX <- TX,
+//|   GND; both 3.3 V), on the Pi's second UART. When it
+//|   connects it says which functions it has (wifi_scan,
+//|   wifi_join, net_get, bt_scan, gpio_set, gpio_get,
+//|   adc_read, screen_text ...); the kernel registers them
+//|   like any host service, so NB modules call them by name
+//|   and never know they run on the ESP32. Unplugged, they
+//|   are gone (host_providers says so). On the ESP32: a small
+//|   program (Arduino or MicroPython) that runs a call and
+//|   sends the answer back.
+//|
+//| Then the fork itself, NEos on the ESP32:
+//|   - the kernel, NB interpreter and shell on ESP-IDF
+//|   - modules in a FAT partition in the flash, loaded when
+//|     needed; module pages of 4-16 KB instead of 64 KB
+//|   - drawing on the ST7789 at 170x320, 16-bit colour,
+//|     only what changed sent over SPI
+//|   - keys: the board's buttons for apps, and a 4x4 membrane
+//|     keypad on I2C (already here: LONELY BINARY 4x4 + I2C
+//|     adapter, PCF8574 type, address 0x20-0x27; SDA/SCL,
+//|     3.3 V; it works on the Pi's I2C too, GPIO2/GPIO3).
+//|     The driver turns its 16 keys into ordinary key codes
+//|     (digits; 2 4 6 8 arrows; A-D Home, Back, Next, OK;
+//|     * menu, # enter), so apps just get keys; a footer can
+//|     change the map. One key is Shift (D): held, or tapped
+//|     for the next key only (a mark on the bar), so the 15
+//|     others give 30: with Shift 0 Space, 1 Tab, 3 PgUp,
+//|     9 PgDn, 5 Home, 7 End, A all modules, B close, C next,
+//|     * Esc, # Backspace. Text: phone-style multi-tap
+//|     (2 abc, 3 def ...) where a text field has focus.
+//|     A full keyboard from the five pads: all on the same two
+//|     wires, each adapter at its own address (A0-A2 jumpers,
+//|     0x20-0x27): 80 keys, letters on two pads, digits and
+//|     symbols on one, Shift Ctrl Space Enter Backspace Tab
+//|     Esc and arrows on one, function and app keys on one.
+//|     The driver scans every adapter it finds; each pad's map
+//|     is a footer setting. Works on the Pi's I2C as well.
+//|     Also keys from the USB serial line.
+//|   - a phone-like shell: one app on the screen, a launcher,
+//|     folder groups
+//|   - WiFi, Bluetooth, GPIO and sensors as host functions
+//|   - the Pi stays the forge: make apps in the IDE, copy the
+//|     .nb files over
+//|   - later: native code for the ESP32's own CPU
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 420                               
+// h: 260                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: ESP32: extends the Pi (WiFi, BT, GPIO by name over UART), then its own NEos

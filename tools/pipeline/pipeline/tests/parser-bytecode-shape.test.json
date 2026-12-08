@@ -1,0 +1,10 @@
+{
+  "name": "parser-multiop-bytecode-shape",
+  "description": "Structural test: cpu_asm-generated factorial.nb has 29 store8 instructions per byte of program (one per program byte). If nbasm reverts to single-op-per-line, this fails because only the first 'push' per line is consumed.",
+  "pipeline": [
+    "node cpu_asm.js --module=cpu_mem examples-module-cpu/factorial.asm > $WORK/cpu_mem.nb",
+    "node nbasm.js $WORK/cpu_mem.nb > $WORK/cpu_mem.json"
+  ],
+  "run": "node -e \"const d = JSON.parse(require('fs').readFileSync('$WORK/cpu_mem.json', 'utf8')); const bc = Buffer.from(d.cpu_mem_init.bytecode, 'hex'); let i=0, pushes=0, store8s=0; while (i < bc.length) { const op = bc[i++]; if (op===1) { i+=4; pushes++; } else if (op===43) store8s++; else if (op===52) break; } if (store8s !== 29) { console.error('FAIL store8s='+store8s+' expected=29'); process.exit(1); } if (pushes !== 58) { console.error('FAIL pushes='+pushes+' expected=58'); process.exit(1); } console.log('parser-shape-ok '+pushes+' '+store8s);\"",
+  "expect_stdout": "parser-shape-ok 58 29"
+}

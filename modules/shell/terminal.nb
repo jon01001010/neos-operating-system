@@ -1,0 +1,2410 @@
+// cas9: 1
+// name: terminal
+// version: 3
+// category: system
+// description: terminal with line editor and 500 lines of history
+// format: nb
+// decoder: kernel
+// memory: 4
+// init: term_init
+// tick: term_tick
+// key: term_handle_key
+// click: term_click
+// public: term_init term_tick term_handle_key term_click term_write_char term_print term_scroll_count term_get_line_char term_dispatch term_tab term_run
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kfn_count(i32)
+// extern i32 host_kfn_name(i32, i32, i32, i32)
+// extern i32 host_load_genesis(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_call_ok()
+// extern i32 host_providers(i32)
+// extern i32 host_kstat(i32, i32)
+// extern i32 host_kstat_fn(i32, i32, i32, i32)
+// extern i32 host_kmod_index(i32)
+// extern void api_say(buf, i32)
+// extern void api_set_key(buf, i32)
+// extern void api_stop()
+// extern void api_clear()
+// extern void api_grant(i32)
+// extern void api_use_claude()
+// extern void api_use_local(buf, i32, i32)
+// extern void agent_info()
+// extern i32 web_open(str)
+// extern i32 host_mod_lines(i32)
+// extern i32 host_mod_line(i32, i32, i32, i32)
+// extern void api_tick()
+// extern i32 api_state()
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern i32 confirm_word(str)
+// extern i32 confirm_tap(i32)
+// extern i32 api_asking()
+//
+// This module draws nothing. It keeps an edit line and a ring of the
+// last 500 lines (each up to 255 characters), and writes them as plain
+// text into its working block ~screen: the history, oldest first, then
+// the edit line (as much of the history as fits a block of 32000
+// bytes). Its footer asks winedit to show that block with a cursor after
+// the last character; winedit wraps long lines to the window (`wrap: 1`)
+// or leaves them long for the window to scroll sideways (`wrap: 0`). The
+// window scrolls through the whole history and follows the end as
+// output arrives (`follow_end: 1`), unless it was scrolled up. The font,
+// colours, frame and position come from the footer.
+//
+// Commands: help [modules|calls], clear, ver, count, modules, running,
+// calls [<mod>], exports <mod>, load <name>, call <fn> [args],
+// run <program>. Tab completes a command name, a module name after
+// exports/load/calls, a topic after "help " and a function name after
+// "call ". An argument of call in double quotes is text: its address is
+// passed (host_call copies it into the callee).
+//
+// running and calls read what the kernel counts of every module
+// (host_kstat, host_kstat_fn); the trust of a module is asked of
+// whichever module provides guard_trust (host_call, so the terminal
+// works without it).
+//
+// `call FN ARGS` names only the function: the kernel finds the module
+// that provides it (host_call). The older form `call MODULE FN ARGS` is
+// still read: when the first word is no function's name and the second
+// is, the first is skipped. The module word is not used for anything.
+
+// state
+// the line being typed is a field (field.nb does its editing): 16
+// bytes before the text at EDIT_BUF: its length (CUR), the cursor, the
+// most characters, flags
+const FLD 1008
+const CUR 1008
+const FPOS 1012
+const FMAX 1016
+const FLD_N 272
+const SAVE_POS 44
+const RSAVE_POS 68
+// the first history line written into ~screen (a click's row counts from it)
+const TERM_FIRST 72
+const COUNT 12
+const HEAD 16
+const DRAWN 20
+
+// buffers
+const EDIT_BUF 1024
+// the length of each line of the ring
+const LENS 2048
+const SCROLL_BUF 65536
+const NAME_BUF 4096
+const MOD_BUF 4160
+const FN_BUF 4192
+const ARGS_BUF 4224
+const LCP_BUF 4256
+const TOK_BUF 4288
+const RUN_BUF 16384
+const RUN_MAX 32000
+const SCREEN 196608
+const SCREEN_MAX 32000
+// the line being typed, kept while another module's line is printed
+const SAVE_BUF 229376
+const SAVE_CUR 40
+// the agent (claudeapi): a line it runs is captured for it (term_run)
+const CAPON 48
+const CAPN 52
+const AGECHO 56
+const RSAVE_CUR 60
+const AGPEND 64
+const AG_BUF 229888
+const RSAVE 230400
+const CAPB 233472
+const CAP_MAX 4000
+// read MOD: the module's name, and one line of its file
+const RD_NAME 230700
+const RD_LINE 230800
+
+const LINE_LEN 256
+const SCROLL_MAX 500
+const MAX_CALL_ARGS 6
+const N_CMDS 11
+// the first command that takes an argument (completion adds a space)
+const FIRST_ARG_CMD 6
+// running and calls: module indexes and their keys, sorted
+const SORT_IDX 16384
+const SORT_KEY 20480
+// text arguments of call, 64 bytes each
+const STR_ARGS 48400
+// the function completion is walking: module index, number of the
+// module's first function among all
+const C_MOD 24
+const C_BASE 28
+
+string SELF "terminal"
+string BLOCK "~screen"
+string STR_HELP "help"
+string STR_CLEAR "clear"
+string STR_VER "ver"
+string STR_COUNT "count"
+string STR_MODULES "modules"
+string STR_EXPORTS "exports"
+string STR_LOAD "load"
+string STR_CALL "call"
+string STR_RUN "run"
+string STR_CX_RUN "cortex_run"
+string STR_CX_VIEW "cortex_view"
+string STR_RUNBLK "~run"
+string STR_RUNNING "running"
+string STR_CALLS "calls"
+string STR_T_MODULES "modules"
+string STR_T_CALLS "calls"
+string STR_GUARD_TRUST "guard_trust"
+string H0 "commands (help modules, help calls: more):"
+string H1 "  help [topic]     this; topics: modules, calls"
+string H2 "  clear ver count  clear the screen; version; how many modules"
+string H3 "  modules          every module the kernel has, one a line"
+string H4 "  exports MOD      the functions module MOD exports"
+string H5 "  load NAME        load a module from the genesis pool"
+string H6 "  call FN ARGS     call function FN; a word in double quotes is text"
+string H7 "  run PROGRAM      run a program, each step with its result"
+string H8 "  running          each core and the modules on it, how busy"
+string H9 "  calls            the busiest modules: calls made, received, ..."
+string H10 "  calls MOD        one module: its counts and what it calls most"
+string H11 "  > TEXT           talk to the agent; agent info|key K|stop|clear|use|yes|no"
+string H12 "  web ADDRESS      open a page in the browser (https:// if none given)"
+string H13 "  read MOD [LINE]  a module's file, its text and notes, from LINE"
+string STR_AGENT "agent"
+string STR_A_KEY "key"
+string STR_A_STOP "stop"
+string STR_A_CLEAR "clear"
+string STR_A_YES1 "agent yes"
+string STR_A_NO1 "agent no"
+string F_CONFIRM_W "confirm_word"
+string F_ASKING "api_asking"
+string F_API_GRANT "api_grant"
+string STR_A_USE "use"
+string STR_A_INFO "info"
+string STR_WEB "web"
+string STR_READ "read"
+string RD_NONE "no such module"
+string RD_MORE1 "(more: read "
+string RD_END "(end)"
+string F_WEB "web_open"
+string F_AGENT_INFO "agent_info"
+string STR_A_CLAUDE "claude"
+string STR_A_LOCAL "local"
+string F_API_USE "api_use_local"
+string F_API_SAY "api_say"
+string F_API_KEY "api_set_key"
+string F_API_STOP "api_stop"
+string F_API_CLEAR "api_clear"
+string A_NONE "the agent (claudeapi) is not loaded"
+string A_SELF "the agent cannot run agent lines itself"
+string A_USAGE "agent info | key KEY | stop | clear | use claude | use local HOST PORT"
+string A_MARK "agent$ "
+string HM0 "modules: every part of the system is a module, one .nb file."
+string HM1 "Modules never talk to each other directly: a module calls a"
+string HM2 "function by its name, and the kernel finds the module that"
+string HM3 "provides it and runs the call (the kernel is the trampoline)."
+string HM4 "Each NB module runs on one core; the kernel places them and"
+string HM5 "moves the busy ones to a core of their own (see running)."
+string HM6 "A module keeps its settings and data in its own file: the"
+string HM7 "footer (// key: value) and data blocks. See docs/MODULES.md."
+string HC0 "calls: the kernel counts every call where it is made: for each"
+string HC1 "module the calls it made and received, calls per second (the"
+string HC2 "last 5 s), how many modules it reached, changes it made to other"
+string HC3 "modules' files, and the functions it calls most."
+string HC4 "Each module has a clamp, checked on every call it makes:"
+string HC5 "  open     anything"
+string HC6 "  limited  at most N calls a second; more fail (refused)"
+string HC7 "  own      and no changes to other modules' files"
+string HC8 "  hard     and only the functions on its allow list"
+string HC9 "The guard module sets them: trust (new, proving, trusted) and"
+string HC10 "clamp per module in its file; new_clamp in its footer says how"
+string HC11 "a new module starts (open now). Refusals are said on serial."
+string HC12 "calls MOD: one module. call host_clamp_set, the name in quotes,"
+string HC13 "level (0 open 1 limited 2 own 3 hard), budget: set a clamp."
+string R_CORE "core "
+string R_BUSY ": busy "
+string R_PCT "%"
+string R_MODS ", modules "
+string R_HEAVY "  heavy"
+string R_PINNED "  kept here"
+string R_LIGHT "  also: "
+string C_HEAD "module      made   recv   /s   reach frgn refu trust    clamp"
+string C_IDLE " more made and received no calls"
+string C_ON " on core "
+string C_HOST "host service"
+string C_NB "NB module"
+string C_BUSY ", busy "
+string C_MADE "calls made "
+string C_RECV "calls received "
+string C_PER "/s"
+string C_NOW " this second"
+string C_REACH "modules reached "
+string C_FOREIGN ", changes to other modules "
+string C_REFUSED ", refused "
+string C_TRUST "trust "
+string C_CLAMP ", clamp "
+string C_BUDGET " calls/s"
+string C_ALLOW ", allow list "
+string C_MOST "calls most:"
+string C_NONE "  (no calls made)"
+string C_COLON ": "
+string C_OPEN_P " ("
+string C_CLOSE_P ")"
+string C_COMMA ", "
+string C_AGE ", registered "
+string C_SEC " s ago"
+string L_OPEN "open"
+string L_LIMITED "limited"
+string L_OWN "own"
+string L_HARD "hard"
+string T_NEW "new"
+string T_PROVING "proving"
+string T_TRUSTED "trusted"
+string T_NONE "-"
+string STR_NOFN "? no one module provides that function"
+string STR_STOPPED "? the call stopped: a fault, or it ran out of its instruction budget (serial says which)"
+string STR_VER_OUT "v2"
+string STR_UNKNOWN "?"
+string STR_LOAD_OK "ok"
+string STR_LOAD_FAIL "FAIL"
+string STR_EQ "= "
+
+export func term_init
+  push 0  call cur_set
+  push FMAX  push LINE_LEN  push 1  sub  store
+  push COUNT  push 0  store
+  push HEAD  push 0  store
+  push DRAWN  push 0  store
+end
+
+export func term_scroll_count -> i32
+  push COUNT  load
+end
+
+// The col-th character of scrollback line `line_idx` (0 = the oldest
+// line still in the ring).
+export func term_get_line_char -> i32
+  param line_idx
+  param col
+  local ring_pos
+  local count
+  get col  push 0  lt  get col  push LINE_LEN  ge  or
+  if
+    push 0  return
+  end
+  push COUNT  load  set count
+  get line_idx  push 0  lt  get line_idx  get count  ge  or
+  if
+    push 0  return
+  end
+  get line_idx  set ring_pos
+  get count  push SCROLL_MAX  ge
+  if
+    push HEAD  load  get line_idx  add  push SCROLL_MAX  mod  set ring_pos
+  end
+  push SCROLL_BUF  get ring_pos  push LINE_LEN  mul  add  get col  add  load8
+end
+
+// where line `line` (0 = the oldest still kept) is in the ring
+func ring_at -> i32
+  param line
+  push COUNT  load  push SCROLL_MAX  ge
+  if
+    push HEAD  load  get line  add  push SCROLL_MAX  mod  set line
+  end
+  get line
+end
+
+// the line's length set by the terminal itself (a command's output, a
+// completion): the cursor goes to its end
+func cur_set
+  param n
+  push CUR  get n  store
+  push FPOS  get n  store
+end
+
+// Write the screen into ~screen: each history line without its trailing
+// spaces and ended by a newline, then the edit line. When the history is
+// more than a block holds, its oldest lines are left out.
+func render
+  local count
+  local line
+  local j
+  local e
+  local o
+  local n
+  local src
+  local room
+  push COUNT  load  set count
+  // the newest lines that fit, with the edit line
+  push SCREEN_MAX  push CUR  load  sub  push 1  sub  set room
+  get count  set line
+  block loop
+    get line  eqz  branch 1
+    push LENS  get line  push 1  sub  call ring_at  push 4  mul  add  load  push 1  add  set n
+    get n  get room  gt  branch 1
+    get room  get n  sub  set room
+    get line  push 1  sub  set line
+    jump 0
+  end end
+  push TERM_FIRST  get line  store
+  block loop
+    get line  get count  ge  branch 1
+    get line  call ring_at  set j
+    push LENS  get j  push 4  mul  add  load  set n
+    push SCROLL_BUF  get j  push LINE_LEN  mul  add  set src
+    // without trailing spaces
+    block loop
+      get n  eqz  branch 1
+      get src  get n  add  push 1  sub  load8  push 32  ne  branch 1
+      get n  push 1  sub  set n
+      jump 0
+    end end
+    push 0  set e
+    block loop
+      get e  get n  ge  branch 1
+      push SCREEN  get o  add  get e  add  get src  get e  add  load8  store8
+      get e  push 1  add  set e
+      jump 0
+    end end
+    get o  get n  add  set o
+    push SCREEN  get o  add  push 10  store8
+    get o  push 1  add  set o
+    get line  push 1  add  set line
+    jump 0
+  end end
+  // the edit line as the field module shows it (its cursor mark)
+  push FMAX  push LINE_LEN  push 1  sub  store
+  push FLD  push FLD_N  push SCREEN  get o  add  push LINE_LEN  push 8  add  push 0  call field_show
+  set e
+  get e  push 0  gt
+  if
+    get o  get e  add  set o
+  end
+  push SELF  push BLOCK  push SCREEN  get o  call host_data_write  drop
+  push DRAWN  push 1  store
+end
+
+// Append a character to the edit line. One column is left free so the
+// line stays NUL-terminated.
+export func term_write_char
+  param c
+  local col
+  push DRAWN  push 0  store
+  push CUR  load  set col
+  get col  push LINE_LEN  push 1  sub  ge
+  if
+    return
+  end
+  push EDIT_BUF  get col  add  get c  store8
+  get col  push 1  add  call cur_set
+end
+
+// term_print(text, n): a line of another module's output (a driver's
+// steps, say), put in the history above the line being typed, which is
+// kept as it was. Declared by the caller as
+//     // extern void term_print(buf, i32)
+// so the kernel copies the text over.
+export func term_print
+  param text
+  param n
+  local i
+  get n  push LINE_LEN  push 1  sub  call min_i  set n
+  push SAVE_CUR  push CUR  load  store
+  push SAVE_POS  push FPOS  load  store
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    push SAVE_BUF  get i  add  push EDIT_BUF  get i  add  load8  store8
+    push EDIT_BUF  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push EDIT_BUF  get i  add  get text  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n  call cur_set
+  call commit_line
+  push 0  set i
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get i  add  push SAVE_BUF  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push CUR  push SAVE_CUR  load  store
+  push FPOS  push SAVE_POS  load  store
+  call render
+end
+
+func min_i -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+// Move the edit line into the history ring and clear it.
+func commit_line
+  local dst
+  local i
+  local n
+  // the first line of one the agent runs is marked agent$; while it
+  // runs one, every line after it is kept for it too
+  push AGECHO  load
+  if
+    push AGECHO  push 0  store
+    call mark_agent
+  else
+    push CAPON  load
+    if
+      call cap_line
+    end
+  end
+  // its length: up to the first NUL
+  block loop
+    get n  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push LENS  push HEAD  load  push 4  mul  add  get n  store
+  push SCROLL_BUF  push HEAD  load  push LINE_LEN  mul  add  set dst
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    get dst  get i  add  push EDIT_BUF  get i  add  load8  store8
+    push EDIT_BUF  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  call cur_set
+  push HEAD  push HEAD  load  push 1  add  push SCROLL_MAX  mod  store
+  push COUNT  load  push SCROLL_MAX  lt
+  if
+    push COUNT  push COUNT  load  push 1  add  store
+  end
+end
+
+// 1 if the edit line is exactly the string at s.
+func streq_edit -> i32
+  param s
+  local i
+  local sc
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    get s  get i  add  load8  set sc
+    push EDIT_BUF  get i  add  load8  get sc  ne
+    if
+      push 0  return
+    end
+    get sc  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// If the edit line begins with the string at s followed by a space,
+// the length of s; otherwise 0. The argument then starts one past it.
+func streq_prefix -> i32
+  param s
+  local i
+  local sc
+  local ec
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    get s  get i  add  load8  set sc
+    push EDIT_BUF  get i  add  load8  set ec
+    get sc  eqz
+    if
+      get ec  push 32  eq
+      if
+        get i  return
+      end
+      push 0  return
+    end
+    get ec  get sc  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// Copy the token at EDIT_BUF[start..] (up to a space or NUL, at most
+// max characters) to dest, NUL-terminated. Returns the position in
+// EDIT_BUF just after the token.
+func copy_token_eb -> i32
+  param start
+  param dest
+  param max
+  local i
+  local j
+  local ch
+  get start  set i
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    get j  get max  ge  branch 1
+    push EDIT_BUF  get i  add  load8  set ch
+    get ch  eqz  branch 1
+    get ch  push 32  eq  branch 1
+    get dest  get j  add  get ch  store8
+    get i  push 1  add  set i
+    get j  push 1  add  set j
+    jump 0
+  end end
+  get dest  get j  add  push 0  store8
+  get i
+end
+
+// Advance past spaces in EDIT_BUF; returns the new position.
+func skip_ws_eb -> i32
+  param i
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get i  add  load8  push 32  ne  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// Advance past the current token (to the next space or NUL).
+func skip_token_eb -> i32
+  param i
+  local ch
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get i  add  load8  set ch
+    get ch  eqz  branch 1
+    get ch  push 32  eq  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// Parse a decimal integer at EDIT_BUF[i..], with an optional '-'.
+func parse_int_eb -> i32
+  param i
+  local val
+  local ch
+  local neg
+  push EDIT_BUF  get i  add  load8  push 45  eq
+  if
+    push 1  set neg
+    get i  push 1  add  set i
+  end
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get i  add  load8  set ch
+    get ch  push 48  lt  branch 1
+    get ch  push 57  gt  branch 1
+    get val  push 10  mul  get ch  push 48  sub  add  set val
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get neg
+  if
+    push 0  get val  sub  return
+  end
+  get val
+end
+
+// The text in double quotes at EDIT_BUF[pos] (pos at the opening quote)
+// into argument a: the text goes to STR_ARGS + a*64, its address into
+// ARGS_BUF. Returns the position after the closing quote.
+func quoted_arg -> i32
+  param pos
+  param a
+  local dst
+  local n
+  local c
+  push STR_ARGS  get a  push 64  mul  add  set dst
+  get pos  push 1  add  set pos
+  block loop
+    get pos  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get pos  add  load8  set c
+    get c  eqz  branch 1
+    get pos  push 1  add  set pos
+    get c  push 34  eq  branch 1
+    get n  push 62  lt
+    if
+      get dst  get n  add  get c  store8
+      get n  push 1  add  set n
+    end
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+  push ARGS_BUF  get a  push 4  mul  add  get dst  store
+  get pos
+end
+
+// Copy the string at addr to the start of the edit line.
+func write_str_to_edit
+  param addr
+  local i
+  local c
+  block loop
+    get i  push LINE_LEN  push 1  sub  ge  branch 1
+    get addr  get i  add  load8  set c
+    get c  eqz  branch 1
+    push EDIT_BUF  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  call cur_set
+end
+
+// Print one line of output: the string at addr.
+func say
+  param addr
+  get addr  call write_str_to_edit
+  call commit_line
+end
+
+// Append the decimal digits of val to the edit line at the cursor.
+func write_int_append
+  param val
+  local col
+  local lo
+  local hi
+  local tmp
+  push CUR  load  set col
+  get val  push 0  lt
+  if
+    push EDIT_BUF  get col  add  push 45  store8
+    get col  push 1  add  set col
+    push 0  get val  sub  set val
+  end
+  get col  set lo
+  get val  eqz
+  if
+    push EDIT_BUF  get col  add  push 48  store8
+    get col  push 1  add  set col
+  end
+  // digits, lowest first
+  block loop
+    get val  eqz  branch 1
+    get col  push LINE_LEN  push 1  sub  ge  branch 1
+    push EDIT_BUF  get col  add  get val  push 10  mod  push 48  add  store8
+    get col  push 1  add  set col
+    get val  push 10  div  set val
+    jump 0
+  end end
+  get col  call cur_set
+  // then reversed in place
+  get col  push 1  sub  set hi
+  block loop
+    get lo  get hi  ge  branch 1
+    push EDIT_BUF  get lo  add  load8  set tmp
+    push EDIT_BUF  get lo  add  push EDIT_BUF  get hi  add  load8  store8
+    push EDIT_BUF  get hi  add  get tmp  store8
+    get lo  push 1  add  set lo
+    get hi  push 1  sub  set hi
+    jump 0
+  end end
+end
+
+// ── tab completion ───────────────────────────────────────────────────
+
+func strlen_z -> i32
+  param addr
+  local i
+  block loop
+    get i  push 80  ge  branch 1
+    get addr  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// Copy a NUL-terminated string, at most 31 characters.
+func copy_z
+  param src
+  param dst
+  local i
+  local b
+  block loop
+    get i  push 31  ge  branch 1
+    get src  get i  add  load8  set b
+    get b  eqz  branch 1
+    get dst  get i  add  get b  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get dst  get i  add  push 0  store8
+end
+
+// 1 if the first len bytes at name and at prefix are the same.
+func starts_with -> i32
+  param name
+  param prefix
+  param len
+  local i
+  block loop
+    get i  get len  ge  branch 1
+    get name  get i  add  load8  get prefix  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// 1 if the NUL-terminated strings at a and b are the same.
+func streq_z -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get i  push 31  ge  branch 1
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// How many leading bytes two strings share.
+func common_prefix_len -> i32
+  param a
+  param b
+  local i
+  local ca
+  block loop
+    get i  push 31  ge  branch 1
+    get a  get i  add  load8  set ca
+    get ca  eqz  branch 1
+    get ca  get b  get i  add  load8  ne  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// Where the token ending at the cursor starts: just after the most
+// recent space, or 0.
+func find_tok_start -> i32
+  param cursor
+  local i
+  get cursor  push 1  sub  set i
+  block loop
+    get i  push 0  lt  branch 1
+    push EDIT_BUF  get i  add  load8  push 32  eq
+    if
+      get i  push 1  add  return
+    end
+    get i  push 1  sub  set i
+    jump 0
+  end end
+  push 0
+end
+
+// Spaces in EDIT_BUF[0..stop): which argument is being completed.
+func count_spaces -> i32
+  param stop
+  local i
+  local n
+  block loop
+    get i  get stop  ge  branch 1
+    push EDIT_BUF  get i  add  load8  push 32  eq
+    if
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n
+end
+
+// The k-th command name. The ones that take an argument come last.
+func cmd_at -> i32
+  param k
+  get k  push 0  eq
+  if
+    push STR_HELP  return
+  end
+  get k  push 1  eq
+  if
+    push STR_CLEAR  return
+  end
+  get k  push 2  eq
+  if
+    push STR_VER  return
+  end
+  get k  push 3  eq
+  if
+    push STR_COUNT  return
+  end
+  get k  push 4  eq
+  if
+    push STR_MODULES  return
+  end
+  get k  push 5  eq
+  if
+    push STR_RUNNING  return
+  end
+  get k  push 6  eq
+  if
+    push STR_EXPORTS  return
+  end
+  get k  push 7  eq
+  if
+    push STR_LOAD  return
+  end
+  get k  push 8  eq
+  if
+    push STR_CALL  return
+  end
+  get k  push 9  eq
+  if
+    push STR_CALLS  return
+  end
+  push STR_RUN
+end
+
+// The name of module m into MOD_BUF, NUL-terminated (host_kmod_name
+// writes no NUL).
+func mod_name_at
+  param m
+  local l
+  get m  push MOD_BUF  push 31  call host_kmod_name  set l
+  get l  push 0  lt
+  if
+    push 0  set l
+  end
+  push MOD_BUF  get l  add  push 0  store8
+end
+
+// How many functions all the modules have.
+func all_fn_count -> i32
+  local m
+  local n
+  local t
+  block loop
+    get m  call host_kmod_count  ge  branch 1
+    get m  call mod_name_at
+    push MOD_BUF  call host_kfn_count  set n
+    get n  push 0  gt
+    if
+      get t  get n  add  set t
+    end
+    get m  push 1  add  set m
+    jump 0
+  end end
+  get t
+end
+
+// The k-th function of all the modules, into NAME_BUF. k counts up from
+// 0 as term_tab goes through the candidates, so the module reached so
+// far is kept (C_MOD, C_BASE) instead of counting from the start.
+func fn_at
+  param k
+  local m
+  local n
+  get k  eqz
+  if
+    push C_MOD  push 0  store
+    push C_BASE  push 0  store
+  end
+  push C_MOD  load  set m
+  block loop
+    get m  call host_kmod_count  ge  branch 1
+    get m  call mod_name_at
+    push MOD_BUF  call host_kfn_count  set n
+    get n  push 0  lt
+    if
+      push 0  set n
+    end
+    get k  push C_BASE  load  sub  get n  lt  branch 1
+    push C_BASE  push C_BASE  load  get n  add  store
+    get m  push 1  add  set m
+    jump 0
+  end end
+  push C_MOD  get m  store
+  get m  call host_kmod_count  lt
+  if
+    push MOD_BUF  get k  push C_BASE  load  sub  push NAME_BUF  push 31  call host_kfn_name  drop
+  end
+end
+
+// Put candidate k into NAME_BUF, NUL-terminated.
+// mode 0: a command; 1: a module; 2: a function of any module; 3: a
+// help topic
+func cand
+  param mode
+  param k
+  local i
+  block loop
+    get i  push 32  ge  branch 1
+    push NAME_BUF  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get mode  eqz
+  if
+    get k  call cmd_at  push NAME_BUF  call copy_z
+  end
+  get mode  push 1  eq
+  if
+    get k  push NAME_BUF  push 31  call host_kmod_name  drop
+  end
+  get mode  push 2  eq
+  if
+    get k  call fn_at
+  end
+  get mode  push 3  eq
+  if
+    get k
+    if
+      push STR_T_CALLS  push NAME_BUF  call copy_z
+    else
+      push STR_T_MODULES  push NAME_BUF  call copy_z
+    end
+  end
+end
+
+// Replace EDIT_BUF[tok_start..cursor) with full_len bytes from full and
+// move the cursor; append a space if asked.
+func apply_completion
+  param tok_start
+  param full
+  param full_len
+  param append_space
+  local i
+  local new_cur
+  get tok_start  set new_cur
+  block loop
+    get i  get full_len  ge  branch 1
+    get new_cur  push LINE_LEN  push 1  sub  ge  branch 1
+    push EDIT_BUF  get new_cur  add  get full  get i  add  load8  store8
+    get new_cur  push 1  add  set new_cur
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get append_space
+  if
+    get new_cur  push LINE_LEN  push 1  sub  lt
+    if
+      push EDIT_BUF  get new_cur  add  push 32  store8
+      get new_cur  push 1  add  set new_cur
+    end
+  end
+  push EDIT_BUF  get new_cur  add  push 0  store8
+  get new_cur  call cur_set
+end
+
+// Complete the token at the cursor: the only match in full, or as far
+// as all the matches agree.
+export func term_tab
+  local tok_start
+  local tok_len
+  local n_spaces
+  local mode
+  local n
+  local k
+  local seen
+  local lcp_len
+  local cpl
+  local space
+  push DRAWN  push 0  store
+  push CUR  load  call find_tok_start  set tok_start
+  // the token being completed, into TOK_BUF
+  get tok_start  push TOK_BUF  push 30  call copy_token_eb  get tok_start  sub  set tok_len
+  get tok_start  call count_spaces  set n_spaces
+
+  // what is being completed
+  push -1  set mode
+  get n_spaces  eqz
+  if
+    push 0  set mode
+    push N_CMDS  set n
+  end
+  get n_spaces  push 1  eq
+  if
+    push STR_LOAD  call streq_prefix  push STR_EXPORTS  call streq_prefix  or
+    push STR_CALLS  call streq_prefix  or
+    if
+      push 1  set mode
+      call host_kmod_count  set n
+    end
+    push STR_CALL  call streq_prefix
+    if
+      push 2  set mode
+      call all_fn_count  set n
+    end
+    push STR_HELP  call streq_prefix
+    if
+      push 3  set mode
+      push 2  set n
+    end
+  end
+  get mode  push 0  lt
+  if
+    return
+  end
+
+  block loop
+    get k  get n  ge  branch 1
+    get mode  get k  call cand
+    push NAME_BUF  push TOK_BUF  get tok_len  call starts_with
+    if
+      get seen  eqz
+      if
+        push NAME_BUF  push LCP_BUF  call copy_z
+        push NAME_BUF  call strlen_z  set lcp_len
+        // a command that takes no argument gets no space after it
+        get mode  push 0  ne  get k  push FIRST_ARG_CMD  ge  or  set space
+      else
+        push LCP_BUF  push NAME_BUF  call common_prefix_len  set cpl
+        get cpl  get lcp_len  lt
+        if
+          get cpl  set lcp_len
+        end
+      end
+      get seen  push 1  add  set seen
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+
+  get seen  eqz
+  if
+    return
+  end
+  get seen  push 1  eq
+  if
+    get tok_start  push LCP_BUF  get lcp_len  get space  call apply_completion
+    return
+  end
+  get lcp_len  get tok_len  le
+  if
+    return
+  end
+  get tok_start  push LCP_BUF  get lcp_len  push 0  call apply_completion
+end
+
+
+// ── running and calls ────────────────────────────────────────────────
+
+// Append the string at addr to the edit line.
+func put
+  param addr
+  local c
+  block loop
+    get addr  load8  set c
+    get c  eqz  branch 1
+    push CUR  load  push LINE_LEN  push 1  sub  ge  branch 1
+    push EDIT_BUF  push CUR  load  add  get c  store8
+    push CUR  load  push 1  add  call cur_set
+    get addr  push 1  add  set addr
+    jump 0
+  end end
+end
+
+// Spaces up to column col (at least one).
+func pad_to
+  param col
+  push 32  call term_write_char
+  block loop
+    push CUR  load  get col  ge  branch 1
+    push CUR  load  push LINE_LEN  push 2  sub  ge  branch 1
+    push 32  call term_write_char
+    jump 0
+  end end
+end
+
+func level_name -> i32
+  param l
+  get l  push 1  eq
+  if
+    push L_LIMITED  return
+  end
+  get l  push 2  eq
+  if
+    push L_OWN  return
+  end
+  get l  push 3  eq
+  if
+    push L_HARD  return
+  end
+  push L_OPEN
+end
+
+// The trust the guard gives module i (its name in MOD_BUF): asked of
+// whichever module provides guard_trust; "-" without one.
+func trust_name -> i32
+  local t
+  push ARGS_BUF  push MOD_BUF  store
+  push STR_GUARD_TRUST  push ARGS_BUF  push 1  push 1  call host_call  set t
+  call host_call_ok  eqz
+  if
+    push T_NONE  return
+  end
+  get t  eqz
+  if
+    push T_NEW  return
+  end
+  get t  push 1  eq
+  if
+    push T_PROVING  return
+  end
+  get t  push 2  eq
+  if
+    push T_TRUSTED  return
+  end
+  push T_NONE
+end
+
+// The module indexes into SORT_IDX, busiest first by what (0 calls
+// made + received, 9 load); only kind NB if nb_only. Returns how many.
+func sort_mods -> i32
+  param what
+  param nb_only
+  local n
+  local m
+  local i
+  local j
+  local k
+  local x
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get m  push 1000  ge  branch 1
+    get nb_only  eqz  get i  push 12  call host_kstat  eqz  or
+    if
+      push SORT_IDX  get m  push 4  mul  add  get i  store
+      get what
+      if
+        get i  get what  call host_kstat  set k
+      else
+        get i  push 0  call host_kstat  get i  push 1  call host_kstat  add  set k
+      end
+      push SORT_KEY  get m  push 4  mul  add  get k  store
+      get m  push 1  add  set m
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1  set i
+  block loop
+    get i  get m  ge  branch 1
+    push SORT_KEY  get i  push 4  mul  add  load  set k
+    push SORT_IDX  get i  push 4  mul  add  load  set x
+    get i  set j
+    block loop
+      get j  eqz  branch 1
+      push SORT_KEY  get j  push 1  sub  push 4  mul  add  load  get k  ge  branch 1
+      push SORT_KEY  get j  push 4  mul  add  push SORT_KEY  get j  push 1  sub  push 4  mul  add  load  store
+      push SORT_IDX  get j  push 4  mul  add  push SORT_IDX  get j  push 1  sub  push 4  mul  add  load  store
+      get j  push 1  sub  set j
+      jump 0
+    end end
+    push SORT_KEY  get j  push 4  mul  add  get k  store
+    push SORT_IDX  get j  push 4  mul  add  get x  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get m
+end
+
+// running: each core, how busy, and the NB modules placed on it (the
+// busy ones each on a line, the rest after "also:").
+func cmd_running
+  local c
+  local core
+  local m
+  local j
+  local i
+  local busy
+  local count
+  local ld
+  push 9  push 1  call sort_mods  set m
+  block loop
+    push -1  get c  call host_kstat  set core
+    get core  push 0  lt  branch 1
+    // how busy the core is, and how many modules are on it
+    push 0  set busy
+    push 0  set count
+    push 0  set j
+    block loop
+      get j  get m  ge  branch 1
+      push SORT_IDX  get j  push 4  mul  add  load  set i
+      get i  push 8  call host_kstat  get core  eq
+      if
+        get busy  get i  push 9  call host_kstat  add  set busy
+        get count  push 1  add  set count
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    push R_CORE  call write_str_to_edit
+    get core  call write_int_append
+    push R_BUSY  call put
+    get busy  call write_int_append
+    push R_PCT  call put
+    push R_MODS  call put
+    get count  call write_int_append
+    call commit_line
+    // the ones that used at least 1% of it
+    push 0  set j
+    block loop
+      get j  get m  ge  branch 1
+      push SORT_IDX  get j  push 4  mul  add  load  set i
+      get i  push 9  call host_kstat  set ld
+      get i  push 8  call host_kstat  get core  eq  get ld  push 0  gt  and
+      if
+        push 32  call term_write_char
+        push 32  call term_write_char
+        get i  call mod_name_at
+        push MOD_BUF  call put
+        push 24  call pad_to
+        get ld  call write_int_append
+        push R_PCT  call put
+        get i  push 10  call host_kstat  push 1  and
+        if
+          push R_HEAVY  call put
+        end
+        get i  push 10  call host_kstat  push 2  and
+        if
+          push R_PINNED  call put
+        end
+        call commit_line
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    // the rest, as many to a line as fit 60 columns
+    push R_LIGHT  call write_str_to_edit
+    push 0  set count
+    push 0  set j
+    block loop
+      get j  get m  ge  branch 1
+      push SORT_IDX  get j  push 4  mul  add  load  set i
+      get i  push 8  call host_kstat  get core  eq  get i  push 9  call host_kstat  eqz  and
+      if
+        get i  call mod_name_at
+        push CUR  load  push MOD_BUF  call strlen_z  add  push 62  gt
+        if
+          call commit_line
+          push 32  call term_write_char
+          push 32  call term_write_char
+          push 32  call term_write_char
+          push 32  call term_write_char
+        end
+        push MOD_BUF  call put
+        push 32  call term_write_char
+        get count  push 1  add  set count
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get count  eqz
+    if
+      push T_NONE  call put
+    end
+    call commit_line
+    get c  push 1  add  set c
+    jump 0
+  end end
+end
+
+// One line of calls for module i.
+func calls_line
+  param i
+  local b
+  get i  call mod_name_at
+  push MOD_BUF  call write_str_to_edit
+  push 12  call pad_to
+  get i  push 0  call host_kstat  call write_int_append
+  push 19  call pad_to
+  get i  push 1  call host_kstat  call write_int_append
+  push 26  call pad_to
+  get i  push 2  call host_kstat  call write_int_append
+  push 31  call pad_to
+  get i  push 3  call host_kstat  call write_int_append
+  push 37  call pad_to
+  get i  push 4  call host_kstat  call write_int_append
+  push 42  call pad_to
+  get i  push 5  call host_kstat  call write_int_append
+  push 47  call pad_to
+  get i  push 12  call host_kstat
+  if
+    push T_NONE  call put
+  else
+    call trust_name  call put
+  end
+  push 56  call pad_to
+  get i  push 6  call host_kstat  call level_name  call put
+  get i  push 7  call host_kstat  set b
+  get b
+  if
+    push 32  call term_write_char
+    get b  call write_int_append
+    push C_PER  call put
+  end
+  call commit_line
+end
+
+// calls: every module that made or received a call, busiest first
+func cmd_calls
+  local m
+  local j
+  local i
+  local idle
+  push 0  push 0  call sort_mods  set m
+  push C_HEAD  call say
+  block loop
+    get j  get m  ge  branch 1
+    push SORT_IDX  get j  push 4  mul  add  load  set i
+    push SORT_KEY  get j  push 4  mul  add  load
+    if
+      get i  call calls_line
+    else
+      get idle  push 1  add  set idle
+    end
+    get j  push 1  add  set j
+    jump 0
+  end end
+  get idle
+  if
+    get idle  call write_int_append
+    push C_IDLE  call put
+    call commit_line
+  end
+end
+
+// calls MOD (its name in NAME_BUF): the module in detail
+func cmd_calls_one
+  local i
+  local k
+  local n
+  push NAME_BUF  call host_kmod_index  set i
+  get i  push 0  lt
+  if
+    push STR_UNKNOWN  call say
+    return
+  end
+  push NAME_BUF  push MOD_BUF  call copy_z
+  // name: kind, core, busy
+  push NAME_BUF  call write_str_to_edit
+  push C_COLON  call put
+  get i  push 12  call host_kstat
+  if
+    push C_HOST  call put
+  else
+    push C_NB  call put
+  end
+  get i  push 8  call host_kstat  set k
+  get k  push 0  ge
+  if
+    push C_ON  call put
+    get k  call write_int_append
+  end
+  push C_BUSY  call put
+  get i  push 9  call host_kstat  call write_int_append
+  push R_PCT  call put
+  get i  push 10  call host_kstat  push 1  and
+  if
+    push R_HEAVY  call put
+  end
+  get i  push 10  call host_kstat  push 2  and
+  if
+    push R_PINNED  call put
+  end
+  push C_AGE  call put
+  get i  push 14  call host_kstat  call write_int_append
+  push C_SEC  call put
+  call commit_line
+  // made
+  push C_MADE  call write_str_to_edit
+  get i  push 0  call host_kstat  call write_int_append
+  push C_OPEN_P  call put
+  get i  push 2  call host_kstat  call write_int_append
+  push C_PER  call put
+  push C_COMMA  call put
+  get i  push 13  call host_kstat  call write_int_append
+  push C_NOW  call put
+  push C_CLOSE_P  call put
+  call commit_line
+  // received
+  push C_RECV  call write_str_to_edit
+  get i  push 1  call host_kstat  call write_int_append
+  push C_OPEN_P  call put
+  get i  push 11  call host_kstat  call write_int_append
+  push C_PER  call put
+  push C_CLOSE_P  call put
+  call commit_line
+  // reach, foreign, refused
+  push C_REACH  call write_str_to_edit
+  get i  push 3  call host_kstat  call write_int_append
+  push C_FOREIGN  call put
+  get i  push 4  call host_kstat  call write_int_append
+  push C_REFUSED  call put
+  get i  push 5  call host_kstat  call write_int_append
+  call commit_line
+  // trust and clamp
+  push C_TRUST  call write_str_to_edit
+  get i  push 12  call host_kstat
+  if
+    push T_NONE  call put
+  else
+    call trust_name  call put
+  end
+  push C_CLAMP  call put
+  get i  push 6  call host_kstat  call level_name  call put
+  get i  push 7  call host_kstat  set k
+  get k
+  if
+    push 32  call term_write_char
+    get k  call write_int_append
+    push C_BUDGET  call put
+  end
+  get i  push 6  call host_kstat  push 3  eq
+  if
+    push C_ALLOW  call put
+    get i  push 15  call host_kstat  call write_int_append
+  end
+  call commit_line
+  // what it calls most
+  push C_MOST  call say
+  push 0  set k
+  block loop
+    get k  push 8  ge  branch 1
+    get i  get k  push NAME_BUF  push 40  call host_kstat_fn  set n
+    get n  push 0  lt  branch 1
+    push 32  call term_write_char
+    push 32  call term_write_char
+    push NAME_BUF  call put
+    push 28  call pad_to
+    get n  call write_int_append
+    call commit_line
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get k  eqz
+  if
+    push C_NONE  call say
+  end
+end
+
+// ── commands ─────────────────────────────────────────────────────────
+
+// Run the edit line as a command. The line itself goes into the
+// scrollback, followed by whatever the command prints.
+// "agent$ " in front of the edit line
+func mark_agent
+  local i
+  push LINE_LEN  push 9  sub  set i
+  block loop
+    get i  push 0  lt  branch 1
+    push EDIT_BUF  get i  add  push 7  add  push EDIT_BUF  get i  add  load8  store8
+    get i  push 1  sub  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 7  ge  branch 1
+    push EDIT_BUF  get i  add  push A_MARK  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push EDIT_BUF  push LINE_LEN  add  push 1  sub  push 0  store8
+end
+
+// the edit line, and a newline, kept for the agent (while room lasts)
+func cap_line
+  local n
+  block loop
+    get n  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push CAPN  load  get n  add  push 1  add  push CAP_MAX  gt
+  if
+    return
+  end
+  push CAPB  push CAPN  load  add  push EDIT_BUF  get n  call copy_n
+  push CAPB  push CAPN  load  add  get n  add  push 10  store8
+  push CAPN  push CAPN  load  get n  add  push 1  add  store
+end
+
+func copy_n
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// 1 if the edit line at p begins with the word s (then a space or its end)
+func eb_word_at -> i32
+  param p
+  param s
+  local i
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    push EDIT_BUF  get p  add  get i  add  load8  get c  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push EDIT_BUF  get p  add  get i  add  load8  set c
+  get c  eqz  get c  push 32  eq  or
+end
+
+// > text: the text (after > and spaces) to the agent
+func agent_say
+  local p
+  local n
+  push 1  call skip_ws_eb  set p
+  block loop
+    get p  get n  add  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get p  add  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push AG_BUF  push EDIT_BUF  get p  add  get n  call copy_n
+  call commit_line
+  push CAPON  load
+  if
+    push A_SELF  call say
+    return
+  end
+  push F_API_SAY  call host_providers  eqz
+  if
+    push A_NONE  call say
+    return
+  end
+  push AG_BUF  get n  call api_say
+  push AGPEND  push 1  store
+end
+
+// agent key KEY (the line keeps only stars), agent stop, agent clear
+// the person's answer to what the agent asked (1 yes, 0 no): typed
+// (agent yes / agent no) or a click on the answer row
+func agent_answer
+  param yes
+  push F_API_GRANT  call host_providers
+  if
+    get yes  call api_grant
+    // the turn goes on: one step a paint again
+    call api_state  push 1  and
+    if
+      push AGPEND  push 1  store
+    end
+  else
+    push A_NONE  call say
+  end
+end
+
+// A click on a line of the window (winedit: its button, the line of the
+// text). While the agent asks, a click on an answer row ([ Yes ] [ No ],
+// the confirm module's) answers, as typing agent yes / agent no.
+export func term_click
+  param col
+  param row
+  local r
+  push F_ASKING  call host_providers  eqz
+  if
+    return
+  end
+  call api_asking  eqz
+  if
+    return
+  end
+  push TERM_FIRST  load  get row  add  call ring_at  push LINE_LEN  mul  push SCROLL_BUF  add  load8  push 91  ne
+  if
+    return
+  end
+  get col  call confirm_tap  set r
+  get r  push 0  ge
+  if
+    // the answer shown as if typed (the line being typed is kept)
+    get r
+    if
+      push STR_A_YES1  push 9  call term_print
+    else
+      push STR_A_NO1  push 8  call term_print
+    end
+    get r  call agent_answer
+    call render
+  end
+end
+
+func agent_cmd
+  param w
+  local p
+  local n
+  local i
+  get w  push 1  add  call skip_ws_eb  set p
+  // agent info: the brief; it only reads, so the agent may run it too
+  get p  push STR_A_INFO  call eb_word_at
+  if
+    call commit_line
+    push F_AGENT_INFO  call host_providers
+    if
+      call agent_info
+    else
+      push A_NONE  call say
+    end
+    return
+  end
+  push CAPON  load
+  if
+    call commit_line
+    push A_SELF  call say
+    return
+  end
+  get p  push STR_A_KEY  call eb_word_at
+  if
+    get p  push 3  add  call skip_ws_eb  set p
+    block loop
+      get p  get n  add  push LINE_LEN  ge  branch 1
+      push EDIT_BUF  get p  add  get n  add  load8  set i
+      get i  eqz  branch 1
+      get i  push 32  eq  branch 1
+      push AG_BUF  get n  add  get i  store8
+      push EDIT_BUF  get p  add  get n  add  push 42  store8
+      get n  push 1  add  set n
+      jump 0
+    end end
+    call commit_line
+    push F_API_KEY  call host_providers
+    if
+      push AG_BUF  get n  call api_set_key
+    else
+      push A_NONE  call say
+    end
+    push 0  set i
+    block loop
+      get i  get n  ge  branch 1
+      push AG_BUF  get i  add  push 0  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    return
+  end
+  // use claude | use local HOST PORT
+  get p  push STR_A_USE  call eb_word_at
+  if
+    get p  push 3  add  call skip_ws_eb  set p
+    push F_API_USE  call host_providers  eqz
+    if
+      call commit_line
+      push A_NONE  call say
+      return
+    end
+    get p  push STR_A_LOCAL  call eb_word_at
+    if
+      get p  push 5  add  call skip_ws_eb  set p
+      push 0  set n
+      block loop
+        get p  get n  add  push LINE_LEN  ge  branch 1
+        push EDIT_BUF  get p  add  get n  add  load8  set i
+        get i  eqz  branch 1
+        get i  push 32  eq  branch 1
+        get n  push 120  ge  branch 1
+        push AG_BUF  get n  add  get i  store8
+        get n  push 1  add  set n
+        jump 0
+      end end
+      get p  get n  add  call skip_ws_eb  call parse_int_eb  set i
+      call commit_line
+      get n  eqz  get i  push 0  le  or
+      if
+        push A_USAGE  call say
+        return
+      end
+      push AG_BUF  get n  get i  call api_use_local
+      return
+    end
+    get p  push STR_A_CLAUDE  call eb_word_at
+    if
+      call commit_line
+      call api_use_claude
+      return
+    end
+    call commit_line
+    push A_USAGE  call say
+    return
+  end
+  // the person's answer when the agent asks to run something
+  // (a typed answer: the confirm module says which words answer)
+  get p  push TOK_BUF  push 15  call copy_token_eb  drop
+  push -1  set n
+  push F_CONFIRM_W  call host_providers
+  if
+    push TOK_BUF  call confirm_word  set n
+  end
+  get n  push 0  ge
+  if
+    call commit_line
+    get n  call agent_answer
+    return
+  end
+  get p  push STR_A_STOP  call eb_word_at  set n
+  get p  push STR_A_CLEAR  call eb_word_at  set i
+  call commit_line
+  get n
+  if
+    push F_API_STOP  call host_providers
+    if
+      call api_stop
+    else
+      push A_NONE  call say
+    end
+    return
+  end
+  get i
+  if
+    push F_API_CLEAR  call host_providers
+    if
+      call api_clear
+    else
+      push A_NONE  call say
+    end
+    return
+  end
+  push A_USAGE  call say
+end
+
+// term_run(line, n, out, max): the line run as if typed (the agent's
+// tool), shown in the history marked agent$; what it printed, lines
+// ended by newlines, copied to out (at most max bytes): its length.
+// The line being typed is kept.
+export func term_run -> i32
+  param line
+  param n
+  param out
+  param max
+  local i
+  push RSAVE  push EDIT_BUF  push LINE_LEN  call copy_n
+  push RSAVE_CUR  push CUR  load  store
+  push RSAVE_POS  push FPOS  load  store
+  push 0  set i
+  block loop
+    get i  push LINE_LEN  ge  branch 1
+    push EDIT_BUF  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n  push LINE_LEN  push 9  sub  gt
+  if
+    push LINE_LEN  push 9  sub  set n
+  end
+  push EDIT_BUF  get line  get n  call copy_n
+  get n  call cur_set
+  push CAPN  push 0  store
+  push AGECHO  push 1  store
+  push CAPON  push 1  store
+  call term_dispatch
+  push CAPON  push 0  store
+  push AGECHO  push 0  store
+  push CAPN  load  set n
+  get n  get max  gt
+  if
+    get max  set n
+  end
+  get out  push CAPB  get n  call copy_n
+  push EDIT_BUF  push RSAVE  push LINE_LEN  call copy_n
+  push CUR  push RSAVE_CUR  load  store
+  push FPOS  push RSAVE_POS  load  store
+  call render
+  get n
+end
+
+// the module named at RD_NAME, from line `from`, printed until about
+// 3500 bytes; then how to go on
+func read_mod
+  param from
+  local total
+  local i
+  local bytes
+  local k
+  push RD_NAME  call host_mod_lines  set total
+  get total  push 0  lt
+  if
+    push RD_NONE  call say
+    return
+  end
+  get from  push 0  lt
+  if
+    push 0  set from
+  end
+  get from  set i
+  block loop
+    get i  get total  ge  branch 1
+    get bytes  push 3500  ge  branch 1
+    push RD_LINE  push 0  store8
+    push RD_NAME  get i  push RD_LINE  push 250  call host_mod_line  drop
+    push RD_LINE  call say
+    push 0  set k
+    block loop
+      push RD_LINE  get k  add  load8  eqz  branch 1
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get bytes  get k  add  push 1  add  set bytes
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  get total  lt
+  if
+    // "(more: read NAME N)" built in RD_LINE
+    push 0  set k
+    push RD_MORE1  set bytes
+    block loop
+      get bytes  load8  eqz  branch 1
+      push RD_LINE  get k  add  get bytes  load8  store8
+      get k  push 1  add  set k
+      get bytes  push 1  add  set bytes
+      jump 0
+    end end
+    push RD_NAME  set bytes
+    block loop
+      get bytes  load8  eqz  branch 1
+      push RD_LINE  get k  add  get bytes  load8  store8
+      get k  push 1  add  set k
+      get bytes  push 1  add  set bytes
+      jump 0
+    end end
+    push RD_LINE  get k  add  push 32  store8
+    get k  push 1  add  set k
+    // the line number, its digits
+    push 1  set bytes
+    block loop
+      get bytes  push 10  mul  get i  gt  branch 1
+      get bytes  push 10  mul  set bytes
+      jump 0
+    end end
+    block loop
+      get bytes  eqz  branch 1
+      push RD_LINE  get k  add  get i  get bytes  div_u  push 10  rem_u  push 48  add  store8
+      get k  push 1  add  set k
+      get bytes  push 10  div_u  set bytes
+      jump 0
+    end end
+    push RD_LINE  get k  add  push 41  store8
+    push RD_LINE  get k  add  push 1  add  push 0  store8
+    push RD_LINE  call say
+  else
+    push RD_END  call say
+  end
+end
+
+export func term_dispatch
+  local n
+  local k
+  local wrote
+  local pos
+  local argc
+  local ret
+  local mask
+  push DRAWN  push 0  store
+
+  // an empty line just moves down
+  push EDIT_BUF  load8  eqz
+  if
+    call commit_line
+    return
+  end
+
+  // > text: to the agent; agent key|stop|clear
+  push EDIT_BUF  load8  push 62  eq
+  if
+    call agent_say
+    return
+  end
+  push STR_AGENT  call streq_edit
+  if
+    call commit_line
+    push A_USAGE  call say
+    return
+  end
+  push STR_AGENT  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  call agent_cmd
+    return
+  end
+  // read MOD [LINE]: a module's file as text, about 3500 bytes at a
+  // time (what the agent gets back from one line)
+  push STR_READ  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  call skip_ws_eb  set pos
+    push 0  set n
+    block loop
+      get pos  get n  add  push LINE_LEN  ge  branch 1
+      push EDIT_BUF  get pos  add  get n  add  load8  set k
+      get k  eqz  branch 1
+      get k  push 32  eq  branch 1
+      get n  push 60  ge  branch 1
+      push RD_NAME  get n  add  get k  store8
+      get n  push 1  add  set n
+      jump 0
+    end end
+    push RD_NAME  get n  add  push 0  store8
+    get pos  get n  add  call skip_ws_eb  call parse_int_eb  set pos
+    call commit_line
+    get pos  call read_mod
+    return
+  end
+
+  // web ADDRESS: the page in the browser
+  push STR_WEB  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  call skip_ws_eb  set pos
+    push 0  set n
+    block loop
+      get pos  get n  add  push LINE_LEN  ge  branch 1
+      push EDIT_BUF  get pos  add  get n  add  load8  set k
+      get k  eqz  branch 1
+      get k  push 32  eq  branch 1
+      get n  push 240  ge  branch 1
+      push AG_BUF  get n  add  get k  store8
+      get n  push 1  add  set n
+      jump 0
+    end end
+    push AG_BUF  get n  add  push 0  store8
+    call commit_line
+    push F_WEB  call host_providers
+    if
+      push AG_BUF  call web_open  drop
+    else
+      push A_NONE  call say
+    end
+    return
+  end
+
+  push STR_HELP  call streq_edit
+  if
+    call commit_line
+    push H0  call say
+    push H1  call say
+    push H2  call say
+    push H3  call say
+    push H4  call say
+    push H5  call say
+    push H6  call say
+    push H7  call say
+    push H8  call say
+    push H9  call say
+    push H10  call say
+    push H11  call say
+    push H12  call say
+    push H13  call say
+    return
+  end
+
+  // help <topic>
+  push STR_HELP  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  call skip_ws_eb  push NAME_BUF  push 30  call copy_token_eb  drop
+    call commit_line
+    push NAME_BUF  push STR_T_MODULES  call streq_z
+    if
+      push HM0  call say
+      push HM1  call say
+      push HM2  call say
+      push HM3  call say
+      push HM4  call say
+      push HM5  call say
+      push HM6  call say
+      push HM7  call say
+      return
+    end
+    push NAME_BUF  push STR_T_CALLS  call streq_z
+    if
+      push HC0  call say
+      push HC1  call say
+      push HC2  call say
+      push HC3  call say
+      push HC4  call say
+      push HC5  call say
+      push HC6  call say
+      push HC7  call say
+      push HC8  call say
+      push HC9  call say
+      push HC10  call say
+      push HC11  call say
+      push HC12  call say
+      push HC13  call say
+      return
+    end
+    push STR_UNKNOWN  call say
+    return
+  end
+
+  push STR_RUNNING  call streq_edit
+  if
+    call commit_line
+    call cmd_running
+    return
+  end
+
+  push STR_CALLS  call streq_edit
+  if
+    call commit_line
+    call cmd_calls
+    return
+  end
+
+  // calls <mod>
+  push STR_CALLS  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  call skip_ws_eb  push NAME_BUF  push 30  call copy_token_eb  drop
+    call commit_line
+    call cmd_calls_one
+    return
+  end
+
+  push STR_CLEAR  call streq_edit
+  if
+    call commit_line
+    push COUNT  push 0  store
+    push HEAD  push 0  store
+    return
+  end
+
+  push STR_VER  call streq_edit
+  if
+    call commit_line
+    push STR_VER_OUT  call say
+    return
+  end
+
+  push STR_COUNT  call streq_edit
+  if
+    call commit_line
+    call host_kmod_count  call write_int_append
+    call commit_line
+    return
+  end
+
+  // modules: one name per line
+  push STR_MODULES  call streq_edit
+  if
+    call commit_line
+    call host_kmod_count  set n
+    block loop
+      get k  get n  ge  branch 1
+      get k  push EDIT_BUF  push LINE_LEN  push 1  sub  call host_kmod_name  drop
+      call commit_line
+      get k  push 1  add  set k
+      jump 0
+    end end
+    return
+  end
+
+  // exports <mod>: one function name per line
+  push STR_EXPORTS  call streq_prefix  set wrote
+  get wrote
+  if
+    // the argument is copied before commit_line clears the edit line
+    get wrote  push 1  add  push NAME_BUF  push 60  call copy_token_eb  drop
+    call commit_line
+    push -1  set n
+    push NAME_BUF  load8
+    if
+      push NAME_BUF  call host_kfn_count  set n
+    end
+    get n  push 0  lt
+    if
+      push STR_UNKNOWN  call say
+      return
+    end
+    block loop
+      get k  get n  ge  branch 1
+      push NAME_BUF  get k  push EDIT_BUF  push LINE_LEN  push 1  sub  call host_kfn_name  drop
+      call commit_line
+      get k  push 1  add  set k
+      jump 0
+    end end
+    return
+  end
+
+  // load <name>
+  push STR_LOAD  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  push NAME_BUF  push 60  call copy_token_eb  drop
+    call commit_line
+    push NAME_BUF  load8  eqz
+    if
+      push STR_UNKNOWN  call say
+      return
+    end
+    // 0 on success
+    push NAME_BUF  call host_load_genesis  eqz
+    if
+      push STR_LOAD_OK  call say
+    else
+      push STR_LOAD_FAIL  call say
+    end
+    return
+  end
+
+  // run <program>: the cortex runs it; each step and its result is shown
+  push STR_RUN  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  push NAME_BUF  push 60  call copy_token_eb  drop
+    call commit_line
+    push NAME_BUF  load8  eqz
+    if
+      push STR_UNKNOWN  call say
+      return
+    end
+    push ARGS_BUF  push NAME_BUF  store
+    push STR_CX_RUN  push ARGS_BUF  push 1  push 1  call host_call  drop
+    push ARGS_BUF  push NAME_BUF  store
+    push STR_CX_VIEW  push ARGS_BUF  push 1  push 1  call host_call  drop
+    push NAME_BUF  push STR_RUNBLK  push RUN_BUF  push RUN_MAX  call host_data_read  set n
+    get n  push 0  le
+    if
+      push STR_UNKNOWN  call say
+      return
+    end
+    // one terminal line per line of the result (cut at 255 characters;
+    // the window wraps what is wider than it)
+    push 0  set k
+    push 0  set pos
+    block loop
+      get k  get n  ge  branch 1
+      push RUN_BUF  get k  add  load8  set ret
+      get ret  push 10  eq
+      if
+        call commit_line
+        push 0  set pos
+      else
+        get pos  push LINE_LEN  push 1  sub  lt
+        if
+          push EDIT_BUF  get pos  add  get ret  store8
+          get pos  push 1  add  set pos
+        end
+      end
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get pos
+    if
+      call commit_line
+    end
+    return
+  end
+
+  // call <fn> [args...]: the kernel finds the module. In the older
+  // form call <mod> <fn> [args...] the module word is skipped.
+  push STR_CALL  call streq_prefix  set wrote
+  get wrote
+  if
+    get wrote  push 1  add  call skip_ws_eb  push FN_BUF  push 30  call copy_token_eb  set pos
+    push FN_BUF  load8  eqz
+    if
+      call commit_line
+      push STR_UNKNOWN  call say
+      return
+    end
+    push FN_BUF  call host_providers  eqz
+    if
+      get pos  call skip_ws_eb  push MOD_BUF  push 30  call copy_token_eb  set k
+      push MOD_BUF  load8
+      if
+        push MOD_BUF  call host_providers
+        if
+          push MOD_BUF  push FN_BUF  call copy_z
+          get k  set pos
+        end
+      end
+    end
+    block loop
+      get argc  push MAX_CALL_ARGS  ge  branch 1
+      get pos  call skip_ws_eb  set pos
+      get pos  push LINE_LEN  ge  branch 1
+      push EDIT_BUF  get pos  add  load8  eqz  branch 1
+      push EDIT_BUF  get pos  add  load8  push 34  eq
+      if
+        // "text": its address, and the call copies it into the callee
+        get pos  get argc  call quoted_arg  set pos
+        get mask  push 1  get argc  shl  or  set mask
+      else
+        push ARGS_BUF  get argc  push 4  mul  add  get pos  call parse_int_eb  store
+        get pos  call skip_token_eb  set pos
+      end
+      get argc  push 1  add  set argc
+      jump 0
+    end end
+    call commit_line
+    push FN_BUF  push ARGS_BUF  get argc  get mask  call host_call  set ret
+    call host_call_ok  eqz
+    if
+      // the function is there but its call stopped (a fault, or out of
+      // its instruction budget), or there is no such function
+      push FN_BUF  call host_providers  push 0  gt
+      if
+        push STR_STOPPED  call say
+        return
+      end
+      push STR_NOFN  call say
+      return
+    end
+    push STR_EQ  call write_str_to_edit
+    get ret  call write_int_append
+    call commit_line
+    return
+  end
+
+  call commit_line
+  push STR_UNKNOWN  call say
+end
+
+// ── what winedit calls ───────────────────────────────────────────────
+
+// Before each paint: make sure ~screen holds the current state.
+export func term_tick
+  // the agent works one step a paint while it has a turn going
+  push AGPEND  load
+  if
+    call api_tick
+    call api_state  push 1  and  eqz
+    if
+      push AGPEND  push 0  store
+    end
+  end
+  push DRAWN  load  eqz
+  if
+    call render
+  end
+end
+
+// A key while the window has focus: Enter runs the line, Tab completes;
+// the editing (Backspace, Delete, Left/Right, Home/End, characters at
+// the cursor) is the field module's
+export func term_handle_key -> i32
+  param ch
+  local r
+  get ch  push 13  eq  get ch  push 10  eq  or
+  if
+    call term_dispatch
+  else
+    get ch  push 9  eq
+    if
+      call term_tab
+    else
+      push FMAX  push LINE_LEN  push 1  sub  store
+      push FLD  push FLD_N  push FLD  push FLD_N  get ch  call field_key  set r
+      get r  push 1  ne
+      if
+        push 0  return
+      end
+      push DRAWN  push 0  store
+    end
+  end
+  call render
+  push 1
+end
+
+// cas10: 1
+// open: 1                              
+// x: 104                               
+// y: 24                                
+// w: 476                               
+// h: 262                               
+// focus: 1                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 20 25 35                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 200 230 220             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 1                            
+// wrap: 1                              
+// follow_end: 1                        
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

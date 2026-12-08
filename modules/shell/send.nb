@@ -1,0 +1,1313 @@
+// cas9: 1
+// name: send
+// version: 1
+// category: app
+// description: send a module to the watch over wifi: its text, in pieces, each with an HMAC under the pairing code the watch's receive window shows
+// format: nb
+// decoder: kernel
+// memory: 3
+// init:
+// tick: send_tick
+// key: send_key
+// click: send_click
+// public: send_pair send_module send_ask send_api_key send_tick send_key send_click
+// host:
+// extern i32 host_mod_lines(i32)
+// extern i32 host_mod_line(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern void field_put(out, i32, str, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 ip_state()
+// extern i32 ip_pump(i32)
+// extern i32 host_tcp_open(i32, i32)
+// extern i32 host_tcp_state(i32)
+// extern i32 host_tcp_write(i32, i32, i32)
+// extern i32 host_tcp_read(i32, i32, i32)
+// extern i32 host_tcp_close(i32)
+// extern i32 crypto_hmac_sha1(buf, i32, buf, i32, out, i32)
+// extern void term_print(buf, i32)
+// extern void host_print_str(i32)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+//
+// ITS WINDOW (the person, 2026-11-30: "where is sender"): the watch's
+// address and the pairing code as buttons (tap, or Enter, to type one;
+// Enter keeps it, Esc leaves it), the last thing that happened, then the
+// apps and faces as buttons: a tap sends that one. The address is kept
+// in this footer (`watch`), the code in `code`.
+//
+// IN THE TERMINAL:
+//   call send_pair "ABCD EFGH JKMN"        the code the watch's receive
+//                                          window shows (once; kept in
+//                                          this footer, `code`)
+//   call send_module "notes2" "192.168.1.50"   the module, to the address
+//                                          the window shows (":port" may
+//                                          follow; else the footer's
+//                                          `port`, 7457)
+// Each step is printed in the terminal and on serial; the watch answers
+// "OK name" or "NO why". send_module returns 0 when the watch loaded it.
+//
+// THE PROTOCOL (the watch's receive.nb says why it is safe; the same in
+// tools/sendmod.py):
+//   watch -> sender  "NEO1" and a 16-byte nonce, fresh for each transfer
+//   sender -> watch  pieces of at most 3072 bytes of the module's text:
+//                    'P', the length (2 bytes, high first), the bytes,
+//                    HMAC-SHA1(code, nonce || i || bytes)  (i: 4 bytes,
+//                    high first, from 0)
+//                    then 'E', the total (4), the count (4),
+//                    HMAC-SHA1(code, nonce || "end" || count || total)
+//   watch -> sender  "OK name\n" or "NO why\n", and it closes
+// The code is the 12 characters as shown, without the spaces.
+// The text is the module's file as it would be saved now (host_mod_line:
+// lines of at most 254 characters; a longer one is refused).
+
+const S_H 8
+const CODEB 64
+const NONCE 96
+const LINEB 128
+const MACB 416
+const ADDR 448
+const FRAME 1024
+const MSG 4352
+const REPLY 7680
+const OUT 8192
+const TEXT 32768
+// the window: its text, the last message, the list, what is typed
+const LASTB 98400
+// what is typed is a field (field.nb edits it and shows it): 16 bytes
+// before its text, the length first. The address or the code (FLD_E,
+// text at EDB, 60 at most); the Claude key (FLD_K, text at KEYT, shown
+// as stars, no blanks)
+const FLD_E 131072
+const EDB 131088
+const FLD_E_N 80
+const FLD_K 129984
+const FLD_K_N 217
+const NAMES 98816
+const NAMES_MAX 64
+const SCR 100992
+const SCR_MAX 16000
+const W_SEL 98304
+const W_EDIT 98308
+const W_EDN 131072
+const W_N 98316
+const W_TMP 98320
+// what the watch said it has (send_ask): its names, space between
+const W_ASKED 98324
+const W_LEFT 98328
+// the Claude key being typed (W_EDIT 3): never written anywhere, wiped
+// once sent; and a keystream block
+const W_KN 129984
+const KEYT 130000
+const KEY_MAX 200
+const KS 130400
+const KSM 130440
+// (memory 3: strings at 172032 and callers' strings above 180224 stay clear)
+const HAVEB 117248
+const HAVE_MAX 12000
+
+const PIECE 3072
+const TEXT_MAX 65535
+
+string SELF "send"
+string EMPTY ""
+string K_CODE "code"
+string K_PORT "port"
+string ALPHA "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+string W_END "end"
+string W_LST "lst"
+string W_KEYW "key"
+string W_KST "kst"
+string T_KEYB "  [ Send Claude key ]"
+string T_KEYED "[> Claude key (Enter sends it, Esc cancels): "
+string M_KEYSENT "send: the Claude key went to the watch"
+string K_WATCH "watch"
+string K_CAT "category"
+string K_KBD "keyboard"
+string BLOCK "~screen"
+string V_APP "app"
+string V_FACE "face"
+string T_TITLE "Send a module to the watch"
+string T_WATCH "Watch: "
+string T_CODEL "Code: "
+string T_NONE "(tap to type)"
+string T_HINT "The watch shows both in its Receive window."
+string T_ASK "[ Ask the watch what it has ]"
+string T_ASKED1 "[ Ask again: "
+string T_ASKED2 " it has are not shown ]"
+string M_ASKED "send: below is what the watch lacks; tap one to send it"
+string F_TERM "term_print"
+string F_IP "ip_state"
+string M_PAIRED "send: paired (the code is in send's footer)"
+string M_BADCODE "not kept: a code is 12 of 2-9 and A-Z without I and O, as the watch shows it"
+string M_NOCODE "send: not paired: call send_pair \"CODE\" (the watch's receive window shows it)"
+string M_NOMOD "send: no module named "
+string M_LONG "send: a line is too long (254 characters at most): "
+string M_BIG "send: more than 64 KB: "
+string M_NONET "send: no network (join wifi first)"
+string M_CONN "send: could not connect to "
+string M_HELLO "send: no answer from the receive window (is it open?)"
+string M_LOST "send: the connection was lost"
+string M_SENDING "send: sending "
+string M_BYTES " bytes to "
+string M_WATCH "send: the watch says: "
+string M_NOREPLY "send: the watch did not answer"
+
+// ── small helpers ───────────────────────────────────────────────────
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func putnum -> i32
+  param addr
+  param n
+  local div
+  local started
+  local d
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div_u  push 10  rem_u  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get addr  get d  push 48  add  store8
+      get addr  push 1  add  set addr
+      push 1  set started
+    end
+    get div  push 10  div_u  set div
+    jump 0
+  end end
+  get addr
+end
+
+func put32
+  param p
+  param v
+  get p  get v  push 24  shr_u  store8
+  get p  push 1  add  get v  push 16  shr_u  push 255  and  store8
+  get p  push 2  add  get v  push 8  shr_u  push 255  and  store8
+  get p  push 3  add  get v  push 255  and  store8
+end
+
+// OUT (n bytes) to the terminal, if there is one, and to serial; the
+// window shows the last one (without "send: ")
+func out
+  param n
+  push OUT  get n  add  push 0  store8
+  push LASTB  push OUT  push 6  add  call scpy  drop
+  push F_TERM  call host_providers
+  if
+    push OUT  get n  call term_print
+  end
+  push OUT  call host_print_str
+end
+
+func say
+  param msg
+  push OUT  get msg  call scpy  call out
+end
+
+// a message and a text after it
+func say2
+  param msg
+  param t
+  local p
+  push OUT  get msg  call scpy  set p
+  push OUT  get p  add  get t  call scpy  get p  add  call out
+end
+
+// ── pairing ─────────────────────────────────────────────────────────
+func in_alpha -> i32
+  param c
+  local i
+  block loop
+    get i  push 32  ge  branch 1
+    push ALPHA  get i  add  load8  get c  eq
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the code as typed: spaces and dashes left out, small letters made
+// capitals; 0 and the code at CODEB, or -1
+export func send_pair -> i32
+  param s
+  local i
+  local n
+  local c
+  block loop
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 97  ge  get c  push 122  le  and
+    if
+      get c  push 32  sub  set c
+    end
+    get c  push 32  ne  get c  push 45  ne  and
+    if
+      get n  push 12  ge  get c  call in_alpha  eqz  or
+      if
+        push M_BADCODE  call say
+        push -1  return
+      end
+      push CODEB  get n  add  get c  store8
+      get n  push 1  add  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n  push 12  ne
+  if
+    push M_BADCODE  call say
+    push -1  return
+  end
+  push CODEB  push 12  add  push 0  store8
+  push SELF  push K_CODE  push CODEB  call host_cas10_put
+  push M_PAIRED  call say
+  push 0
+end
+
+// ── the connection (as the browser waits: ip_pump moves the frames) ──
+func c_write -> i32
+  param h
+  param p
+  param n
+  local k
+  local i
+  local t
+  block loop
+    get k  get n  ge  branch 1
+    get h  get p  get k  add  get n  get k  sub  call host_tcp_write  set i
+    get i  push 0  lt
+    if
+      push -1  return
+    end
+    get k  get i  add  set k
+    get i  eqz
+    if
+      get t  push 1  add  set t
+      get t  push 1000  ge
+      if
+        push -1  return
+      end
+    end
+    push 10  call ip_pump  drop
+    jump 0
+  end end
+  get n
+end
+
+// exactly n bytes into p, waiting at most ms; n, or -1
+func c_readn -> i32
+  param h
+  param p
+  param n
+  param ms
+  local got
+  local k
+  local t
+  block loop
+    get got  get n  ge  branch 1
+    get h  get p  get got  add  get n  get got  sub  call host_tcp_read  set k
+    get k  push 0  lt
+    if
+      push -1  return
+    end
+    get got  get k  add  set got
+    get k  eqz
+    if
+      push 20  call ip_pump  drop
+      get t  push 20  add  set t
+      get t  get ms  ge
+      if
+        push -1  return
+      end
+    end
+    jump 0
+  end end
+  get n
+end
+
+// the watch's line ("OK name" or "NO why") into REPLY; its length or -1
+func c_line -> i32
+  param h
+  local n
+  local k
+  local t
+  block loop
+    get n  push 250  ge  branch 1
+    get h  push REPLY  get n  add  push 1  call host_tcp_read  set k
+    get k  push 0  lt  branch 1
+    get k  push 0  gt
+    if
+      push REPLY  get n  add  load8  push 10  eq  branch 2
+      get n  push 1  add  set n
+    else
+      push 20  call ip_pump  drop
+      get t  push 20  add  set t
+      get t  push 60000  ge  branch 2
+    end
+    jump 0
+  end end
+  push REPLY  get n  add  push 0  store8
+  get n  eqz
+  if
+    push -1  return
+  end
+  get n
+end
+
+func connect -> i32
+  param port
+  local h
+  local st
+  local t
+  push ADDR  get port  call host_tcp_open  set h
+  get h  push 0  le
+  if
+    push -1  return
+  end
+  block loop
+    push 50  call ip_pump  drop
+    get h  call host_tcp_state  set st
+    get st  push 3  eq
+    if
+      get h  return
+    end
+    get st  push 0  lt  branch 1
+    get t  push 1  add  set t
+    get t  push 400  ge  branch 1
+    jump 0
+  end end
+  get h  call host_tcp_close  drop
+  push -1
+end
+
+// ── the module's text ───────────────────────────────────────────────
+// the module's file into TEXT; its length, or -1 (said why)
+func read_text -> i32
+  param name
+  local n
+  local i
+  local k
+  local tot
+  get name  call host_mod_lines  set n
+  get n  push 0  le
+  if
+    push M_NOMOD  get name  call say2
+    push -1  return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get name  get i  push LINEB  push 256  call host_mod_line  set k
+    get k  push 0  lt  branch 1
+    get k  push 254  gt
+    if
+      push M_LONG  push LINEB  call say2
+      push -1  return
+    end
+    get tot  get k  add  push 1  add  push TEXT_MAX  gt
+    if
+      push M_BIG  get name  call say2
+      push -1  return
+    end
+    push TEXT  get tot  add  push LINEB  get k  call mcopy
+    push TEXT  get tot  add  get k  add  push 10  store8
+    get tot  get k  add  push 1  add  set tot
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get tot
+end
+
+// ── sending ─────────────────────────────────────────────────────────
+// the address (and ":port" after it) into ADDR; the port
+func address -> i32
+  param a
+  local i
+  local c
+  local port
+  block loop
+    get a  get i  add  load8  set c
+    get c  eqz  get c  push 58  eq  or  get i  push 120  ge  or  branch 1
+    push ADDR  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push ADDR  get i  add  push 0  store8
+  get c  push 58  eq
+  if
+    block loop
+      get i  push 1  add  set i
+      get a  get i  add  load8  set c
+      get c  push 48  lt  get c  push 57  gt  or  branch 1
+      get port  push 10  mul  get c  push 48  sub  add  set port
+      jump 0
+    end end
+  end
+  get port  push 0  le  get port  push 65535  gt  or
+  if
+    push SELF  push K_PORT  push 7457  call host_cas10_get  set port
+  end
+  get port
+end
+
+// one piece: 'P', the length, the bytes, the MAC
+func piece -> i32
+  param h
+  param i
+  param p
+  param n
+  push MSG  push NONCE  push 16  call mcopy
+  push MSG  push 16  add  get i  call put32
+  push MSG  push 20  add  get p  get n  call mcopy
+  push CODEB  push 12  push MSG  get n  push 20  add  push MACB  push 20  call crypto_hmac_sha1  drop
+  push FRAME  push 80  store8
+  push FRAME  push 1  add  get n  push 8  shr_u  store8
+  push FRAME  push 2  add  get n  push 255  and  store8
+  push FRAME  push 3  add  get p  get n  call mcopy
+  push FRAME  push 3  add  get n  add  push MACB  push 20  call mcopy
+  get h  push FRAME  get n  push 23  add  call c_write
+end
+
+// the end: 'E', the total, the count, the MAC
+func ending -> i32
+  param h
+  param tot
+  param cnt
+  push MSG  push NONCE  push 16  call mcopy
+  push MSG  push 16  add  push W_END  push 3  call mcopy
+  push MSG  push 19  add  get cnt  call put32
+  push MSG  push 23  add  get tot  call put32
+  push CODEB  push 12  push MSG  push 27  push MACB  push 20  call crypto_hmac_sha1  drop
+  push FRAME  push 69  store8
+  push FRAME  push 1  add  get tot  call put32
+  push FRAME  push 5  add  get cnt  call put32
+  push FRAME  push 9  add  push MACB  push 20  call mcopy
+  get h  push FRAME  push 29  call c_write
+end
+
+export func send_module -> i32
+  param name
+  param to
+  local tot
+  local port
+  local h
+  local off
+  local n
+  local i
+  local p
+  local r
+  push SELF  push K_CODE  push CODEB  push 16  call host_cas10_str  push 12  ne
+  if
+    push M_NOCODE  call say
+    push -1  return
+  end
+  get name  call read_text  set tot
+  get tot  push 0  lt
+  if
+    push -1  return
+  end
+  get to  call address  set port
+  push F_IP  call host_providers
+  if
+    call ip_state  set r
+  end
+  get r  eqz
+  if
+    push M_NONET  call say
+    push -1  return
+  end
+  push OUT  push M_SENDING  call scpy  set p
+  push OUT  get p  add  get name  call scpy  get p  add  set p
+  push OUT  get p  add  push 32  store8
+  push OUT  get p  add  push 1  add  get tot  call putnum  push OUT  sub  set p
+  push OUT  get p  add  push M_BYTES  call scpy  get p  add  set p
+  push OUT  get p  add  push ADDR  call scpy  get p  add  call out
+  get port  call connect  set h
+  get h  push 0  lt
+  if
+    push M_CONN  push ADDR  call say2
+    push -1  return
+  end
+  // "NEO1" and the nonce
+  get h  push FRAME  push 20  push 10000  call c_readn  push 20  ne
+  push FRAME  load8  push 78  ne  or
+  push FRAME  push 1  add  load8  push 69  ne  or
+  push FRAME  push 2  add  load8  push 79  ne  or
+  push FRAME  push 3  add  load8  push 49  ne  or
+  if
+    push M_HELLO  call say
+    get h  call host_tcp_close  drop
+    push -1  return
+  end
+  push NONCE  push FRAME  push 4  add  push 16  call mcopy
+  block loop
+    get off  get tot  ge  branch 1
+    get tot  get off  sub  set n
+    get n  push PIECE  gt
+    if
+      push PIECE  set n
+    end
+    get h  get i  push TEXT  get off  add  get n  call piece  push 0  lt
+    if
+      push M_LOST  call say
+      get h  call host_tcp_close  drop
+      push -1  return
+    end
+    get off  get n  add  set off
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get h  get tot  get i  call ending  push 0  lt
+  if
+    push M_LOST  call say
+    get h  call host_tcp_close  drop
+    push -1  return
+  end
+  get h  call c_line  set n
+  get h  call host_tcp_close  drop
+  get n  push 0  lt
+  if
+    push M_NOREPLY  call say
+    push -1  return
+  end
+  push M_WATCH  push REPLY  call say2
+  push REPLY  load8  push 79  eq  push REPLY  push 1  add  load8  push 75  eq  and
+  if
+    push 0  return
+  end
+  push -1
+end
+
+// which modules the watch has: 'L' and HMAC(code, nonce || "lst"); its
+// answer "HAVE name name ..." into HAVEB. 0, or -1 (said why)
+export func send_ask -> i32
+  param to
+  local port
+  local h
+  local n
+  local k
+  local t
+  local r
+  push SELF  push K_CODE  push CODEB  push 16  call host_cas10_str  push 12  ne
+  if
+    push M_NOCODE  call say
+    push -1  return
+  end
+  get to  call address  set port
+  push F_IP  call host_providers
+  if
+    call ip_state  set r
+  end
+  get r  eqz
+  if
+    push M_NONET  call say
+    push -1  return
+  end
+  get port  call connect  set h
+  get h  push 0  lt
+  if
+    push M_CONN  push ADDR  call say2
+    push -1  return
+  end
+  get h  push FRAME  push 20  push 10000  call c_readn  push 20  ne
+  push FRAME  load8  push 78  ne  or
+  push FRAME  push 3  add  load8  push 49  ne  or
+  if
+    push M_HELLO  call say
+    get h  call host_tcp_close  drop
+    push -1  return
+  end
+  push NONCE  push FRAME  push 4  add  push 16  call mcopy
+  push MSG  push NONCE  push 16  call mcopy
+  push MSG  push 16  add  push W_LST  push 3  call mcopy
+  push CODEB  push 12  push MSG  push 19  push MACB  push 20  call crypto_hmac_sha1  drop
+  push FRAME  push 76  store8
+  push FRAME  push 1  add  push MACB  push 20  call mcopy
+  get h  push FRAME  push 21  call c_write  push 0  lt
+  if
+    push M_LOST  call say
+    get h  call host_tcp_close  drop
+    push -1  return
+  end
+  // the answer, to the end of the line
+  push 0  set n
+  block loop
+    get n  push HAVE_MAX  ge  branch 1
+    get h  push HAVEB  get n  add  push HAVE_MAX  get n  sub  call host_tcp_read  set k
+    get k  push 0  lt  branch 1
+    get k  push 0  gt
+    if
+      get n  get k  add  set n
+      push HAVEB  get n  add  push 1  sub  load8  push 10  eq  branch 2
+    else
+      push 20  call ip_pump  drop
+      get t  push 20  add  set t
+      get t  push 15000  ge  branch 2
+    end
+    jump 0
+  end end
+  get h  call host_tcp_close  drop
+  push HAVEB  get n  add  push 0  store8
+  get n  push 5  lt
+  push HAVEB  load8  push 72  ne  or
+  if
+    // "NO why": said as the watch said it
+    push HAVEB  get n  push 1  sub  push 0  call imax  add  push 0  store8
+    get n  push 0  gt
+    if
+      push M_WATCH  push HAVEB  call say2
+    else
+      push M_NOREPLY  call say
+    end
+    push -1  return
+  end
+  push W_ASKED  push 1  store
+  push M_ASKED  call say
+  push 0
+end
+
+// the key emptied (the whole field written: nothing of it is left)
+func key_wipe
+  push FLD_K  push FLD_K_N  push EMPTY  push KEY_MAX  push 3  call field_put
+  push W_EDIT  push 0  store
+end
+
+// the field being typed, as the field module shows it (its cursor mark,
+// stars for the key), into the window's text
+func field_out
+  param f
+  param n
+  local k
+  get f  get n  push W_TMP  load  push SCR  push SCR_MAX  add  push W_TMP  load  sub  push 0  call field_show  set k
+  get k  push 0  gt
+  if
+    push W_TMP  push W_TMP  load  get k  add  store
+  end
+end
+
+// the Claude key typed (KEYT, W_KN bytes) to the watch at to, encrypted:
+// 'K', length, key XOR HMAC-SHA1(code, nonce || "kst" || block) blocks,
+// HMAC-SHA1(code, nonce || "key" || the encrypted key). 0, or -1
+export func send_api_key -> i32
+  param to
+  local port
+  local h
+  local n
+  local i
+  local r
+  push W_KN  load  set n
+  get n  push 1  lt
+  if
+    push -1  return
+  end
+  push SELF  push K_CODE  push CODEB  push 16  call host_cas10_str  push 12  ne
+  if
+    push M_NOCODE  call say
+    push -1  return
+  end
+  get to  call address  set port
+  push F_IP  call host_providers
+  if
+    call ip_state  set r
+  end
+  get r  eqz
+  if
+    push M_NONET  call say
+    push -1  return
+  end
+  get port  call connect  set h
+  get h  push 0  lt
+  if
+    push M_CONN  push ADDR  call say2
+    push -1  return
+  end
+  get h  push FRAME  push 20  push 10000  call c_readn  push 20  ne
+  push FRAME  load8  push 78  ne  or
+  if
+    push M_HELLO  call say
+    get h  call host_tcp_close  drop
+    push -1  return
+  end
+  push NONCE  push FRAME  push 4  add  push 16  call mcopy
+  // encrypted into FRAME+3
+  block loop
+    get i  get n  ge  branch 1
+    get i  push 20  rem_u  eqz
+    if
+      push KSM  push NONCE  push 16  call mcopy
+      push KSM  push 16  add  push W_KST  push 3  call mcopy
+      push KSM  push 19  add  get i  push 20  div_u  store8
+      push CODEB  push 12  push KSM  push 20  push KS  push 20  call crypto_hmac_sha1  drop
+    end
+    push FRAME  push 3  add  get i  add  push KEYT  get i  add  load8  push KS  get i  push 20  rem_u  add  load8  xor  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push MSG  push NONCE  push 16  call mcopy
+  push MSG  push 16  add  push W_KEYW  push 3  call mcopy
+  push MSG  push 19  add  push FRAME  push 3  add  get n  call mcopy
+  push CODEB  push 12  push MSG  get n  push 19  add  push MACB  push 20  call crypto_hmac_sha1  drop
+  push FRAME  push 75  store8
+  push FRAME  push 1  add  get n  push 8  shr_u  store8
+  push FRAME  push 2  add  get n  push 255  and  store8
+  push FRAME  push 3  add  get n  add  push MACB  push 20  call mcopy
+  get h  push FRAME  get n  push 23  add  call c_write  push 0  lt
+  if
+    push M_LOST  call say
+    get h  call host_tcp_close  drop
+    push -1  return
+  end
+  get h  call c_line  set r
+  get h  call host_tcp_close  drop
+  get r  push 0  lt
+  if
+    push M_NOREPLY  call say
+    push -1  return
+  end
+  push M_WATCH  push REPLY  call say2
+  push 0
+end
+
+// 1 if the watch said it has a module named a (a word of HAVEB)
+func watch_has -> i32
+  param a
+  local p
+  local i
+  local c
+  push W_ASKED  load  eqz
+  if
+    push 0  return
+  end
+  // after "HAVE": words split by spaces, the line ends at 10 or 0
+  push HAVEB  push 4  add  set p
+  block loop
+    get p  load8  set c
+    get c  eqz  get c  push 10  eq  or  branch 1
+    get c  push 32  eq
+    if
+      get p  push 1  add  set p
+      jump 1
+    end
+    // one word at p: the same as a?
+    push 0  set i
+    block loop
+      get p  get i  add  load8  set c
+      get c  eqz  get c  push 10  eq  or  get c  push 32  eq  or  branch 1
+      get c  get a  get i  add  load8  ne  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get c  eqz  get c  push 10  eq  or  get c  push 32  eq  or
+    get a  get i  add  load8  eqz  and
+    if
+      push 1  return
+    end
+    // to the next word
+    block loop
+      get p  load8  set c
+      get c  eqz  get c  push 10  eq  or  get c  push 32  eq  or  branch 1
+      get p  push 1  add  set p
+      jump 0
+    end end
+    jump 0
+  end end
+  push 0
+end
+
+// ── the window ──────────────────────────────────────────────────────
+func imax -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+func wc
+  param c
+  push W_TMP  load  push SCR  push SCR_MAX  add  ge
+  if
+    return
+  end
+  push W_TMP  load  get c  store8
+  push W_TMP  push W_TMP  load  push 1  add  store
+end
+
+func ws
+  param a
+  local c
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get c  call wc
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+// a button line: [ or [> (chosen), the label pieces, ]
+func btn_open
+  param chosen
+  push 91  call wc
+  get chosen
+  if
+    push 62  call wc
+  end
+  push 32  call wc
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz
+    if
+      push 1  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0
+end
+
+// the apps and faces, by name, into NAMES (32 bytes each)
+func list_apps
+  local n
+  local i
+  local k
+  local l
+  push W_LEFT  push 0  store
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get k  push NAMES_MAX  ge  branch 1
+    get i  push NAMES  get k  push 32  mul  add  push 31  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAMES  get k  push 32  mul  add  get l  add  push 0  store8
+      // a module with no category (the kernel's C services) leaves LINEB
+      // as it was: clear it, so the last app's category is not read again
+      push LINEB  push 0  store8
+      push NAMES  get k  push 32  mul  add  push K_CAT  push LINEB  push 16  call host_cas9_get
+      push 0  le
+      if
+        push LINEB  push 0  store8
+      end
+      push LINEB  push V_APP  call seq  push LINEB  push V_FACE  call seq  or
+      push NAMES  get k  push 32  mul  add  push SELF  call seq  eqz  and
+      if
+        push NAMES  get k  push 32  mul  add  call watch_has
+        if
+          push W_LEFT  push W_LEFT  load  push 1  add  store
+        else
+          get k  push 1  add  set k
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push W_N  get k  store
+end
+
+export func send_tick
+  local i
+  local sel
+  local n
+  push SELF  push K_KBD  push 0  call host_cas10_get  push W_EDIT  load  push 0  ne  ne
+  if
+    push SELF  push K_KBD  push W_EDIT  load  push 0  ne  call host_cas10_set
+  end
+  call list_apps
+  push W_N  load  set n
+  push W_SEL  load  set sel
+  push W_TMP  push SCR  store
+  push T_TITLE  call ws  push 10  call wc
+  // 1 the address
+  get sel  eqz  call btn_open
+  push T_WATCH  call ws
+  push W_EDIT  load  push 1  eq
+  if
+    push FLD_E  push FLD_E_N  call field_out
+  else
+    push ADDR  push 0  store8
+    push SELF  push K_WATCH  push ADDR  push 60  call host_cas10_str  push 0  gt
+    if
+      push ADDR  call ws
+    else
+      push T_NONE  call ws
+    end
+  end
+  push 32  call wc  push 93  call wc  push 10  call wc
+  // 2 the code
+  get sel  push 1  eq  call btn_open
+  push T_CODEL  call ws
+  push W_EDIT  load  push 2  eq
+  if
+    push FLD_E  push FLD_E_N  call field_out
+  else
+    push CODEB  push 0  store8
+    push SELF  push K_CODE  push CODEB  push 20  call host_cas10_str  push 0  gt
+    if
+      push 0  set i
+      block loop
+        push CODEB  get i  add  load8  eqz  branch 1
+        get i  push 0  gt  get i  push 4  mod  eqz  and
+        if
+          push 32  call wc
+        end
+        push CODEB  get i  add  load8  call wc
+        get i  push 1  add  set i
+        jump 0
+      end end
+    else
+      push T_NONE  call ws
+    end
+  end
+  push 32  call wc  push 93  call wc  push 10  call wc
+  // 3 what happened last, or how to begin
+  push LASTB  load8
+  if
+    push LASTB  call ws
+  else
+    push T_HINT  call ws
+  end
+  push 10  call wc
+  // 4 ask the watch what it has
+  get sel  push 2  eq
+  if
+    push 91  call wc  push 62  call wc
+  else
+    push 91  call wc
+  end
+  push W_EDIT  load  push 3  eq
+  if
+    // typing the Claude key: stars, never the key
+    push W_TMP  push W_TMP  load  push 1  sub  store
+    push T_KEYED  call ws
+    push FLD_K  push FLD_K_N  call field_out
+    push 32  call wc  push 93  call wc
+  else
+    push W_ASKED  load
+    if
+      push T_ASKED1  push 1  add  call ws
+      push W_TMP  push W_TMP  load  push W_LEFT  load  call putnum  store
+      push T_ASKED2  call ws
+    else
+      push T_ASK  push 1  add  call ws
+    end
+    push T_KEYB  call ws
+  end
+  // 5.. the apps and faces
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push 10  call wc
+    get sel  get i  push 3  add  eq  call btn_open
+    push NAMES  get i  push 32  mul  add  call ws
+    push 32  call wc  push 93  call wc
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SELF  push BLOCK  push SCR  push W_TMP  load  push SCR  sub  call host_data_write  drop
+end
+
+// row r of the buttons chosen: 0 the address, 1 the code (typed), 2 ask
+// the watch what it has, 3.. send
+func pick
+  param r
+  local d
+  get r  push 2  lt
+  if
+    push W_EDIT  get r  push 1  add  store
+    push FLD_E  push FLD_E_N  push EMPTY  push 60  push 0  call field_put
+    get r  eqz
+    if
+      // the address kept starts the field (the cursor at its end)
+      push SELF  push K_WATCH  push EDB  push 60  call host_cas10_str  set d
+      get d  push 0  gt
+      if
+        push W_EDN  get d  store
+        push W_EDN  push 4  add  get d  store
+      end
+    end
+    return
+  end
+  push SELF  push K_WATCH  push ADDR  push 60  call host_cas10_str  push 1  lt
+  if
+    push 0  call pick
+    return
+  end
+  get r  push 2  eq
+  if
+    push ADDR  call send_ask  drop
+    return
+  end
+  push NAMES  get r  push 3  sub  push 32  mul  add  push ADDR  call send_module  eqz
+  push W_ASKED  load  and
+  if
+    // the watch has it now: off the list
+    push NAMES  get r  push 3  sub  push 32  mul  add  call have_add
+  end
+end
+
+// a name added to what the watch has
+func have_add
+  param a
+  local p
+  local c
+  push HAVEB  set p
+  block loop
+    get p  load8  set c
+    get c  eqz  get c  push 10  eq  or  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  push HAVEB  sub  push HAVE_MAX  push 40  sub  ge
+  if
+    return
+  end
+  get p  push 32  store8
+  get p  push 1  add  get a  call scpy  get p  add  push 1  add  set p
+  get p  push 10  store8
+  get p  push 1  add  push 0  store8
+end
+
+export func send_click
+  param col
+  param row
+  // a tap anywhere keeps what was being typed, as Enter does
+  push W_EDIT  load
+  if
+    call keep_edit
+  end
+  get row  push 1  eq
+  if
+    push W_SEL  push 0  store
+    push 0  call pick
+    return
+  end
+  get row  push 2  eq
+  if
+    push W_SEL  push 1  store
+    push 1  call pick
+    return
+  end
+  get row  push 4  eq
+  if
+    get col  push 1  eq
+    if
+      call key_wipe
+      push W_EDIT  push 3  store
+      return
+    end
+    push W_SEL  push 2  store
+    push 2  call pick
+    return
+  end
+  get row  push 5  ge  get row  push 5  sub  push W_N  load  lt  and
+  if
+    push W_SEL  get row  push 2  sub  store
+    get row  push 2  sub  call pick
+  end
+end
+
+// keep the text being typed: the watch's address, or the code
+func keep_edit
+  push W_EDIT  load  push 3  eq
+  if
+    call key_wipe
+    return
+  end
+  push W_EDIT  load  push 1  eq
+  if
+    push SELF  push K_WATCH  push EDB  call host_cas10_put
+  else
+    push W_EDN  load
+    if
+      push EDB  call send_pair  drop
+    end
+  end
+  push W_EDIT  push 0  store
+end
+
+// keys: while typing, the field module edits (Backspace, Delete,
+// Left/Right, Home/End, paste); Enter keeps it (the key: sends it), Esc
+// leaves it. Else Up/Down choose a row, Enter opens it.
+export func send_key -> i32
+  param k
+  local e
+  local r
+  push W_EDIT  load  set e
+  get e  push 3  eq
+  if
+    push FLD_K  push FLD_K_N  push FLD_K  push FLD_K_N  get k  call field_key  set r
+    get r  push 3  eq
+    if
+      call key_wipe  push 1  return
+    end
+    get r  push 2  eq
+    if
+      push SELF  push K_WATCH  push ADDR  push 60  call host_cas10_str  push 0  gt
+      if
+        push ADDR  call send_api_key  drop
+      end
+      call key_wipe  push 1  return
+    end
+    push 1  return
+  end
+  get e
+  if
+    push FLD_E  push FLD_E_N  push FLD_E  push FLD_E_N  get k  call field_key  set r
+    get r  push 3  eq
+    if
+      push W_EDIT  push 0  store
+      push 1  return
+    end
+    get r  push 2  eq
+    if
+      call keep_edit
+      push 1  return
+    end
+    push 1  return
+  end
+  get k  push 1  eq
+  if
+    push W_SEL  push W_SEL  load  push 1  sub  push 0  call imax  store
+  end
+  get k  push 2  eq
+  if
+    push W_SEL  push W_SEL  load  push 1  add  push W_N  load  push 2  add  call imin  store
+  end
+  get k  push 13  eq  get k  push 10  eq  or
+  if
+    push W_SEL  load  call pick
+  end
+  push 1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// code:                                
+// port: 7457                           
+// park: 1                              
+// watch:                               
+// keyboard: 0                          

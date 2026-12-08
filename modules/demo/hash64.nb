@@ -1,0 +1,822 @@
+// cas9: 1
+// name: hash64
+// version: 1
+// category: library
+// description: 64-bit hashes (FNV-1a, xorshift64*, splitmix64) and numbers as text, translated from C; the 64-bit maths calls i64.nb
+// format: nb
+// decoder: kernel
+// memory: 2
+// init: hash64__nb_init
+// public: hash64_fnv_text hash64_xs_seed hash64_xs_next hash64_xs_many hash64_utoa_check hash64_itoa_check hash64_roundtrip hash64_splitmix hash64__hi
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+// extern i32 i64_add(i32, i32, i32, i32)
+// extern i32 i64_div_u(i32, i32, i32, i32)
+// extern i32 i64_gt_s(i32, i32, i32, i32)
+// extern i32 i64_gt_u(i32, i32, i32, i32)
+// extern i32 i64_hi()
+// extern i32 i64_mul(i32, i32, i32, i32)
+// extern i32 i64_shl(i32, i32, i32)
+// extern i32 i64_shr_u(i32, i32, i32)
+// extern i32 i64_sub(i32, i32, i32, i32)
+//
+// TRANSLATED FROM C, not compiled: this is the C below (data block
+// `source`: hash64.c) written as NB, function by function.
+// Each function keeps its C name and starts with its C signature and
+// the lines it came from; a comment gives the C line a statement came
+// from. The C's data are the data blocks at the end, one per C symbol,
+// copied into memory at the same addresses by hash64__nb_init.
+//   from:       hash64.c
+//   clang:      clang --target=wasm32 -O2 -fno-inline -fno-unroll-loops -g -nostdlib -mno-bulk-memory -nostdinc -isystem libc/include -Wl,--no-entry -Wl,--export-all -Wl,--allow-undefined -Wl,--no-merge-data-segments -Wl,--stack-first -Wl,-z,stack-size=8192 hash64.c
+//   clang is:   Ubuntu clang version 18.1.3 (1ubuntu1)
+//   translator: tools/pipeline/wasm2nb_neos.js 8 (tools/pipeline/c2nb.sh)
+//   translated: 2026-12-02
+//   again:      sh tools/pipeline/c2nb.sh --check THIS.nb (the source must give this text)
+//
+// Memory (as clang laid it out; NB memory is the same addresses):
+//   0 .. 8192  the C stack (grows down from 8192; below 0 NB traps)
+//   8192 .. 8280  the C's data (the blocks below, and zeroed data)
+//   8288 .. 65536  free for a heap (__heap_base .. __heap_end)
+//   65536 .. 131072  the page NEos adds (memory: is clang's pages + 1): a scratch
+//       word at 65536, the loader's buffer at 65552 (4 KB, used only by the init),
+//       the `string` constants and the bridge (callers' strings) in its top 24 KB.
+//   A heap ends at __heap_end; memory.grow adds pages above the added one.
+//
+// 64-bit numbers (C's long long, int64_t; tools/pipeline/NEOS-STATUS.md part 3):
+//   - each is two NB values, the low half first, then the high half: two
+//     values on the stack, two locals or globals (x_lo, x_hi), two
+//     parameters;
+//   - a function whose result is 64-bit returns the LOW half and leaves
+//     the HIGH half in the global __hi; from another module ask
+//     hash64__hi() right after the call (one number: one caller at a time);
+//   - written inline: constants (push lo  push hi), moving them (locals,
+//     globals, loads and stores as two words, select), widening (sign:
+//     dup push 31 shr; unsigned: push 0) and narrowing (drop the high
+//     half), == 0, and, or, xor;
+//   - everything that computes (+ - * / %, shifts, rotations, compares,
+//     counting bits) calls i64.nb through the kernel, a 64-bit result's
+//     high half then from i64_hi(). Division by 0 does not trap (i64.nb
+//     gives 0); in C it is undefined anyway.
+//
+// Each exported function (but one this C calls itself) starts by setting
+// the C stack pointer to its top (8192): every call out of this module goes to the kernel's services or
+// the pipeline's libraries, none of which call back, so no call into it is
+// running then; a call that trapped (NEos's 256-deep calls, the budget)
+// leaves nothing on the C stack for the next one.
+
+string __nb_self "hash64"
+string __nb_b_text "text"
+string __nb_b_state "state"
+
+global __stack_pointer i32 8192
+global __hi 0    // the high half of the last 64-bit result
+
+// The module's start: the C's data into memory, then C's constructors.
+export func hash64__nb_init
+  push __nb_b_text push 8192 push 44 push 0 call __nb_data
+  push __nb_b_state push 8240 push 8 push 1 call __nb_data
+  call __wasm_call_ctors
+end
+
+// The high half of the last 64-bit result, for callers in other modules
+// (a 64-bit result comes back as its low half; ask this right after).
+export func hash64__hi -> i32
+  global_get __hi
+end
+
+// (clang's own: __wasm_call_ctors)
+func __wasm_call_ctors
+end
+
+// C: u64 fnv_text(int n)
+//    hash64.c lines 12
+export func hash64_fnv_text -> i32
+  param n
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:12  u64 fnv_text(int n) { return fnv1a(text, n < 0 ? 0 : n > 43 ? 43 : n); }
+  get n
+  push 43
+  get n
+  push 43
+  lt
+  select
+  tee n
+  push 0
+  get n
+  push 0
+  gt
+  select
+  call fnv1a  global_get __hi    // a 64-bit result: low, then high
+  global_set __hi    // the high half of the result
+end
+
+// C: u64 fnv1a(const char * s, int n)
+//    hash64.c lines 7-10
+func fnv1a -> i32
+  param n
+  local h_lo
+  local h_hi
+  local i
+  local __ylo
+  local __yhi
+  local __xhi
+  // hash64.c:7  static u64 fnv1a(const char* s, int n) {
+  push -2078137563  push -873292572    // -3750763034362895579 (64-bit)
+  set h_hi  set h_lo
+  get n
+  push 1
+  lt
+  // hash64.c:9  for (int i = 0; i < n; i++) { h ^= (unsigned char)s[i]; h *= 1099511628211ULL; }
+  eqz
+  if
+    push 0
+    set i
+    loop
+      get h_lo  get h_hi
+      get i
+      push 8192
+      add
+      load8  push 0    // a byte, to 64 bits
+      set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+      push 435  push 256    // 1099511628211 (64-bit)
+      call i64_mul  call i64_hi    // a * b (64-bit)
+      set h_hi  set h_lo
+      get n
+      get i
+      push 1
+      add
+      tee i
+      ne
+      branch 0
+    end
+  end
+  // hash64.c:10  return h;
+  get h_lo  get h_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: u64 xs_seed(u64 s)
+//    hash64.c lines 15
+export func hash64_xs_seed -> i32
+  param s_lo
+  param s_hi
+  local __c
+  local __ylo
+  local __yhi
+  local __xhi
+  local __a
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:15  u64 xs_seed(u64 s) { state = s ? s : 1; return state; }
+  push 0
+  get s_lo  get s_hi
+  push 1  push 0    // 1 (64-bit)
+  get s_lo  get s_hi
+  push 1  push 0    // 1 (64-bit)
+  call i64_gt_u    // a > b, unsigned (64-bit)
+  set __c  set __yhi  set __ylo  set __xhi  get __ylo  get __c  select  get __xhi  get __yhi  get __c  select    // select of two 64-bit values, half by half
+  set s_hi  tee s_lo  get s_hi
+  set __yhi  set __ylo  tee __a  get __ylo  store 8240  get __a  get __yhi  store 8244    // a 64-bit store: low word, high word
+  get s_lo  get s_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: u64 xs_next(void)
+//    hash64.c lines 17-18
+export func hash64_xs_next -> i32
+  local l0_lo
+  local l0_hi
+  local __a
+  local __ylo
+  local __yhi
+  local __xhi
+  // hash64.c:17  state ^= state >> 12; state ^= state << 25; state ^= state >> 27;
+  push 0
+  push 0
+  tee __a  load 8240  get __a  load 8244    // a 64-bit load: low word, high word
+  set l0_hi  tee l0_lo  get l0_hi
+  push 12    // the count
+  call i64_shr_u  call i64_hi    // a >> n, unsigned (64-bit)
+  get l0_lo  get l0_hi
+  set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+  set l0_hi  tee l0_lo  get l0_hi
+  push 25    // the count
+  call i64_shl  call i64_hi    // a << n (64-bit)
+  get l0_lo  get l0_hi
+  set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+  set l0_hi  tee l0_lo  get l0_hi
+  push 27    // the count
+  call i64_shr_u  call i64_hi    // a >> n, unsigned (64-bit)
+  get l0_lo  get l0_hi
+  set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+  set l0_hi  tee l0_lo  get l0_hi
+  set __yhi  set __ylo  tee __a  get __ylo  store 8240  get __a  get __yhi  store 8244    // a 64-bit store: low word, high word
+  get l0_lo  get l0_hi
+  push 1332534557  push 625341585    // 2685821657736338717 (64-bit)
+  call i64_mul  call i64_hi    // a * b (64-bit)
+  global_set __hi    // the high half of the result
+end
+
+// C: u64 xs_many(int n)
+//    hash64.c lines 20
+export func hash64_xs_many -> i32
+  param n
+  local x_lo
+  local x_hi
+  local __ylo
+  local __yhi
+  local __xhi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:20  u64 xs_many(int n) { u64 x = 0; for (int i = 0; i < n; i++) x ^= xs_next(); return x; }
+  push 0  push 0    // 0 (64-bit)
+  set x_hi  set x_lo
+  get n
+  push 1
+  lt
+  eqz
+  if
+    loop
+      call hash64_xs_next  global_get __hi    // a 64-bit result: low, then high
+      get x_lo  get x_hi
+      set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+      set x_hi  set x_lo
+      get n
+      push -1
+      add
+      tee n
+      branch 0
+    end
+  end
+  get x_lo  get x_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: int utoa_check(u64 v)
+//    hash64.c lines 35
+export func hash64_utoa_check -> i32
+  param v_lo
+  param v_hi
+  local n
+  local s
+  local l2
+  local i
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:35  int utoa_check(u64 v) { int n = utoa(v, buf), s = 0; for (int i = 0; i < n; i++) s += (...
+  block
+    get v_lo  get v_hi
+    push 8256
+    call utoa
+    tee n
+    push 1
+    ge
+    eqz
+    if
+      push 0
+      set s
+      jump 1
+    end
+    push 0
+    set l2
+    push 0
+    set s
+    loop
+      get l2
+      push 8256
+      add
+      load8
+      push 24
+      shl
+      push 24
+      shr
+      push -48
+      add
+      get l2
+      push 1
+      add
+      tee i
+      mul
+      get s
+      add
+      set s
+      get i
+      set l2
+      get n
+      get i
+      ne
+      branch 0
+    end
+  end
+  get s
+  get n
+  push 1000
+  mul
+  add
+end
+
+// C: int utoa(u64 v, char * out)
+//    hash64.c lines 23-28
+func utoa -> i32
+  param v_lo
+  param v_hi
+  param out_
+  local l0
+  local n
+  local v_2_lo
+  local v_2_hi
+  local l3
+  local l4
+  local l5
+  // hash64.c:23  static int utoa(u64 v, char* out) {
+  global_get __stack_pointer
+  push 32
+  sub
+  set l0
+  push 0
+  set n
+  // hash64.c:25  do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+  loop
+    get l0
+    get n
+    add
+    get v_lo  get v_hi
+    get v_lo  get v_hi
+    push 10  push 0    // 10 (64-bit)
+    call i64_div_u  call i64_hi    // a / b, unsigned (64-bit)
+    set v_2_hi  tee v_2_lo  get v_2_hi
+    push 10  push 0    // 10 (64-bit)
+    call i64_mul  call i64_hi    // a * b (64-bit)
+    call i64_sub  call i64_hi    // a - b (64-bit)
+    drop    // (32-bit) of a 64-bit value: its low half
+    push 48
+    or
+    store8
+    get n
+    push 1
+    add
+    set n
+    get v_lo  get v_hi
+    push 9  push 0    // 9 (64-bit)
+    call i64_gt_u    // a > b, unsigned (64-bit)
+    set l3
+    get v_2_lo  get v_2_hi
+    set v_hi  set v_lo
+    get l3
+    branch 0
+  end
+  get n
+  push -1
+  add
+  set l3
+  // hash64.c:26  for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+  get n
+  push -2
+  add
+  set l4
+  get out_
+  set l5
+  loop
+    get l5
+    get l0
+    get l3
+    add
+    load8
+    store8
+    get l3
+    push -1
+    add
+    set l3
+    get l5
+    push 1
+    add
+    set l5
+    get l4
+    push -1
+    add
+    tee l4
+    push -2
+    ne
+    branch 0
+  end
+  // hash64.c:27  out[n] = 0;
+  get out_
+  get n
+  add
+  push 0
+  store8
+  // hash64.c:28  return n;
+  get n
+end
+
+// C: int itoa_check(i64 v)
+//    hash64.c lines 36
+export func hash64_itoa_check -> i32
+  param v_lo
+  param v_hi
+  local n
+  local s
+  local l2
+  local i
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:36  int itoa_check(i64 v) { int n = itoa64(v, buf), s = 0; for (int i = 0; i < n; i++) s +=...
+  block
+    get v_lo  get v_hi
+    call itoa64
+    tee n
+    push 1
+    ge
+    eqz
+    if
+      push 0
+      set s
+      jump 1
+    end
+    push 0
+    set l2
+    push 0
+    set s
+    loop
+      get l2
+      push 1
+      add
+      tee i
+      get l2
+      push 8256
+      add
+      load8
+      push 24
+      shl
+      push 24
+      shr
+      mul
+      get s
+      add
+      set s
+      get i
+      set l2
+      get n
+      get i
+      ne
+      branch 0
+    end
+  end
+  get s
+  get n
+  push 100000
+  mul
+  add
+end
+
+// C: int itoa64(i64 v, char * out)
+//    hash64.c lines 30-33
+func itoa64 -> i32
+  param v_lo
+  param v_hi
+  // hash64.c:30  static int itoa64(i64 v, char* out) {
+  get v_lo  get v_hi
+  push -1  push -1    // -1 (64-bit)
+  call i64_gt_s    // a > b, signed (64-bit)
+  // hash64.c:31  if (v < 0) { out[0] = '-'; return 1 + utoa(0 - (u64)v, out + 1); }
+  eqz
+  if
+    push 0
+    push 45
+    store8 8256
+    push 0  push 0    // 0 (64-bit)
+    get v_lo  get v_hi
+    call i64_sub  call i64_hi    // a - b (64-bit)
+    push 8257
+    call utoa
+    push 1
+    add
+    return
+  end
+  // hash64.c:32  return utoa((u64)v, out);
+  get v_lo  get v_hi
+  push 8256
+  call utoa
+end
+
+// C: u64 roundtrip(u64 v)
+//    hash64.c lines 38
+export func hash64_roundtrip -> i32
+  param v_lo
+  param v_hi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:38  u64 roundtrip(u64 v) { utoa(v, buf); return atou(buf); }
+  get v_lo  get v_hi
+  push 8256
+  call utoa
+  drop
+  call atou  global_get __hi    // a 64-bit result: low, then high
+  global_set __hi    // the high half of the result
+end
+
+// C: u64 atou(const char * s)
+//    hash64.c lines 37
+func atou -> i32
+  local v_lo
+  local v_hi
+  local l1
+  local l2
+  local __ylo
+  local __yhi
+  local __xhi
+  // hash64.c:37  static u64 atou(const char* s) { u64 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 +...
+  push 0  push 0    // 0 (64-bit)
+  set v_hi  set v_lo
+  push 0
+  load8 8256
+  tee l1
+  push -48
+  add
+  push 255
+  and
+  push 9
+  gt_u
+  eqz
+  if
+    push 0  push 0    // 0 (64-bit)
+    set v_hi  set v_lo
+    push 8257
+    set l2
+    loop
+      get v_lo  get v_hi
+      push 10  push 0    // 10 (64-bit)
+      call i64_mul  call i64_hi    // a * b (64-bit)
+      get l1
+      push -48
+      add
+      push 0    // an unsigned 32-bit value widened to 64 bits
+      push 255  push 0    // 255 (64-bit)
+      set __yhi  set __ylo  set __xhi  get __ylo  and  get __xhi  get __yhi  and    // and (64-bit), half by half
+      call i64_add  call i64_hi    // a + b (64-bit)
+      set v_hi  set v_lo
+      get l2
+      load8
+      set l1
+      get l2
+      push 1
+      add
+      set l2
+      get l1
+      push -48
+      add
+      push 255
+      and
+      push 10
+      lt_u
+      branch 0
+    end
+  end
+  get v_lo  get v_hi
+  global_set __hi    // the high half of the result
+end
+
+// C: u64 splitmix(u64 x)
+//    hash64.c lines 40-44
+export func hash64_splitmix -> i32
+  param x_lo
+  param x_hi
+  local __ylo
+  local __yhi
+  local __xhi
+  push 8192  global_set __stack_pointer    // a call from outside: the C stack starts at its top
+  // hash64.c:40  u64 splitmix(u64 x) {
+  get x_lo  get x_hi
+  push 2135587861  push -1640531527    // -7046029254386353131 (64-bit)
+  call i64_add  call i64_hi    // a + b (64-bit)
+  set x_hi  tee x_lo  get x_hi
+  push 30    // the count
+  call i64_shr_u  call i64_hi    // a >> n, unsigned (64-bit)
+  get x_lo  get x_hi
+  set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+  push 484763065  push -1084733587    // -4658895280553007687 (64-bit)
+  call i64_mul  call i64_hi    // a * b (64-bit)
+  set x_hi  tee x_lo  get x_hi
+  push 27    // the count
+  call i64_shr_u  call i64_hi    // a >> n, unsigned (64-bit)
+  get x_lo  get x_hi
+  set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+  push 321982955  push -1798288965    // -7723592293110705685 (64-bit)
+  call i64_mul  call i64_hi    // a * b (64-bit)
+  set x_hi  tee x_lo  get x_hi
+  push 31    // the count
+  call i64_shr_u  call i64_hi    // a >> n, unsigned (64-bit)
+  get x_lo  get x_hi
+  set __yhi  set __ylo  set __xhi  get __ylo  xor  get __xhi  get __yhi  xor    // xor (64-bit), half by half
+  global_set __hi    // the high half of the result
+end
+
+// The module's init calls this for each data block: the block's text is
+// read 4 KB at a time (host_data_read_at) into the spare page and turned
+// into bytes at dst: hex: pairs of hex digits (anything else is passed
+// over); text: each character is its byte, a backslash and two hex
+// digits one byte, line ends are not bytes.
+func __nb_data
+  param blk
+  param dst
+  param n
+  param hex
+  local off
+  local got
+  local i
+  local c
+  local d
+  local v
+  local k
+  block
+    loop
+      get n push 0 le branch 1
+      push __nb_self get blk get off push 65552 push 4096 call host_data_read_at set got
+      get got push 0 le branch 1
+      get off get got add set off
+      push 0 set i
+      block
+        loop
+          get i get got ge branch 1
+          get n push 0 le branch 1
+          push 65552 get i add load8 set c
+          get i push 1 add set i
+          get c call __nb_hexval set d
+          get hex get k or
+          if
+            get d push 0 ge
+            if
+              get v push 4 shl get d or set v
+              get k push 1 add set k
+              get k get hex push 2 mul get hex eqz push 3 mul add eq
+              if
+                get dst get v store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+                push 0 set k
+                push 0 set v
+              end
+            end
+          else
+            get c push 92 eq
+            if
+              push 1 set k
+              push 0 set v
+            else
+              get c push 10 ne
+              if
+                get dst get c store8
+                get dst push 1 add set dst
+                get n push 1 sub set n
+              end
+            end
+          end
+          jump 0
+        end
+      end
+      get got push 4096 lt branch 1
+      jump 0
+    end
+  end
+end
+
+// a hex digit's value, -1 for anything else
+func __nb_hexval -> i32
+  param c
+  get c push 48 ge get c push 57 le and
+  if
+    get c push 48 sub
+    return
+  end
+  get c push 97 ge get c push 102 le and
+  if
+    get c push 87 sub
+    return
+  end
+  get c push 65 ge get c push 70 le and
+  if
+    get c push 55 sub
+    return
+  end
+  push -1
+end
+
+// text: 44 bytes at 8192 (C: const char[44] text; segment .rodata.text), text: \xx is a byte, line ends are not
+// data text
+//| The quick brown fox jumps over the lazy dog\00
+// end text
+
+// state: 8 bytes at 8240 (C: u64 state; segment .data.state), hex
+// data state
+//| 447abfcb 8d403901
+// end state
+
+// The C this module was translated from: hash64.c (block source)
+// data source
+//| /* hash64: 64-bit hashing and numbers to text, as real C does them; the
+//|  * 64-bit maths runs in i64.nb, called through the kernel */
+//| typedef unsigned long long u64;
+//| typedef long long i64;
+//| static const char text[] = "The quick brown fox jumps over the lazy dog";
+//| /* FNV-1a, 64-bit */
+//| static u64 fnv1a(const char* s, int n) {
+//|   u64 h = 14695981039346656037ULL;
+//|   for (int i = 0; i < n; i++) { h ^= (unsigned char)s[i]; h *= 1099511628211ULL; }
+//|   return h;
+//| }
+//| u64 fnv_text(int n) { return fnv1a(text, n < 0 ? 0 : n > 43 ? 43 : n); }
+//| /* xorshift64* */
+//| static u64 state = 88172645463325252ULL;
+//| u64 xs_seed(u64 s) { state = s ? s : 1; return state; }
+//| u64 xs_next(void) {
+//|   state ^= state >> 12; state ^= state << 25; state ^= state >> 27;
+//|   return state * 2685821657736338717ULL;
+//| }
+//| u64 xs_many(int n) { u64 x = 0; for (int i = 0; i < n; i++) x ^= xs_next(); return x; }
+//| /* unsigned long long to decimal text, and back */
+//| static char buf[24];
+//| static int utoa(u64 v, char* out) {
+//|   char tmp[21]; int n = 0;
+//|   do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+//|   for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+//|   out[n] = 0;
+//|   return n;
+//| }
+//| static int itoa64(i64 v, char* out) {
+//|   if (v < 0) { out[0] = '-'; return 1 + utoa(0 - (u64)v, out + 1); }
+//|   return utoa((u64)v, out);
+//| }
+//| /* the text's length and a position-weighted sum over its characters */
+//| int utoa_check(u64 v) { int n = utoa(v, buf), s = 0; for (int i = 0; i < n; i++) s += (buf[i] - '0') * (i + 1); return n * 1000 + s; }
+//| int itoa_check(i64 v) { int n = itoa64(v, buf), s = 0; for (int i = 0; i < n; i++) s += buf[i] * (i + 1); return n * 100000 + s; }
+//| static u64 atou(const char* s) { u64 v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (u64)(*s++ - '0'); return v; }
+//| u64 roundtrip(u64 v) { utoa(v, buf); return atou(buf); }
+//| /* a 64-bit hash of a 64-bit key (splitmix64) */
+//| u64 splitmix(u64 x) {
+//|   x += 0x9E3779B97F4A7C15ULL;
+//|   x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+//|   x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+//|   return x ^ (x >> 31);
+//| }
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: text state source              
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

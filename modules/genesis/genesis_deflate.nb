@@ -1,0 +1,488 @@
+// cas9: 1
+// name: deflate
+// version: 2
+// category: data
+// description: unpacks DEFLATE data (RFC 1951): stored, fixed and dynamic Huffman blocks
+// format: nb
+// decoder: kernel
+// memory: 4
+// init:
+// public: df_inflate df_out_len df_out_byte df_out_block df_adler df_set_in_byte df_init_in
+// host:
+// extern i32 host_mem_copy(i32, i32, i32)
+// extern void bits_init(i32)
+// extern void bits_set_byte(i32, i32)
+// extern i32 bits_read(i32)
+// extern void bits_align()
+// extern i32 bits_eos()
+// extern i32 bits_over()
+// extern void hf_set_len(i32, i32)
+// extern void hf_build(i32, i32, i32)
+// extern i32 hf_decode_sym(i32)
+//
+// The packed bytes are read through the bitstream module, from wherever
+// it stands; the unpacked bytes are kept here.
+//
+//   df_inflate()          unpack blocks up to and including the final
+//                         one. Returns the number of bytes unpacked, or
+//                         a negative number: -1 bad block type, -2 bad
+//                         stored block, -3 bad code, -4 distance before
+//                         the start, -5 more than 229376 bytes, -6 the
+//                         input ended early
+//   df_out_len()          how many bytes are unpacked
+//   df_out_byte(i)        one of them
+//   df_out_block(at, dst, n)  copy n of them, starting at `at`, to
+//                         dst; returns how many (fewer near the end). A
+//                         caller declares it
+//                             // extern i32 df_out_block(i32, out, i32)
+//                         so the kernel copies them back into its own
+//                         memory (up to 4096 a call)
+//   df_adler()            their Adler-32 checksum (RFC 1950)
+//
+// For small inputs given a byte at a time: df_set_in_byte(i, value) for
+// each, then df_init_in(count), then df_inflate().
+//
+// State: 0 number of unpacked bytes.
+
+const ST_LEN 0
+const OUT 4096
+const OUT_MAX 229376
+const BLOCK_MAX 32768
+
+// the order the code-length code lengths are stored in, as letters
+// (A = 0): 16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15
+string CL_ORDER "QRSAIHJGKFLEMDNCOBP"
+
+export func df_out_len -> i32
+  push ST_LEN  load
+end
+
+export func df_out_byte -> i32
+  param i
+  get i  push 0  lt  get i  push ST_LEN  load  ge  or
+  if
+    push 0
+    return
+  end
+  push OUT  get i  add  load8
+end
+
+export func df_out_block -> i32
+  param at
+  param dst
+  param n
+  get at  push 0  lt
+  if
+    push 0  set at
+  end
+  get n  push ST_LEN  load  get at  sub  gt
+  if
+    push ST_LEN  load  get at  sub  set n
+  end
+  get n  push BLOCK_MAX  gt
+  if
+    push BLOCK_MAX  set n
+  end
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  get dst  push OUT  get at  add  get n  call host_mem_copy  drop
+  get n
+end
+
+export func df_adler -> i32
+  local a
+  local b
+  local p
+  local e
+  push 1  set a
+  push OUT  set p
+  push OUT  push ST_LEN  load  add  set e
+  block loop
+    get p  get e  ge  branch 1
+    get a  get p  load8  add  set a
+    get a  push 65521  ge
+    if
+      get a  push 65521  sub  set a
+    end
+    get b  get a  add  set b
+    get b  push 65521  ge
+    if
+      get b  push 65521  sub  set b
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get b  push 16  shl  get a  or
+end
+
+export func df_set_in_byte
+  param i
+  param value
+  get i  get value  call bits_set_byte
+end
+
+export func df_init_in
+  param n
+  get n  call bits_init
+end
+
+// the code lengths of the fixed tables (RFC 1951, section 3.2.6)
+func fixed_tables
+  local i
+  local l
+  block loop
+    get i  push 320  ge  branch 1
+    push 8  set l
+    get i  push 144  ge
+    if
+      push 9  set l
+    end
+    get i  push 256  ge
+    if
+      push 7  set l
+    end
+    get i  push 280  ge
+    if
+      push 8  set l
+    end
+    get i  push 288  ge
+    if
+      push 5  set l
+    end
+    get i  get l  call hf_set_len
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  push 0  push 288  call hf_build
+  push 1  push 288  push 32  call hf_build
+end
+
+// read the tables of a dynamic block; 0 or an error number
+func dynamic_tables -> i32
+  local hlit
+  local hdist
+  local hclen
+  local i
+  local l
+  local sym
+  local prev
+  local rep
+  local total
+  push 5  call bits_read  push 257  add  set hlit
+  push 5  call bits_read  push 1  add  set hdist
+  push 4  call bits_read  push 4  add  set hclen
+  get hlit  push 286  gt  get hdist  push 30  gt  or
+  if
+    push -3
+    return
+  end
+  block loop
+    get i  push 19  ge  branch 1
+    push 0  set l
+    get i  get hclen  lt
+    if
+      push 3  call bits_read  set l
+    end
+    push CL_ORDER  get i  add  load8  push 65  sub  get l  call hf_set_len
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 2  push 0  push 19  call hf_build
+
+  get hlit  get hdist  add  set total
+  push 0  set i
+  block loop
+    get i  get total  ge  branch 1
+    push 2  call hf_decode_sym  set sym
+    get sym  push 0  lt
+    if
+      push -3
+      return
+    end
+    get sym  push 16  lt
+    if
+      get i  get sym  call hf_set_len
+      get sym  set prev
+      get i  push 1  add  set i
+    else
+      push 0  set l
+      get sym  push 16  eq
+      if
+        get i  eqz
+        if
+          push -3
+          return
+        end
+        get prev  set l
+        push 2  call bits_read  push 3  add  set rep
+      else
+        get sym  push 17  eq
+        if
+          push 3  call bits_read  push 3  add  set rep
+        else
+          push 7  call bits_read  push 11  add  set rep
+        end
+        push 0  set prev
+      end
+      get i  get rep  add  get total  gt
+      if
+        push -3
+        return
+      end
+      block loop
+        get rep  eqz  branch 1
+        get i  get l  call hf_set_len
+        get i  push 1  add  set i
+        get rep  push 1  sub  set rep
+        jump 0
+      end end
+    end
+    jump 0
+  end end
+  push 0  push 0  get hlit  call hf_build
+  push 1  get hlit  get hdist  call hf_build
+  push 0
+end
+
+// unpack one block with the tables that are built; 0 or an error number
+func coded_block -> i32
+  local sym
+  local n
+  local len
+  local dist
+  local extra
+  local p
+  local q
+  local e
+  push ST_LEN  load  set n
+  block loop
+    push 0  call hf_decode_sym  set sym
+    get sym  push 0  lt
+    if
+      push -3
+      return
+    end
+    get sym  push 256  lt
+    if
+      get n  push OUT_MAX  ge
+      if
+        push -5
+        return
+      end
+      push OUT  get n  add  get sym  store8
+      get n  push 1  add  set n
+      jump 1
+    end
+    get sym  push 256  eq  branch 1
+    // a length and a distance: copy bytes already unpacked
+    get sym  push 257  sub  set sym
+    get sym  push 28  gt
+    if
+      push -3
+      return
+    end
+    get sym  push 8  lt
+    if
+      get sym  push 3  add  set len
+    else
+      get sym  push 28  eq
+      if
+        push 258  set len
+      else
+        get sym  push 4  sub  push 2  shr_u  set extra
+        get sym  push 3  and  push 4  add  get extra  shl  push 3  add
+        get extra  call bits_read  add  set len
+      end
+    end
+    push 1  call hf_decode_sym  set sym
+    get sym  push 0  lt  get sym  push 29  gt  or
+    if
+      push -3
+      return
+    end
+    get sym  push 4  lt
+    if
+      get sym  push 1  add  set dist
+    else
+      get sym  push 1  shr_u  push 1  sub  set extra
+      get sym  push 1  and  push 2  add  get extra  shl  push 1  add
+      get extra  call bits_read  add  set dist
+    end
+    get dist  get n  gt
+    if
+      push -4
+      return
+    end
+    get n  get len  add  push OUT_MAX  gt
+    if
+      push -5
+      return
+    end
+    push OUT  get n  add  set p
+    get p  get dist  sub  set q
+    get p  get len  add  set e
+    block loop
+      get p  get e  ge  branch 1
+      get p  get q  load8  store8
+      get p  push 1  add  set p
+      get q  push 1  add  set q
+      jump 0
+    end end
+    get n  get len  add  set n
+    // input that ends inside a block would otherwise never finish
+    call bits_eos
+    if
+      push ST_LEN  get n  store
+      push -6
+      return
+    end
+    jump 0
+  end end
+  push ST_LEN  get n  store
+  push 0
+end
+
+func stored_block -> i32
+  local len
+  local n
+  call bits_align
+  push 16  call bits_read  set len
+  push 16  call bits_read  push 65535  xor  get len  ne
+  if
+    push -2
+    return
+  end
+  push ST_LEN  load  set n
+  get n  get len  add  push OUT_MAX  gt
+  if
+    push -5
+    return
+  end
+  block loop
+    get len  eqz  branch 1
+    push OUT  get n  add  push 8  call bits_read  store8
+    get n  push 1  add  set n
+    get len  push 1  sub  set len
+    jump 0
+  end end
+  push ST_LEN  get n  store
+  push 0
+end
+
+export func df_inflate -> i32
+  local final
+  local type
+  local r
+  push ST_LEN  push 0  store
+  block loop
+    get final  branch 1
+    call bits_eos
+    if
+      push -6
+      return
+    end
+    push 1  call bits_read  set final
+    push 2  call bits_read  set type
+    get type  push 3  eq
+    if
+      push -1
+      return
+    end
+    get type  eqz
+    if
+      call stored_block  set r
+    else
+      get type  push 1  eq
+      if
+        call fixed_tables
+        push 0  set r
+      else
+        call dynamic_tables  set r
+      end
+      get r  eqz
+      if
+        call coded_block  set r
+      end
+    end
+    get r
+    if
+      get r
+      return
+    end
+    jump 0
+  end end
+  call bits_over
+  if
+    push -6
+    return
+  end
+  push ST_LEN  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

@@ -1,0 +1,375 @@
+// cas9: 1
+// name: tasks
+// version: 1
+// category: system
+// description: loaded modules: list and unload
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: tasks_tick
+// key: tasks_key
+// click: tasks_click
+// public: tasks_tick tasks_key tasks_click
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_kfn_count(i32)
+// extern i32 host_mod_unload(i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 list_tap(i32, i32, i32)
+// extern i32 confirm_line(out, i32)
+// extern i32 confirm_key(i32)
+// extern i32 confirm_tap(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// Lists every module registered in the kernel with the number of
+// functions it exports. The list is the list module's (Up/Down, Home/
+// End, pages; a click chooses): every module is written, the chosen one
+// `[> name]`, and winedit keeps it in view. u (or [ Unload ]) asks
+// "Unload NAME?" with the confirm module's [ Yes ] [ No ] (y / n, Enter
+// / Esc, or u again, answer); any other key cancels.
+// The kernel refuses a module whose own header says `unload: no` (the
+// ones the session needs) and its own host services, and the second
+// line says so.
+//
+// Each module is a button, the selected one `[> name]`, and under the
+// heading an Unload button does what u does (winedit draws a line
+// starting with `[` as buttons, `button_rows` text rows tall; the person,
+// 2026-11-30: "any selection becomes a button"). A click on a module
+// selects it.
+//
+// The rows are written into the working block ~list, which the footer
+// asks to be shown. This module draws nothing itself.
+//
+// State (one word each):
+//   0 selected row   8 set while it asks whether to unload
+
+const SEL 0
+const PEND 8
+const MSG 128
+const NAME 320
+const OUT 1024
+const OUT_MAX 30000
+
+string SELF "tasks"
+string BLOCK "~list"
+string HEAD " modules   Up/Down select   u unload"
+string M_ASK "Unload "
+string M_ASK2 "?"
+string B_UNLOAD "[ Unload ]"
+string T_FNS " functions"
+string M_DONE " unloaded"
+string M_KEEP " is needed and stays loaded"
+string M_HOST " is part of the kernel"
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// write n in decimal at addr; returns the address after the last digit
+func putnum -> i32
+  param addr
+  param n
+  local div
+  local started
+  local d
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  push 0  ne  get started  or  get div  push 1  eq  or
+    if
+      get addr  get d  push 48  add  store8
+      get addr  push 1  add  set addr
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+  get addr
+end
+
+// the selection, kept inside 0 .. n-1
+func clamp_sel -> i32
+  param n
+  local s
+  push SEL  load  set s
+  get s  get n  ge
+  if
+    get n  push 1  sub  set s
+  end
+  get s  push 0  lt
+  if
+    push 0  set s
+  end
+  push SEL  get s  store
+  get s
+end
+
+// Called before each paint.
+export func tasks_tick
+  local n
+  local sel
+  local i
+  local p
+  local l
+  local c
+  call host_kmod_count  set n
+  get n  call clamp_sel  set sel
+
+  push OUT  get n  call putnum  set p
+  get p  push HEAD  call scpy  get p  add  set p
+  get p  push 10  store8
+  get p  push 1  add  set p
+  get p  push B_UNLOAD  call scpy  get p  add  set p
+  get p  push 10  store8
+  get p  push 1  add  set p
+  get p  push MSG  call scpy  get p  add  set p
+  // asking: the answer row under the question (the confirm module's)
+  push PEND  load
+  if
+    get p  push 10  store8
+    get p  push 1  add  set p
+    get p  push 200  call confirm_line  push 0  call imax  get p  add  set p
+  end
+
+  // every module (the window scrolls; winedit keeps [> name] in view)
+  block loop
+    get i  get n  ge  branch 1
+    get p  push OUT  sub  push OUT_MAX  ge  branch 1
+    get p  push 10  store8
+    get p  push 1  add  set p
+    // [name] (the selected one [> name]), then its function count
+    get p  push 91  store8
+    get p  push 1  add  set p
+    get i  get sel  eq
+    if
+      get p  push 62  store8
+      get p  push 1  add  push 32  store8
+      get p  push 2  add  set p
+    end
+    get i  push NAME  push 40  call host_kmod_name  set l
+    get l  push 0  lt
+    if
+      push 0  set l
+    end
+    push NAME  get l  add  push 0  store8
+    get p  push NAME  call scpy  get p  add  set p
+    get p  push 93  store8
+    get p  push 1  add  push 32  store8
+    get p  push 2  add  push 32  store8
+    get p  push 3  add  set p
+    push NAME  call host_kfn_count  set c
+    get c  push 0  lt
+    if
+      push 0  set c
+    end
+    get p  get c  call putnum  set p
+    get p  push T_FNS  call scpy  get p  add  set p
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SELF  push BLOCK  push OUT  get p  push OUT  sub  call host_data_write  drop
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+// A click: line 1 is the Unload button; while it asks, line 3 is the
+// answer row; a module's button (the lines after) selects it.
+export func tasks_click
+  param col
+  param row
+  local r
+  get row  push 1  eq
+  if
+    push 117  call tasks_key  drop
+    return
+  end
+  push PEND  load  get row  push 3  eq  and
+  if
+    get col  call confirm_tap  call answer
+    return
+  end
+  get row  push 3  push PEND  load  add  call host_kmod_count  call list_tap  set r
+  get r  push 0  ge
+  if
+    push PEND  push 0  store
+    push MSG  push 0  store8
+    push SEL  get r  store
+  end
+end
+
+// the answer to "Unload NAME?": 1 unloads it, 0 not, -1 none yet
+func answer
+  param a
+  get a  push 0  lt
+  if
+    return
+  end
+  get a
+  if
+    push 117  call tasks_key  drop
+    return
+  end
+  push PEND  push 0  store
+  push MSG  push 0  store8
+end
+
+// The list's keys (the list module's) move the selection; u asks
+// whether to unload it, and u again (or y, Enter: the confirm module's
+// keys) unloads it.
+export func tasks_key -> i32
+  param ch
+  local n
+  local sel
+  local l
+  local rc
+  local m
+  local r
+  call host_kmod_count  set n
+  get n  call clamp_sel  set sel
+  push PEND  load  get ch  push 117  ne  and
+  if
+    get ch  call confirm_key  set r
+    get r  push 1  eq
+    if
+      push 117  set ch
+    else
+      push PEND  push 0  store
+      push MSG  push 0  store8
+      get r  push 0  ge
+      if
+        push 1  return
+      end
+    end
+  end
+  get ch  push 117  ne
+  if
+    push PEND  push 0  store
+    push MSG  push 0  store8
+    get sel  get n  get ch  call list_key  set r
+    get r  push 0  ge
+    if
+      push SEL  get r  store
+    end
+    push 1  return
+  end
+
+  get sel  push NAME  push 40  call host_kmod_name  set l
+  get l  push 0  le
+  if
+    push 1  return
+  end
+  push NAME  get l  add  push 0  store8
+  push PEND  load  eqz
+  if
+    push PEND  push 1  store
+    push MSG  push M_ASK  call scpy  push MSG  add  set l
+    get l  push NAME  call scpy  get l  add  push M_ASK2  call scpy  drop
+    push 1  return
+  end
+
+  push PEND  push 0  store
+  // the name goes into the message first: after the unload it is gone
+  push MSG  push NAME  call scpy  drop
+  push NAME  call host_mod_unload  set rc
+  push M_HOST  set m
+  get rc  eqz
+  if
+    push M_DONE  set m
+  end
+  get rc  push -1  eq
+  if
+    push M_KEEP  set m
+  end
+  push MSG  get l  add  get m  call scpy  drop
+  call host_kmod_count  call clamp_sel  drop
+  push 1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 180                               
+// y: 60                                
+// w: 420                               
+// h: 260                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~list                     
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

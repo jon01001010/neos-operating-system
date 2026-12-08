@@ -1,0 +1,23 @@
+export func nest -> i32
+  param a
+  param p
+  param q
+  get a
+  get p
+  if
+  get q
+  if
+  push 1
+  add
+  else
+  push 2
+  add
+  end
+  else
+  push 3
+  add
+  end
+  push 10
+  add
+  return
+end

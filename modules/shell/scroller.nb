@@ -1,0 +1,1165 @@
+// cas9: 1
+// name: scroller
+// version: 1
+// category: service
+// description: scrolls every window, both ways, and draws its scrollbars
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: scroller_open scroller_area scroller_content scroller_show scroller_show_row scroller_by scroller_to scroller_page scroller_home scroller_end scroller_x scroller_y scroller_view_w scroller_view_h scroller_max_y scroller_max_x scroller_draw scroller_hit scroller_grab scroller_drag scroller_drop scroller_touch scroller_pan scroller_part scroller_at
+// host:
+// extern i32 button_touch()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern i32 host_cas10_has(i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+//
+// Scrolling for every window is kept here and nowhere else. The desktop
+// gives each window a slot (its window number) and tells this module the
+// window's content area; the module that draws the content says how
+// large what it drew is; this module keeps, for each slot, the offset in
+// both directions, always within [0, content - visible] (0 when the
+// content fits), and draws the scrollbars.
+//
+// FOR EACH SLOT:
+//   scroller_open(name, s, flags)    a window opens on module `name`:
+//                                    flags 1 its offset is kept in the
+//                                    module's footer (scroll_x, scroll_y)
+//                                    and restored from it; flags 2 it may
+//                                    follow the end (see below)
+//   scroller_area(s, x, y, w, h)     the content area, before each paint
+//   scroller_view_w(s), _view_h(s)   the part of it the content may use:
+//                                    narrower by the bar when a bar shows
+//   scroller_x(s), scroller_y(s)     the offsets to draw the content at
+//   scroller_content(s, w, h)        after the paint: how large the
+//                                    content is, in pixels. 1 if what is
+//                                    visible changed (a bar came or went,
+//                                    or the offset moved): paint again
+//   scroller_show(s, top, bottom)    the drawer asks for rows top..bottom
+//                                    of its content to be brought into
+//                                    view (a selection, a cursor); done
+//                                    at the next scroller_content
+//   scroller_by(s, dx, dy)           scroll by an amount; 1 if it moved
+//   scroller_to(s, x, y)             scroll to a place
+//   scroller_page(s, axis, dir)      a page up (dir -1) or down (1);
+//                                    axis 1 is left/right
+//   scroller_home(s), _end(s)        to the top, to the end
+//   scroller_draw(s)                 the bars, in the area last given
+//   scroller_hit(s, x, y)            what of the bars is at (x, y):
+//                                    0 none, 1 the vertical track above
+//                                    the thumb, 2 its thumb, 3 the track
+//                                    below; 4 the horizontal track left
+//                                    of the thumb, 5 its thumb, 6 right
+//                                    of it; 7 the corner between them
+//   scroller_grab(s, x, y)           the left button pressed on a thumb
+//   scroller_drag(s, x, y)           the pointer moved while it is held
+//   scroller_drop(s)                 let go: the offset is saved
+//   scroller_touch(s, x, y)          a finger came down at (x, y)
+//   scroller_pan(s, x, y)            the finger is at (x, y) now: the
+//                                    content moves with it, 1:1, from
+//                                    where it came down (1 if it moved);
+//                                    nothing is saved until scroller_drop
+//
+//   scroller_part(s, x, y, w, h)     a second scrolled part of window s
+//                                    (a side panel): its slot (s + 16),
+//                                    opened on first use, its area set
+//                                    as scroller_area; then the drawer
+//                                    uses scroller_y / _content / _draw
+//                                    with that slot, as for a window
+//   scroller_at(s, x, y)             the slot to scroll for a finger, the
+//                                    wheel or a bar at (x, y) in window
+//                                    s: its part if (x, y) is in it, else s
+//
+// THE FINGER (touch screens). Scrolling is done here, for every window;
+// no module scrolls, snaps or redraws its own content for a scroll. The
+// desktop says where the finger came down and where it is; the offset is
+// worked out from where it came down (not added up move by move, so a
+// frame that is late loses nothing), and it is saved once, when the
+// finger lifts: a footer changed on every move made the whole screen
+// paint again each frame. At either end the content stops and the place
+// the finger holds starts there, so moving back moves it at once.
+//
+// FOLLOWING THE END. A window whose content grows at the bottom (the
+// terminal, a log) stays at the end as content arrives, unless the user
+// scrolled up; scrolling back to the end follows again. A module asks for
+// it with `follow_end: 1` in its footer. Without that line, a module
+// whose view is `text NAME`, or `show NAME` with `cursor: 1`, follows.
+// While a window follows, its scroll_y is not saved.
+//
+// FROM THE SHOWN MODULE'S FOOTER (defaults in cas10.nb):
+//   scrollbar          width of the bars in pixels; 0 hides them (the
+//                      content still scrolls)
+//   scrollbar_color    the track, r g b
+//   scrollbar_thumb    the thumb, r g b
+//   grip               frame's resize corner: the bars stop short of it
+//   follow_end         see above
+//   touch_bar          0: no bars while the pointer is a finger (they
+//                      come back with a mouse); 1 keeps them
+//   whole_rows         1 (unless set 0): scrolling to a line shows whole
+//                      lines at the top, never one cut in half
+//   scroll_x, scroll_y where the window is scrolled, saved
+
+const SLOTS 1024
+const SLOT_SZ 160
+const MAX_SLOTS 32
+const NAME_MAX 31
+
+const SL_AX 32
+const SL_AY 36
+const SL_AW 40
+const SL_AH 44
+const SL_CW 48
+const SL_CH 52
+const SL_OX 56
+const SL_OY 60
+const SL_IW 64
+const SL_IH 68
+const SL_BARS 72
+const SL_BW 76
+const SL_FLAGS 80
+const SL_FOLLOW 84
+const SL_PEND 88
+const SL_GRAB 92
+const SL_GOFF 96
+const SL_STOP 100
+const SL_SBOT 104
+const SL_SREQ 108
+const SL_GRIP 112
+const SL_USED 116
+const SL_SRH 120
+// the finger: where it came down (or last held an end) and the offsets then
+const SL_FAX 124
+const SL_FAY 128
+const SL_FOX 132
+const SL_FOY 136
+// a window's second part (a panel) is slot s + PART
+const PART 16
+
+// what geom() works out for one bar
+const G_START 16
+const G_LEN 20
+const G_T 24
+const G_POS 28
+const G_CROSS 32
+const G_MAX 36
+const VALB 64
+
+string P_BAR "scrollbar"
+string P_BARCOL "scrollbar_color"
+string P_THUMB "scrollbar_thumb"
+string P_GRIP "grip"
+string P_FOLLOW "follow_end"
+string P_SX "scroll_x"
+string P_SY "scroll_y"
+string P_VIEW "view"
+string P_CURSOR "cursor"
+string P_ROWS "whole_rows"
+string P_TBAR "touch_bar"
+string V_TEXT "text "
+string V_SHOW "show "
+
+// ── helpers ──────────────────────────────────────────────────────────
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+func starts -> i32
+  param s
+  param p
+  local i
+  local c
+  local r
+  push 1  set r
+  block loop
+    get p  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  get s  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// the slot's address, or 0 if s is not a slot that was opened
+func slot -> i32
+  param s
+  local p
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    push 0  return
+  end
+  push SLOTS  get s  push SLOT_SZ  mul  add  set p
+  get p  push SL_USED  add  load  eqz
+  if
+    push 0  return
+  end
+  get p
+end
+
+func fld -> i32
+  param p
+  param f
+  get p  get f  add  load
+end
+
+func put
+  param p
+  param f
+  param v
+  get p  get f  add  get v  store
+end
+
+// the furthest the content can be scrolled down, and right
+// the furthest down; a window kept to whole rows (scroller_show_row and
+// `whole_rows`) may go past the end by less than a row, so that at the
+// end too the top line is whole
+func max_y -> i32
+  param p
+  local m
+  local rh
+  local d
+  get p  push SL_CH  call fld  get p  push SL_IH  call fld  sub  push 0  call imax  set m
+  get p  push SL_SRH  call fld  set rh
+  get m  push 0  gt  get rh  push 0  gt  and  get p  push P_ROWS  push 0  push 1  call host_cas10_num  and
+  if
+    get p  push SL_STOP  call fld  get m  sub  get rh  mod  set d
+    get d  push 0  lt
+    if
+      get d  get rh  add  set d
+    end
+    get m  get d  add  set m
+  end
+  get m
+end
+
+func max_x -> i32
+  param p
+  get p  push SL_CW  call fld  get p  push SL_IW  call fld  sub  push 0  call imax
+end
+
+// which bars show, and what is left for the content
+func layout
+  param p
+  local bw
+  local g
+  local aw
+  local ah
+  local v
+  local h
+  get p  push P_BAR  push 0  push 8  call host_cas10_num  push 0  call imax  push 48  call imin  set bw
+  // on a touch screen the bars go, as the pointer does (the person,
+  // 2026-11-30): scrolling stays, with the finger; `touch_bar: 1` keeps them
+  call button_touch  get p  push P_TBAR  push 0  push 0  call host_cas10_num  eqz  and
+  if
+    push 0  set bw
+  end
+  get p  push P_GRIP  push 0  push 14  call host_cas10_num  push 0  call imax  push 32  call imin  set g
+  get p  push SL_BW  get bw  call put
+  get p  push SL_GRIP  get g  call put
+  get p  push SL_AW  call fld  set aw
+  get p  push SL_AH  call fld  set ah
+  get p  push SL_CH  call fld  get ah  gt  set v
+  get p  push SL_CW  call fld  get aw  get v  get bw  mul  sub  gt  set h
+  get h  get v  eqz  and
+  if
+    get p  push SL_CH  call fld  get ah  get bw  sub  gt  set v
+  end
+  get p  push SL_BARS  get v  get h  push 1  shl  or  call put
+  get p  push SL_IW  get aw  get v  get bw  mul  sub  push 0  call imax  call put
+  get p  push SL_IH  get ah  get h  get bw  mul  sub  push 0  call imax  call put
+end
+
+// keep the offsets within the content; a following window is at the end
+func clamp
+  param p
+  get p  push SL_PEND  call fld
+  if
+    return
+  end
+  get p  push SL_FOLLOW  call fld
+  if
+    get p  push SL_OY  get p  call max_y  call put
+  end
+  get p  push SL_OY  get p  push SL_OY  call fld  get p  call max_y  call imin  push 0  call imax  call put
+  get p  push SL_OX  get p  push SL_OX  call fld  get p  call max_x  call imin  push 0  call imax  call put
+end
+
+// the offsets go into the module's footer (not scroll_y while following)
+func save
+  param p
+  get p  push SL_FLAGS  call fld  push 1  and  eqz
+  if
+    return
+  end
+  get p  push P_SX  get p  push SL_OX  call fld  call host_cas10_set
+  get p  push SL_FOLLOW  call fld  eqz
+  if
+    get p  push P_SY  get p  push SL_OY  call fld  call host_cas10_set
+  end
+end
+
+// scroll to (x, y); 1 if the offset changed. A window that may follow
+// the end follows it again once it is there, and stops when it is not.
+func move_to -> i32
+  param p
+  param x
+  param y
+  param keep
+  local r
+  get p  push SL_PEND  call fld
+  if
+    push 0  return
+  end
+  get x  get p  call max_x  call imin  push 0  call imax  set x
+  get y  get p  call max_y  call imin  push 0  call imax  set y
+  get p  push SL_FLAGS  call fld  push 2  and
+  if
+    get p  push SL_FOLLOW  get y  get p  call max_y  ge  call put
+  end
+  get x  get p  push SL_OX  call fld  ne  get y  get p  push SL_OY  call fld  ne  or  set r
+  get p  push SL_OX  get x  call put
+  get p  push SL_OY  get y  call put
+  get r  get keep  and
+  if
+    get p  call save
+  end
+  get r
+end
+
+// ── a window opens ───────────────────────────────────────────────────
+export func scroller_open
+  param name
+  param s
+  param flags
+  local p
+  local i
+  local f
+  get s  push 0  lt  get s  push MAX_SLOTS  ge  or
+  if
+    return
+  end
+  push SLOTS  get s  push SLOT_SZ  mul  add  set p
+  // a new window: its old panel part (if any) is gone too
+  get s  push PART  lt
+  if
+    get p  push PART  push SLOT_SZ  mul  add  push SL_USED  push 0  call put
+  end
+  push 0  set i
+  block loop
+    get i  push SLOT_SZ  ge  branch 1
+    get p  get i  add  push 0  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push NAME_MAX  ge  branch 1
+    get name  get i  add  load8  eqz  branch 1
+    get p  get i  add  get name  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  push SL_USED  push 1  call put
+  get p  push SL_PEND  push 1  call put
+  // following the end: asked for in the footer (1 yes, 0 no), or, when
+  // it says `auto` (no number), a typing view
+  get flags  push 2  and
+  if
+    get p  push P_FOLLOW  push 0  push -1  call host_cas10_num  set f
+    get f  push 0  ge
+    if
+      get f  push 0  ne  set f
+    else
+      push 0  set f
+      push VALB  push 0  store8
+      get p  push P_VIEW  push VALB  push 40  call host_cas10_str  drop
+      push VALB  push V_TEXT  call starts  set f
+      push VALB  push V_SHOW  call starts
+      get p  push P_CURSOR  push 0  push 0  call host_cas10_num  push 1  eq  and
+      if
+        push 1  set f
+      end
+    end
+  end
+  get f
+  if
+    get flags  push 2  or  set flags
+  else
+    get flags  push -3  and  set flags
+  end
+  get p  push SL_FLAGS  get flags  call put
+  get p  push SL_FOLLOW  get f  call put
+  get flags  push 1  and
+  if
+    get p  push SL_OX  get p  push P_SX  push 0  push 0  call host_cas10_num  call put
+    get p  push SL_OY  get p  push P_SY  push 0  push 0  call host_cas10_num  call put
+  end
+end
+
+// the content area, before each paint
+export func scroller_area
+  param s
+  param x
+  param y
+  param w
+  param h
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  push SL_AX  get x  call put
+  get p  push SL_AY  get y  call put
+  get p  push SL_AW  get w  push 0  call imax  call put
+  get p  push SL_AH  get h  push 0  call imax  call put
+  get p  call layout
+  get p  call clamp
+end
+
+export func scroller_part -> i32
+  param s
+  param x
+  param y
+  param w
+  param h
+  local p
+  local q
+  local i
+  get s  call slot  set p
+  get p  eqz  get s  push PART  ge  or
+  if
+    push -1  return
+  end
+  get p  push PART  push SLOT_SZ  mul  add  set q
+  get q  push SL_USED  call fld  eqz
+  if
+    push 0  set i
+    block loop
+      get i  push SLOT_SZ  ge  branch 1
+      get q  get i  add  push 0  store
+      get i  push 4  add  set i
+      jump 0
+    end end
+    // the same module's name: its footer's scrollbar and touch keys
+    push 0  set i
+    block loop
+      get i  push NAME_MAX  ge  branch 1
+      get q  get i  add  get p  get i  add  load8  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get q  push SL_USED  push 1  call put
+    get q  push SL_PEND  push 1  call put
+  end
+  get s  push PART  add  get x  get y  get w  get h  call scroller_area
+  get s  push PART  add
+end
+
+export func scroller_at -> i32
+  param s
+  param x
+  param y
+  local q
+  get s  push 0  lt  get s  push PART  ge  or
+  if
+    get s  return
+  end
+  get s  push PART  add  call slot  set q
+  get q  eqz
+  if
+    get s  return
+  end
+  get x  get q  push SL_AX  call fld  ge
+  get x  get q  push SL_AX  call fld  get q  push SL_AW  call fld  add  lt  and
+  get y  get q  push SL_AY  call fld  ge  and
+  get y  get q  push SL_AY  call fld  get q  push SL_AH  call fld  add  lt  and
+  if
+    get s  push PART  add  return
+  end
+  get s
+end
+
+// how large the content just drawn is; 1 if it must be drawn again
+export func scroller_content -> i32
+  param s
+  param w
+  param h
+  local p
+  local iw
+  local ih
+  local ox
+  local oy
+  local t
+  local b
+  local rh
+  local n
+  local ny
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_IW  call fld  set iw
+  get p  push SL_IH  call fld  set ih
+  get p  push SL_OX  call fld  set ox
+  get p  push SL_OY  call fld  set oy
+  get p  push SL_CW  get w  push 0  call imax  call put
+  get p  push SL_CH  get h  push 0  call imax  call put
+  get p  call layout
+  get p  push SL_PEND  push 0  call put
+  get p  call clamp
+  // a part of the content the drawer wants in view
+  get p  push SL_SREQ  call fld
+  if
+    get p  push SL_SREQ  push 0  call put
+    get p  push SL_STOP  call fld  set t
+    get p  push SL_SBOT  call fld  set b
+    get t  get p  push SL_OY  call fld  lt
+    if
+      get p  get p  push SL_OX  call fld  get t  push 1  call move_to  drop
+    else
+      get b  get p  push SL_OY  call fld  get p  push SL_IH  call fld  add  gt
+      if
+        get b  get p  push SL_IH  call fld  sub  get t  call imin  set ny
+        // whole rows (the window's footer `whole_rows`, 1 unless 0): the
+        // row asked for is a line (t..b); as many lines as fit end with
+        // it, so the top line is never cut in half
+        get p  push SL_SRH  call fld  set rh
+        get rh  push 0  gt  get p  push P_ROWS  push 0  push 1  call host_cas10_num  and
+        if
+          get p  push SL_IH  call fld  get rh  div  set n
+          get n  push 0  gt
+          if
+            get t  get n  push 1  sub  get rh  mul  sub  set ny
+          end
+        end
+        get p  get p  push SL_OX  call fld  get ny  push 1  call move_to  drop
+      else
+        // in view already (following the end puts it there): the top
+        // moved to a line's edge, down if the content allows, else up,
+        // as long as the line asked for stays in view
+        get p  push SL_SRH  call fld  set rh
+        get rh  push 0  gt  get p  push P_ROWS  push 0  push 1  call host_cas10_num  and
+        if
+          get p  push SL_OY  call fld  set ny
+          get t  get ny  sub  get rh  mod  set n
+          get n  push 0  gt
+          if
+            get ny  get n  add  get p  call max_y  le
+            if
+              get ny  get n  add  set ny
+            else
+              get ny  get rh  get n  sub  sub  set ny
+              get ny  push 0  lt  get b  get ny  get p  push SL_IH  call fld  add  gt  or
+              if
+                get p  push SL_OY  call fld  set ny
+              end
+            end
+            get p  get p  push SL_OX  call fld  get ny  push 1  call move_to  drop
+          end
+        end
+      end
+    end
+  end
+  get iw  get p  push SL_IW  call fld  ne
+  get ih  get p  push SL_IH  call fld  ne  or
+  get ox  get p  push SL_OX  call fld  ne  or
+  get oy  get p  push SL_OY  call fld  ne  or
+end
+
+export func scroller_show
+  param s
+  param top
+  param bottom
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  push SL_STOP  get top  call put
+  get p  push SL_SBOT  get bottom  call put
+  get p  push SL_SRH  push 0  call put
+  get p  push SL_SREQ  push 1  call put
+end
+
+// one line of text, row_h tall from top, brought into view; with the
+// window's `whole_rows` (1 unless 0) the lines at the top are whole
+export func scroller_show_row
+  param s
+  param top
+  param row_h
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  push SL_STOP  get top  call put
+  get p  push SL_SBOT  get top  get row_h  add  call put
+  get p  push SL_SRH  get row_h  call put
+  get p  push SL_SREQ  push 1  call put
+end
+
+export func scroller_by -> i32
+  param s
+  param dx
+  param dy
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  get p  push SL_OX  call fld  get dx  add  get p  push SL_OY  call fld  get dy  add  push 1  call move_to
+end
+
+export func scroller_to -> i32
+  param s
+  param x
+  param y
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  get x  get y  push 1  call move_to
+end
+
+// a page, less a line of 16 pixels so the reader keeps their place
+export func scroller_page -> i32
+  param s
+  param axis
+  param dir
+  local p
+  local d
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get axis
+  if
+    get p  push SL_IW  call fld  push 16  sub  push 16  call imax  get dir  mul  set d
+    get s  get d  push 0  call scroller_by  return
+  end
+  get p  push SL_IH  call fld  push 16  sub  push 16  call imax  get dir  mul  set d
+  get s  push 0  get d  call scroller_by
+end
+
+export func scroller_home -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  get p  push SL_OX  call fld  push 0  push 1  call move_to
+end
+
+export func scroller_end -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  get p  push SL_OX  call fld  get p  call max_y  push 1  call move_to
+end
+
+export func scroller_x -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_OX  call fld
+end
+
+export func scroller_y -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_OY  call fld
+end
+
+// how far the window can scroll down (0: everything fits, or no window)
+export func scroller_max_y -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  call max_y
+end
+
+export func scroller_max_x -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  call max_x
+end
+
+export func scroller_view_w -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_IW  call fld
+end
+
+export func scroller_view_h -> i32
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_IH  call fld
+end
+
+// ── the bars ─────────────────────────────────────────────────────────
+// Where one bar is (axis 0 vertical, 1 horizontal): G_START the track's
+// first pixel along the bar, G_LEN its length, G_T the thumb's length,
+// G_POS the thumb's offset in the track, G_CROSS the bar's other
+// coordinate, G_MAX how far the content scrolls that way. 0 if that bar
+// does not show.
+func geom -> i32
+  param p
+  param axis
+  local bw
+  local bars
+  local rest
+  local len
+  local vis
+  local con
+  local off
+  local t
+  get p  push SL_BW  call fld  set bw
+  get p  push SL_BARS  call fld  set bars
+  get bw  eqz
+  if
+    push 0  return
+  end
+  get axis
+  if
+    get bars  push 2  and  eqz
+    if
+      push 0  return
+    end
+    // the corner is kept for frame's resize grip, or the other bar
+    get p  push SL_GRIP  call fld  get bars  push 1  and  get bw  mul  call imax  set rest
+    push G_START  get p  push SL_AX  call fld  store
+    push G_CROSS  get p  push SL_AY  call fld  get p  push SL_AH  call fld  add  get bw  sub  store
+    get p  push SL_AW  call fld  get rest  sub  set len
+    get p  push SL_IW  call fld  set vis
+    get p  push SL_CW  call fld  set con
+    get p  push SL_OX  call fld  set off
+    get p  call max_x  set t
+  else
+    get bars  push 1  and  eqz
+    if
+      push 0  return
+    end
+    get p  push SL_GRIP  call fld  get bars  push 1  shr_u  get bw  mul  call imax  set rest
+    push G_START  get p  push SL_AY  call fld  store
+    push G_CROSS  get p  push SL_AX  call fld  get p  push SL_AW  call fld  add  get bw  sub  store
+    get p  push SL_AH  call fld  get rest  sub  set len
+    get p  push SL_IH  call fld  set vis
+    get p  push SL_CH  call fld  set con
+    get p  push SL_OY  call fld  set off
+    get p  call max_y  set t
+  end
+  push G_MAX  get t  store
+  get len  push 4  lt  get con  push 1  lt  or
+  if
+    push 0  return
+  end
+  push G_LEN  get len  store
+  // the thumb is as long as the visible part is of the whole
+  get len  get vis  mul  get con  div  get bw  push 2  mul  push 12  call imax  call imax  get len  call imin  set t
+  push G_T  get t  store
+  push G_POS  push 0  store
+  push G_MAX  load  push 0  gt
+  if
+    push G_POS  get len  get t  sub  get off  mul  push G_MAX  load  div  store
+  end
+  push 1
+end
+
+func fill_from
+  param p
+  param key
+  param r
+  param g
+  param b
+  get p  get key  push 0  get r  call host_cas10_num
+  get p  get key  push 1  get g  call host_cas10_num
+  get p  get key  push 2  get b  call host_cas10_num
+  call host_draw_fill
+end
+
+func bar_draw
+  param p
+  param axis
+  local bw
+  local rd
+  get p  get axis  call geom  eqz
+  if
+    return
+  end
+  get p  push SL_BW  call fld  set bw
+  get bw  push 2  div  set rd
+  get p  push P_BARCOL  push 30  push 34  push 46  call fill_from
+  get axis
+  if
+    push G_START  load  push G_CROSS  load  push G_LEN  load  get bw  call host_draw_rect
+  else
+    push G_CROSS  load  push G_START  load  get bw  push G_LEN  load  call host_draw_rect
+  end
+  get p  push P_THUMB  push 110  push 118  push 146  call fill_from
+  get bw  push 4  ge
+  if
+    // inset by a pixel, with round ends
+    get axis
+    if
+      push G_START  load  push G_POS  load  add  push 1  add  push G_CROSS  load  push 1  add
+      push G_T  load  push 2  sub  get bw  push 2  sub  get rd  call host_draw_rrect
+    else
+      push G_CROSS  load  push 1  add  push G_START  load  push G_POS  load  add  push 1  add
+      get bw  push 2  sub  push G_T  load  push 2  sub  get rd  call host_draw_rrect
+    end
+  else
+    get axis
+    if
+      push G_START  load  push G_POS  load  add  push G_CROSS  load  push G_T  load  get bw  call host_draw_rect
+    else
+      push G_CROSS  load  push G_START  load  push G_POS  load  add  get bw  push G_T  load  call host_draw_rect
+    end
+  end
+end
+
+export func scroller_draw
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  push 0  call bar_draw
+  get p  push 1  call bar_draw
+end
+
+// what of the bars is at (x, y); see the list at the top
+export func scroller_hit -> i32
+  param s
+  param x
+  param y
+  local p
+  local bw
+  local a
+  local b
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_BW  call fld  set bw
+  // the vertical bar
+  get p  push 0  call geom
+  if
+    get x  push G_CROSS  load  ge  get x  push G_CROSS  load  get bw  add  lt  and
+    if
+      get y  push G_START  load  sub  set a
+      get a  push 0  ge  get a  push G_LEN  load  lt  and
+      if
+        get a  push G_POS  load  lt
+        if
+          push 1  return
+        end
+        get a  push G_POS  load  push G_T  load  add  lt
+        if
+          push 2  return
+        end
+        push 3  return
+      end
+    end
+  end
+  get p  push 1  call geom
+  if
+    get y  push G_CROSS  load  ge  get y  push G_CROSS  load  get bw  add  lt  and
+    if
+      get x  push G_START  load  sub  set b
+      get b  push 0  ge  get b  push G_LEN  load  lt  and
+      if
+        get b  push G_POS  load  lt
+        if
+          push 4  return
+        end
+        get b  push G_POS  load  push G_T  load  add  lt
+        if
+          push 5  return
+        end
+        push 6  return
+      end
+    end
+  end
+  // the corner between two bars
+  get p  push SL_BARS  call fld  push 3  eq  get bw  push 0  gt  and
+  if
+    get x  get p  push SL_AX  call fld  get p  push SL_AW  call fld  add  get bw  sub  ge
+    get y  get p  push SL_AY  call fld  get p  push SL_AH  call fld  add  get bw  sub  ge  and
+    get x  get p  push SL_AX  call fld  get p  push SL_AW  call fld  add  lt  and
+    get y  get p  push SL_AY  call fld  get p  push SL_AH  call fld  add  lt  and
+    if
+      push 7  return
+    end
+  end
+  push 0
+end
+
+// the left button went down at (x, y): on a thumb, it is held there
+export func scroller_grab -> i32
+  param s
+  param x
+  param y
+  local p
+  local h
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get s  get x  get y  call scroller_hit  set h
+  get p  push SL_GRAB  push 0  call put
+  get h  push 2  eq
+  if
+    get p  push 0  call geom  drop
+    get p  push SL_GRAB  push 1  call put
+    get p  push SL_GOFF  get y  push G_START  load  sub  push G_POS  load  sub  call put
+    push 1  return
+  end
+  get h  push 5  eq
+  if
+    get p  push 1  call geom  drop
+    get p  push SL_GRAB  push 2  call put
+    get p  push SL_GOFF  get x  push G_START  load  sub  push G_POS  load  sub  call put
+    push 1  return
+  end
+  push 0
+end
+
+// the held thumb follows the pointer; 1 if the offset changed
+export func scroller_drag -> i32
+  param s
+  param x
+  param y
+  local p
+  local axis
+  local pos
+  local room
+  local v
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_GRAB  call fld  set axis
+  get axis  eqz
+  if
+    push 0  return
+  end
+  get axis  push 1  sub  set axis
+  get p  get axis  call geom  eqz
+  if
+    push 0  return
+  end
+  get y  set pos
+  get axis
+  if
+    get x  set pos
+  end
+  get pos  push G_START  load  sub  get p  push SL_GOFF  call fld  sub  set pos
+  push G_LEN  load  push G_T  load  sub  set room
+  get room  push 1  lt
+  if
+    push 0  return
+  end
+  get pos  push 0  call imax  get room  call imin  push G_MAX  load  mul  get room  div  set v
+  get axis
+  if
+    get p  get v  get p  push SL_OY  call fld  push 0  call move_to  return
+  end
+  get p  get p  push SL_OX  call fld  get v  push 0  call move_to
+end
+
+export func scroller_touch
+  param s
+  param x
+  param y
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  push SL_FAX  get x  call put
+  get p  push SL_FAY  get y  call put
+  get p  push SL_FOX  get p  push SL_OX  call fld  call put
+  get p  push SL_FOY  get p  push SL_OY  call fld  call put
+end
+
+export func scroller_pan -> i32
+  param s
+  param x
+  param y
+  local p
+  local wx
+  local wy
+  local r
+  get s  call slot  set p
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  push SL_FOX  call fld  get x  get p  push SL_FAX  call fld  sub  sub  set wx
+  get p  push SL_FOY  call fld  get y  get p  push SL_FAY  call fld  sub  sub  set wy
+  get p  get wx  get wy  push 0  call move_to  set r
+  // held at an end (or no room that way): the finger's place starts here
+  get p  push SL_OX  call fld  get wx  ne
+  if
+    get p  push SL_FAX  get x  call put
+    get p  push SL_FOX  get p  push SL_OX  call fld  call put
+  end
+  get p  push SL_OY  call fld  get wy  ne
+  if
+    get p  push SL_FAY  get y  call put
+    get p  push SL_FOY  get p  push SL_OY  call fld  call put
+  end
+  get r
+end
+
+export func scroller_drop
+  param s
+  local p
+  get s  call slot  set p
+  get p  eqz
+  if
+    return
+  end
+  get p  push SL_GRAB  push 0  call put
+  get p  call save
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

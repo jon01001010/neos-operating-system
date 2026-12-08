@@ -1,0 +1,35 @@
+i call_i 0 7
+i call_i 1 7
+i call_i 59 -3
+i call_i 60 100
+i call_i 119 12345
+i call_i 120 9
+i call_i -1 9
+i sum_i 3
+i sum_i -77
+l call_l lili 0 5 3
+l call_l lili 11 -1 7
+l call_l lili 23 81985529216486895 31
+l chain_l ll 1
+l chain_l ll -123456789
+l call_d did 0 1.5
+l call_d did 17 -0.25
+l call_d did 23 1e300
+l chain_d dd 3.0
+l call_f fiff 0 1.5 2.25
+l call_f fiff 3 1.0 3.0
+l call_f fiff 3 1.0 0.0
+l call_f fiff 7 -2.5 4.0
+v setup 0 15 77 119
+i run_ops 5
+v setup 3 3 64 100
+i run_ops -9
+i index_of 42
+i index_of 250
+i same_fn 7 127
+i same_fn 7 8
+t call_raw 0 5 ~ __nb_trap_call_through_null_function_pointer
+t call_raw 100000 5 ~ __nb_trap_call_through_bad_function_pointer
+t call_raw -1 5 ~ __nb_trap_call_through_bad_function_pointer
+t call_null 5 ~ __nb_trap_call_through_null_function_pointer
+t call_wrong_type 1 ~ __nb_trap_call_through_bad_function_pointer

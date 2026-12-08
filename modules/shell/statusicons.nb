@@ -1,0 +1,132 @@
+// cas9: 1
+// name: statusicons
+// version: 0
+// category: stub
+// description: the bar's status icons, all at the bottom right: wifi, battery %, Bluetooth, drawn from each module's footer
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Status icons, all bottom right (the person, 2026-11-29)
+//| 
+//| DONE (2026-11-30): the taskbar draws them, one row ending at the
+//| clock, in the order of its footer key status_icons (wifi battery
+//| bluetooth); battery from battery.nb's battery_status (the watch's
+//| AXP2101, read only); a tap opens the module's window. Left: a
+//| bluetooth module (its footer key state: 0 off, 1 on, 2 connected).
+//| 
+//| Wanted: a battery %, and every status icon together at the bottom
+//| right of the bar: wifi, battery, Bluetooth (and the clock).
+//| 
+//| What is there: the taskbar draws the wifi icon just left of the
+//| clock, from the wifi module's footer (state: 0 nothing, 1 the chip
+//| answers, 2 firmware runs, 3 connected; no wifi module, no icon); a
+//| click on it is -4 and opens the wifi window. Battery and Bluetooth
+//| have nothing yet.
+//| 
+//| The plan (modules only): the same rule for every icon. The bar keeps
+//| a list in its own footer, status: wifi battery bluetooth, and draws
+//| them in that order in one row ending at the clock, right to left,
+//| each from its module's footer; a module that is not there has no
+//| icon and takes no room. Each icon module says only its state:
+//|   wifi       state 0..3 (as now)
+//|   battery    percent 0..100, charging 0/1, usb 0/1 (no battery: usb
+//|              only, the plug drawn, no %)
+//|   bluetooth  state: off, on, connected
+//| The bar draws the battery as an outline filled to the percent, the
+//| number beside it on a screen wide enough (on the watch the number
+//| alone if room is short), red under 15%. A click on an icon opens its
+//| module's window (as the wifi one does). The order and which are
+//| shown are the bar's footer, so screenfit can change them per screen.
+//| 
+//| Where the numbers come from:
+//|   the watch  the AXP2101 power chip on I2C (Waveshare's description
+//|              of the board, see the watch note; the board package in
+//|              use has no battery code: the driver comes from
+//|              Waveshare's examples): battery voltage, percent,
+//|              charging, USB in.
+//|              This board version has no battery fitted (a 3.7 V
+//|              connector): USB power shown until one is added.
+//|              Bluetooth: the ESP32-S3's own (BLE).
+//|   the Pi     no battery (USB power: the firmware's under-voltage
+//|              flag is the power line in sysinfo already); Bluetooth
+//|              is the CYW43455's, over a UART (roadmap).
+//| Quiet machine: the battery is read when the bar is painted and at
+//| most once a minute, never on a timer of its own.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Status icons: Bluetooth (no Bluetooth module yet)

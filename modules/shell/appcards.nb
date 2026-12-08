@@ -1,0 +1,110 @@
+// cas9: 1
+// name: appcards
+// version: 0
+// category: stub
+// description: the open windows as cards tiled over each other, like a phone's recent apps
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| App cards (the person, 2026-12-03: "the tiled over each other like
+//| apple or android, but that's when we have the ram really, next
+//| device, but still on todo").
+//|
+//| WHAT: the open windows list (openlist.nb, a hold on the NEos badge)
+//| shown as cards: each open window a picture of how it last looked,
+//| stacked or fanned, swipe through them, tap one to go to it, flick it
+//| away to close it (plain close, as openlist's x).
+//|
+//| WHY LATER: each card is a copy of the window's pixels. On the watch
+//| (410x502, 2 bytes a pixel) one full-size card is ~400 KB; even at a
+//| quarter size ~100 KB each. That is the RAM a bigger device has, not
+//| this watch (about 2 MB free). The next device.
+//|
+//| HOW, when it comes (ONE PLACE PER BEHAVIOUR): openlist stays the one
+//| list of open windows (the desktop's table); the cards are a second
+//| VIEW of it, a footer key (`look: list` / `cards`), not a second list.
+//| The picture: the desktop keeps a small copy of a window as it leaves
+//| the front (only then: the quietest machine), dropped when it closes
+//| or when memory is short (then the card shows its name and icon).
+//| Swipe and flick through the scroller and the desktop's swipe rules.
+//| The person's picture (an iPhone's app switcher): cards side by side,
+//| each a little over the one before; swipe sideways to look, a card
+//| pushed UP closes that app, a tap opens it.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Open windows as cards tiled over each other (next device: needs the RAM)

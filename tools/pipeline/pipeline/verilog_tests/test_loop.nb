@@ -1,0 +1,44 @@
+
+
+// translated from C by c2nb v8
+// source: test_loop.c
+
+
+// @func sum_to exported
+export func sum_to -> i32
+  param n
+  // @hotpatch — start of function body
+  local s
+  local i
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  push 0
+  set s
+  push 1
+  set i
+  // @loop — while
+  block
+  loop
+  get i
+  get n
+  le
+  eqz
+  branch 1
+  get s
+  get i
+  add
+  set s
+  get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get s
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end

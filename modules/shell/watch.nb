@@ -1,0 +1,289 @@
+// cas9: 1
+// name: watch
+// version: 0
+// category: stub
+// description: NEos on the Waveshare ESP32-S3 2.06-inch AMOLED watch board: the modules it keeps
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| NEos on the ESP32-S3 watch (asked for 2026-11-26)
+//| 
+//| The board (Waveshare ESP32-S3-Touch-AMOLED-2.06, looked up
+//| 2026-11-27, docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.06): ESP32-S3R8
+//| (2 x LX7, 240 MHz), 8 MB PSRAM, 32 MB flash; 2.06" AMOLED 410x502,
+//| CO5300 over QSPI; touch FT3168 on I2C (interrupt GPIO38, reset GPIO9);
+//| AXP2101 power and charging (on the same I2C); QMI8658 motion sensor;
+//| PCF85063 real-time clock; ES8311 codec, ES7210 for the two
+//| microphones; TF card; USB-C; a 3.7 V battery connector (MX1.25), no
+//| battery on this version. ESP-IDF and Arduino, with Waveshare's
+//| examples for each chip: the drivers start from those. The port: kernel and NB interpreter (C) as an ESP-IDF app;
+//| ESP-IDF gives wifi (WPA2), lwIP and Mbed TLS. No native compiler for
+//| the LX7: every module is interpreted. Tested first in Espressif's QEMU.
+//| 
+//| DECIDED 2026-11-26: THE WATCH IS WIFI, THE CLAUDE API AND THE LITTLE
+//| BROWSER, and only what those need:
+//|   wifi        its window: scan, a tap to pick a network, the password
+//|               (wl_* from ESP-IDF underneath; no cyw43, sdio, crypto)
+//|   claudeapi   the agent (about 6 pages: conversation, request and
+//|               answer 128 KB each); its key typed once
+//|   agentinfo   the brief the agent reads first (agent info)
+//|   terminal    the agent's tool, and where the conversation shows
+//|   browser     pages up to 128 KB (about 4 pages)
+//|   ip          a few lines: ip_state from ESP-IDF, ip_pump empty; the
+//|               host_tcp_* and host_tls_* functions on ESP-IDF's lwIP
+//|               and Mbed TLS (the port's C), so the three run unchanged
+//|   keypad      an on-screen keyboard (a stub today): the watch has no
+//|               keys, and the password, the key, > text and web ADDRESS
+//|               are typed; voice later
+//|   underneath  the desktop as a watch layout (one of the three on the
+//|               screen at a time, a swipe to the next), winedit (draws
+//|               their windows from their footers), frame, scroller,
+//|               fonts + font_sans, cas10, register, guard (domains),
+//|               touch (new: taps and swipes)
+//| Nothing else: no clock face, no notes, no files. About 20 modules,
+//| under 2 MB of the 8 MB PSRAM.
+//| 
+//| A STARTING POINT (uploaded 2026-11-27; since 2026-12-02 in attic/watch/
+//| watch-os-v0), "Watch OS", an ESP-IDF project for this exact board: an
+//| agent container in C (OpenAI-style chat completions, tools as C
+//| functions), Wi-Fi + SNTP, an LVGL watch face and launcher. Builds
+//| with ESP-IDF 5.5 (not yet run on the watch). What NEos takes from it:
+//|   the board package `waveshare/esp32_s3_touch_amoled_2_06` (component
+//|     manager): display, touch and LVGL come up with bsp_display_start;
+//|     no CO5300/FT3168 driver to write
+//|   sdkconfig.defaults (octal PSRAM, 32 MB flash, the TLS certificate
+//|     bundle, stack sizes) and partitions.csv (8 MB app, ~8 MB storage)
+//|   wifi.c (station, SNTP once there is an address: the clock is set)
+//|   the TLS fix it found: esp_crt_bundle.h, and mbedtls in REQUIRES
+//| 2026-11-29: a QEMU build added to watch-os-v0 (CONFIG_WATCH_QEMU,
+//| sdkconfig.defaults.qemu: PSRAM optional, screen and wifi skipped,
+//| memory logged) and a first-run checklist for the watch in its
+//| README. Built and RUN the same day: the watch image compiles clean;
+//| the QEMU build (16 MB flash layout) boots with 8 MB octal PSRAM to
+//| "watch OS up" (Espressif's QEMU does emulate the PSRAM: the limit
+//| below was its 32 MB flash, not the PSRAM).
+//| A limit it found: Espressif's QEMU stops at octal-PSRAM start-up (the
+//| S3R8 needs it, QEMU has none), so NEos is tried in QEMU with PSRAM off
+//| and small modules, and the rest on the watch itself.
+//| The NEos port: this skeleton, with the NEos kernel and interpreter as
+//| a component in place of its agent.c and ui.c; NEos draws through the
+//| BSP's panel (or an LVGL canvas), and claudeapi (both API forms) runs
+//| as a module.
+//| 
+//| FIRST ON THE BOARD ALREADY HERE (2026-11-27): an ESP32 board with a
+//| 1.9" ST7789 TFT, 170x320, 16 MB flash, USB by a CH340. With a CH340
+//| it is most likely a classic ESP32 (2 x LX6, 520 KB RAM; PSRAM only
+//| if its chip says so: esptool flash_id and the chip name will tell).
+//| Good for bringing the port up before the watch: ESP-IDF, the kernel
+//| and the interpreter, the ST7789 (ESP-IDF's esp_lcd has its driver),
+//| wifi, a few small modules. Not for the full agent: without PSRAM a
+//| conversation and an answer do not fit (an answer alone can be tens
+//| of KB). No touch: its two buttons scroll and choose. 170 px wide is
+//| even narrower than the watch: the same fit-to-screen rules, smaller.
+//| Then the same port moves to the S3 watch (Sunday), adding PSRAM,
+//| touch, the AMOLED.
+//| 
+//| THE SMALL SCREEN (asked for 2026-11-27: fit to the screen, a lot of
+//| scrolling, easy touching). 410x502 on 2.06": about 12 px a mm, so a
+//| finger (about 8 mm) is about 96 px.
+//|   fit to the screen  everything wraps to the width: no sideways
+//|        scrolling anywhere. Text large: about 22-24 px high, ~24
+//|        characters a line. winedit already wraps (`wrap: 1`); on the
+//|        watch it is always on, with a larger font_size by default.
+//|   scrolling  up and down by a swipe, with momentum (a flick keeps
+//|        going and slows); a thin bar at the edge shows where you are;
+//|        a tap on the top edge goes back to the top. New text (the
+//|        agent's answer) follows the end unless you scrolled up.
+//|   easy touching  every target at least 96 px tall and the full
+//|        width: one column of rows, the whole row is the button (a
+//|        network, a link, a page's links list, a menu item). Nothing
+//|        small next to anything small. A press shows (the row lights)
+//|        before it acts.
+//|   moving around  swipe left and right between the three (wifi, the
+//|        agent, the browser); swipe in from the left edge to go back;
+//|        a long press for a few choices (copy, back, close).
+//|   the browser  links are not tiny numbers to type: each link is a
+//|        row of its own after its paragraph, or the page ends with its
+//|        links as big rows; a tap follows. Headings larger.
+//|   the agent  its answers as text that scrolls; your turn by the
+//|        keyboard or a few ready replies as big buttons (yes, no, go
+//|        on, stop); later the voice.
+//|   the keyboard (keypad)  10 keys across would be 41 px: too small.
+//|        Instead: a 3x4 grid of big keys (letters in groups, as on old
+//|        phones, with word guessing), or letters on a few big pages;
+//|        numbers and symbols a swipe away. The wifi password and the
+//|        API key are typed once (wifisave keeps them).
+//|   the AMOLED  black background (black pixels are off: less power,
+//|        and it looks right on AMOLED); the screen sleeps quickly and
+//|        wakes when the wrist is raised (the motion sensor) or touched.
+//| 
+//| THE TF (MICROSD) CARD (the board has the slot): the same layout as
+//| the Pi's card, MODULES/ (the system) and FOREIGN/ (fenced), read with
+//| ESP-IDF's FAT (SD over its SDMMC or SPI driver), so modules go onto
+//| the watch as onto the Pi: copied to the card, or an update zip. The
+//| kernel's own few modules can also sit in flash, so it starts with no
+//| card. The card is also room the PSRAM lacks: the agent's conversation
+//| and the browser's pages kept there (and saved networks, wifisave).
+//| 
+//| LOAD AS NEEDED, SO ALL MODULES CAN BE THERE (asked for 2026-11-27;
+//| 2026-11-29: built once for both machines as the ramload plan, read
+//| ramload; the watch builds with its `disk` mode, the TF card the disk):
+//| every module on the card, only the ones in use in memory.
+//|   an index   on the card, written when modules are copied in: each
+//|              exported function -> its module's file (and the folder:
+//|              MODULES or FOREIGN, so a fenced one loads fenced)
+//|   load on a call   a call names only the function; when no loaded
+//|              module provides it, the kernel looks it up in the index,
+//|              loads that module (its domain as its folder says), then
+//|              makes the call. Calls are already bound on first use
+//|              (extern_tramp), and `load NAME` already loads by name.
+//|   unload on open   opening an app unloads the apps not on the screen
+//|              and the modules nothing in use has called for a while;
+//|              the core stays (kernel, desktop, winedit, the domain guard,
+//|              and the app on the screen). One app at a time, as a watch
+//|              shows one anyway.
+//|   state first      before a module is unloaded its working state goes
+//|              to the card (its blocks, the agent's conversation), and
+//|              comes back when it loads again, so nothing is lost.
+//|   a module may say `// keep: 1` in its header to stay loaded (wifi
+//|   while joined, the agent while a turn runs).
+//| The same works on the Pi; there it saves memory and boot time too.
+//| 
+//| THE KERNEL FOR IT (measured 2026-11-27 from the Pi build, 533 KB):
+//|   kept       kernel core (calls by name, domains, clamps) 27 KB,
+//|              interpreter 15 KB, drawing 21 KB (to the AMOLED), host
+//|              functions trimmed to what the few modules call ~30 KB
+//|   from ESP-IDF instead   Mbed TLS + roots 216 KB, lwIP 87 KB, wifi,
+//|              display, touch, the file system
+//|   dropped    the native compiler 27 KB (ARM64 code only), the Pi's
+//|              USB, SD and display drivers ~40 KB, plans, persistence
+//|   kept too   parser + bytecode compiler + checker 38 KB, so Claude
+//|              can make a module on the watch (decided 2026-11-27):
+//|              it writes NB text, a terminal line (`make NAME`, new)
+//|              loads it as the forge does, the checker answers with its
+//|              errors, and it runs fenced (its own domain, nothing
+//|              shared) until the person taps to trust it. Claude cannot
+//|              trust its own modules.
+//|   about 100-120 KB, or ~80 KB loading ready bytecode. RAM matters
+//|   more than code (32 MB flash): the Pi gives each core a 4 MB stack
+//|   for deep NB nesting; on the S3 a task gets tens of KB, so the
+//|   interpreter's call depth and each module's memory are set to fit.
+//| 
+//| (Considered first, wider:)
+//| KEEP (about 30 of the Pi's 80, pages of 64 KB in brackets):
+//|   the desktop, made a watch layout: one app at a time, swipes
+//|     desktop (6, to shrink), winedit (2), frame, scroller, icon,
+//|     launcher, taskbar (as a status line), register, cas10, source
+//|   type: fonts, font_sans (one face; the others stay on the Pi)
+//|   system: settings, power, clock (+ the board's real-time clock),
+//|     sysinfo, help, folder, files, todo
+//|   security: guard (4), sys_watchdog (2), sys_canary (2): domains and
+//|     trust matter the same on a watch
+//|   the agent: claudeapi (32 -> about 6: conversation 128 KB, request
+//|     and answer 128 KB each), terminal (4, its tool; hidden)
+//|   network: wifi (its window; wl_* from ESP-IDF underneath), browser
+//|     (16 -> about 4: pages up to 128 KB), a small ip (ip_state from
+//|     ESP-IDF; ip_pump does nothing: ESP-IDF runs its own lwIP)
+//|   apps: notes, calc
+//| 
+//| LEAVE OUT (stay on the Pi and in the repository):
+//|   the Pi's hardware: sdio, cyw43, cyw43455_fw, cardtest, devices,
+//|     pointer (the touch screen replaces the mouse)
+//|   relay (24): the watch has its own wifi
+//|   crypto: ESP-IDF does WPA2 itself
+//|   png (28) and wallpaper: too large; a plain or drawn background
+//|   paint, bargraph, repl, inspect (3), ide (the forge), runner, tasks
+//|   the frame slices (beads, gold, neon, rope) and the other fonts
+//|   every stub (the To Do notes) and the roadmap: notes, not needed to run
+//|   genesis (139 library modules, loaded on demand), demo, examples
+//| 
+//| NEW FOR THE WATCH (drivers from ESP-IDF and Waveshare's examples):
+//|   watchface   the time and date, large; swipe to the apps
+//|   touch       taps and swipes, as pointer events
+//|   battery     the power chip: charge, USB power (no battery fitted:
+//|               a small LiPo can be added)
+//|   motion      raise the wrist to wake the screen
+//|   voice       later: the microphones to the agent (speech to text on
+//|               a phone or server), since a watch has no keyboard
+//| 
+//| Memory: the kept modules take about 75 pages (4.8 MB) as declared;
+//| shrinking desktop, claudeapi and browser brings it under 3 MB, inside
+//| the 8 MB PSRAM with room for ESP-IDF's wifi and TLS.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: The ESP32-S3 watch: wifi, the Claude API, the little browser

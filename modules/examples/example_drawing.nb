@@ -1,0 +1,443 @@
+// cas9: 1
+// name: example_drawing
+// version: 1
+// category: example
+// description: Interactive Drawing Demo
+// format: nb
+// decoder: kernel
+// init: example_drawing__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named drawing.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern void host_draw_clear(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_key_held(i32)
+// extern i32 host_time_ms()
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global r f32 0
+global g f32 0
+global b f32 0
+
+global example_drawing__ran 0
+export func example_drawing__globals_init
+ pushf 255 global_set r pushf 100 global_set g pushf 50 global_set b
+end
+
+export func example_drawing_init
+ push 0 push 0 push 0 call _rf call host_draw_clear pushf 30 pushf 30 pushf 40 call _fi pushf 0 pushf 0 pushf 800 pushf 600 call _rc
+end
+
+export func example_drawing_tick
+  global_get example_drawing__ran
+  eqz
+  if
+  push 1
+  global_set example_drawing__ran
+  call example_drawing_init
+  end
+ call _tb call _fz
+local mx f32
+ push 0 call _rf call host_pointer i2f set mx
+local my f32
+ push 1 call _rf call host_pointer i2f set my push 37 call _dn pushf 0 fne if global_get r pushf 2 fsub global_set r global_get r pushf 0 flt if pushf 0 global_set r end end push 39 call _dn
+ pushf 0 fne if global_get r pushf 2 fadd global_set r global_get r pushf 255 fgt if pushf 255 global_set r end end push 38 call _dn pushf 0 fne if global_get g pushf 2 fadd global_set g global_get g
+ pushf 255 fgt if pushf 255 global_set g end end push 40 call _dn pushf 0 fne if global_get g pushf 2 fsub global_set g global_get g pushf 0 flt if pushf 0 global_set g end end global_get r
+ global_get g global_get b call _fi get mx get my pushf 4 call _ci global_get _ck if global_get r global_get g global_get b call _fi get mx get my pushf 20 call _ci end call _te
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _dn -> f32
+param c
+local h
+call _rf
+get c call host_key_held set h
+get h push 0 ge
+if
+get h i2f return
+end
+global_get _kl get c eq  call _tm global_get _kt sub push 300 lt  and
+i2f
+end
+
+
+export func example_drawing_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+export func example_drawing_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: drawing
+//| // Interactive Drawing Demo
+//| // Move mouse/touch, click to drop circles
+//| // Arrow keys change color
+//| 
+//| let r = 255
+//| let g = 100
+//| let b = 50
+//| 
+//| func init,
+//|   clear
+//|   fill 30 30 40
+//|   rect 0 0 800 600
+//| .
+//| 
+//| func tick,
+//|   let mx = mousex
+//|   let my = mousey
+//| 
+//|   // Change color with keys
+//|   if down 37,
+//|     r = r - 2
+//|     if r < 0, r = 0 .
+//|   .
+//|   if down 39,
+//|     r = r + 2
+//|     if r > 255, r = 255 .
+//|   .
+//|   if down 38,
+//|     g = g + 2
+//|     if g > 255, g = 255 .
+//|   .
+//|   if down 40,
+//|     g = g - 2
+//|     if g < 0, g = 0 .
+//|   .
+//| 
+//|   // Draw cursor
+//|   fill r g b
+//|   circle mx my 4
+//| 
+//|   // Click drops a big circle
+//|   if click,
+//|     fill r g b
+//|     circle mx my 20
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

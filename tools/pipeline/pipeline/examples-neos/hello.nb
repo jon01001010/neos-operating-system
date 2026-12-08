@@ -1,0 +1,143 @@
+// name: hello
+// version: 1
+// category: app
+// description: JS console.log on NEos
+// public: hello_run hello_count hello_init
+// memory: 1
+// requires:
+// init: hello_init
+// host:
+//
+// extern void host_print(i32)
+// extern void host_print_str(i32)
+//
+// @source-lang js
+// @source-file /tmp/hello.js
+// translated from JavaScript by pars2nb v0.6 (NEos-compatible)
+// @js-string-pool-size 2
+// @js-string-literal 0 "hello, world"
+// @js-string-literal 1 "counting:"
+
+
+// @js-func hello_run exported
+export func hello_run
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  // @console-log-str — 0
+  // @source-line — 2
+  push 256
+  call host_print_str
+  push 42
+  // @console-log-int
+  // @source-line — 3
+  call host_print
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func hello_count exported
+export func hello_count
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  // @console-log-str — 1
+  // @source-line — 7
+  push 269
+  call host_print_str
+  push 1
+  // @console-log-int
+  // @source-line — 8
+  call host_print
+  push 2
+  // @console-log-int
+  // @source-line — 9
+  call host_print
+  push 3
+  // @console-log-int
+  // @source-line — 10
+  call host_print
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @pipeline-emit pipeline-init
+export func hello_init
+  // string 0: "hello, world" → addr 256
+  push 256
+  push 104
+  store8
+  push 257
+  push 101
+  store8
+  push 258
+  push 108
+  store8
+  push 259
+  push 108
+  store8
+  push 260
+  push 111
+  store8
+  push 261
+  push 44
+  store8
+  push 262
+  push 32
+  store8
+  push 263
+  push 119
+  store8
+  push 264
+  push 111
+  store8
+  push 265
+  push 114
+  store8
+  push 266
+  push 108
+  store8
+  push 267
+  push 100
+  store8
+  push 268
+  push 0
+  store8
+  // string 1: "counting:" → addr 269
+  push 269
+  push 99
+  store8
+  push 270
+  push 111
+  store8
+  push 271
+  push 117
+  store8
+  push 272
+  push 110
+  store8
+  push 273
+  push 116
+  store8
+  push 274
+  push 105
+  store8
+  push 275
+  push 110
+  store8
+  push 276
+  push 103
+  store8
+  push 277
+  push 58
+  store8
+  push 278
+  push 0
+  store8
+  // entry point
+  call hello_run
+end

@@ -1,0 +1,473 @@
+// cas9: 1
+// name: sdk
+// version: 1
+// category: document
+// description: making a NEos app: the shared modules, their calls and settings, the clamps (made by tools/sdk.py)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// Written by tools/sdk.py from the modules' own headers and footers;
+// make check fails while it differs. Do not edit: run the tool.
+
+// data text
+//| NEos: making an app
+//|
+//| A module is one .nb file: a header (// cas9:), its code, data
+//| blocks, a footer (// cas10:) of settings with defaults. Your app
+//| writes only its content; every behaviour a person sees or uses is
+//| one shared module, the same for every app. Use them; do not build
+//| your own. tools/check_apps.py says where an app does.
+//| Made by tools/sdk.py from the modules themselves; do not edit.
+//|
+//| EVERY FOOTER has the window settings, with the defaults in
+//| cas10.nb: open x y w h focus sides frame_style frame_color
+//| frame_slice title glow shadow_size shadow_color bg bg_top bg_bot
+//| label_color hint_color font font_size icon_show icon_place
+//| icon_color icon_sides icon_border icon_map icon_map_color group
+//| view data interval align cursor wrap follow_end show_source scale
+//| grid pen color scroll_y scroll_x scrollbar scrollbar_color
+//| scrollbar_thumb grip grip_color brand toolbar toolbar_main panel
+//| panel_tab panel_w status keywords accent bar button_color panel_bg
+//| border kw_color num_color str_color. Your own keys go after them,
+//| each with a default.
+//|
+//| THE SHARED MODULES
+//|
+//| winedit.nb
+//|   your window: write text lines; a line starting with [ is a row of
+//|   buttons ([label], [> label] the chosen one); a click comes back as
+//|   (item, line). Footer view: show ... and data: say what is shown
+//|   calls:
+//|     winedit_open(s, name, form)
+//|     winedit_on_button(s, x, y) -> i32
+//|     winedit_hit(s, x, y) -> i32
+//|     winedit_click(s, x, y) -> i32
+//|     winedit_paint(s, x, y, w, h, off, offx) -> i32
+//|     winedit_content_w(s) -> i32
+//|     winedit_key(s, ch) -> i32
+//|   its footer (key default): word_wrap 0
+//|
+//| button.nb
+//|   anything tapped or clicked that is not a [label] line: draw and
+//|   hit-test it here (touch makes it bigger)
+//|   calls:
+//|     button_touch() -> i32
+//|     button_min() -> i32
+//|     button_draw(owner, x, y, w, h, state)
+//|     button_label(x, y, w, h, s, cw, rh)
+//|     button_hit(x, y, w, h, px, py) -> i32
+//|   its footer (key default): sel_color 60 100 180, press_color 90 110
+//|   160, radius 14, inset 4, touch_min 0
+//|
+//| list.nb
+//|   a list with a chosen item: what a key or a tap does; write every
+//|   item, winedit keeps the chosen one in view
+//|   calls:
+//|     list_key(sel, n, k) -> i32
+//|     list_tap(row, first, n) -> i32
+//|   its footer (key default): page 8, park 1
+//|
+//| field.nb
+//|   a text box: keep a field in your memory, hand it each key and each
+//|   paint
+//|   calls:
+//|     field_put(f, n, text, max, flags)
+//|     field_key(f, n, o, on, k) -> i32
+//|     field_show(f, n, out, max, width) -> i32
+//|   its footer (key default): max_len 255, hide_char 42, cursor_char
+//|   1, park 1
+//|
+//| confirm.nb
+//|   asking yes or no: the answer row, its keys, its tap
+//|   calls:
+//|     confirm_line(out, max) -> i32
+//|     confirm_key(k) -> i32
+//|     confirm_tap(col) -> i32
+//|     confirm_word(s) -> i32
+//|   its footer (key default): yes_text Yes, no_text No, yes_key 121,
+//|   no_key 110, park 1
+//|
+//| scroller.nb
+//|   scrolling: never yours; write all your content and the scroller
+//|   moves it (finger, wheel, bars)
+//|   calls:
+//|     scroller_open(name, s, flags)
+//|     scroller_area(s, x, y, w, h)
+//|     scroller_part(s, x, y, w, h) -> i32
+//|     scroller_at(s, x, y) -> i32
+//|     scroller_content(s, w, h) -> i32
+//|     scroller_show(s, top, bottom)
+//|     scroller_show_row(s, top, row_h)
+//|     scroller_by(s, dx, dy) -> i32
+//|     scroller_to(s, x, y) -> i32
+//|     scroller_page(s, axis, dir) -> i32
+//|     scroller_home(s) -> i32
+//|     scroller_end(s) -> i32
+//|     scroller_x(s) -> i32
+//|     scroller_y(s) -> i32
+//|     scroller_max_y(s) -> i32
+//|     scroller_max_x(s) -> i32
+//|     scroller_view_w(s) -> i32
+//|     scroller_view_h(s) -> i32
+//|     scroller_draw(s)
+//|     scroller_hit(s, x, y) -> i32
+//|     scroller_grab(s, x, y) -> i32
+//|     scroller_drag(s, x, y) -> i32
+//|     scroller_touch(s, x, y)
+//|     scroller_pan(s, x, y) -> i32
+//|     scroller_drop(s)
+//|
+//| keyboard.nb
+//|   the on-screen keyboard: say keyboard: 1 in your footer if you take
+//|   typed text; the desktop shows it
+//|   calls:
+//|     keyboard_height(sh) -> i32
+//|     keyboard_draw(x, y, w, h, inset)
+//|     keyboard_hit(x, y) -> i32
+//|   its footer (key default): picture angel, band 8, height 40,
+//|   key_color 52 58 80, btn_radius 6, gap 4, inset_rows 4
+//|
+//| doc.nb
+//|   saving: New, the draft, Save as a module of its own, open again (a
+//|   document, a sheet, a saved game)
+//|   calls:
+//|     doc_new(ed) -> i32
+//|     doc_open(ed, name) -> i32
+//|     doc_module(ed, out, max) -> i32
+//|     doc_block(ed, out, max) -> i32
+//|     doc_due(last_ms) -> i32
+//|     doc_free_name(want, name, nmax, file, fmax) -> i32
+//|     doc_save_as(ed, name) -> i32
+//|     doc_files(ed, out, max) -> i32
+//|     doc_list(ed, i, out, max) -> i32
+//|   its footer (key default): block text, category document, save_ms
+//|   2000, draft draft, no_date copy
+//|
+//| icon.nb
+//|   icons and grids of icons
+//|   calls:
+//|     icon_cell_w() -> i32
+//|     icon_cell_h() -> i32
+//|     icon_grid_cols(w) -> i32
+//|     icon_grid_x(i, w) -> i32
+//|     icon_grid_y(i, w) -> i32
+//|     icon_hit(x, y) -> i32
+//|     icon_draw(name, x, y, sel)
+//|   its footer (key default): stub PNG import for an icon's map
+//|   (later), icon_scale 100, icon_label_size 1
+//|
+//| http.nb
+//|   the network: HTTP and HTTPS
+//|   calls:
+//|     http_ready() -> i32
+//|     http_begin(m, u, blen) -> i32
+//|     http_header(h, line) -> i32
+//|     http_write(h, p, n) -> i32
+//|     http_status(h) -> i32
+//|     http_get_header(h, name, out, max) -> i32
+//|     http_header_at(h, name, i, out, max) -> i32
+//|     http_read(h, out, max) -> i32
+//|     http_url(h, out, max) -> i32
+//|     http_close(h) -> i32
+//|     http_why(out, max) -> i32
+//|     http_resolve(b, r, out, max) -> i32
+//|     http_head_end(p, n) -> i32
+//|     http_head_num(p, n, name) -> i32
+//|     http_method(p, n, out, max) -> i32
+//|     http_target(p, n, out, max) -> i32
+//|     http_reply(st, ctype, len, out, max) -> i32
+//|   its footer (key default): redirects 5, connect_wait 20, read_wait
+//|   180, park 1
+//|
+//| meter.nb
+//|   rate clamps (pixels, card, network a second): ask for more, never
+//|   assume
+//|   calls:
+//|     meter_use(name, k, amt) -> i32
+//|     meter_ask(name, k, per) -> i32
+//|     meter_got(name, k) -> i32
+//|     meter_allow(name) -> i32
+//|     meter_held(out, max) -> i32
+//|   its footer (key default): on_pixels 0, start_pixels 11520000,
+//|   max_pixels 23040000, on_read 0, start_read 1048576, max_read
+//|   8388608, on_write 0, start_write 262144, max_write 2097152,
+//|   on_net_in 0, start_net_in 1048576, max_net_in 4194304, on_net_out
+//|   0, start_net_out 262144, max_net_out 1048576, allowed
+//|
+//| guard.nb
+//|   the calls-a-second clamp and its HELD line
+//|   calls:
+//|     guard_step()
+//|     guard_init()
+//|     guard_trust(n) -> i32
+//|     guard_view()
+//|   its footer (key default): new_clamp limited, proving_clamp open,
+//|   new_budget 10000, proving_after_seconds 30, trusted_after_calls
+//|   1000, trusted_after_seconds 300, clock 0
+//|
+//| CLAMPS
+//| Every part has a clamp. You do not set them; the system hands every
+//| module its limits, and you ask only for more. Past the most, the
+//| person is asked (a HELD line in the guard's window); never assume.
+//|
+//|   calls a second   a new module: 10000 (limited); a refused call
+//|                    fails (-1) and your module goes on
+//|   memory           memory: N in your header, N x 64 KB the most you may
+//|                    reach; held in 4 KB pieces as you touch it
+//|   call depth       32 module calls deep
+//|   a call's work    budget: N instructions in your header
+//|   between modules  4 text or buffer arguments a call, 4096 bytes each
+//|   data blocks      12 a module, any length (read in pieces)
+//|   per second (built, off until wired; the start, the most):
+//|     pixels   on 0, start 11520000, most 23040000
+//|     read     on 0, start 1048576, most 8388608
+//|     write    on 0, start 262144, most 2097152
+//|     net_in   on 0, start 1048576, most 4194304
+//|     net_out  on 0, start 262144, most 1048576
+//|
+//| OTHER SERVICES AND LIBRARIES
+//|
+//| agentdo.nb: the agent's hands where there is no terminal (the
+//| watch): list, read, set parameters, write or edit a module, undo,
+//| call any function
+//|     agent_run
+//|
+//| battery.nb: the battery: percent, charging, USB power, from the
+//| power chip when there is one
+//|     battery_status battery_tick
+//|
+//| bootscreen.nb: the boot screen: the NEos picture fades in at
+//| power-on, stays while NEos starts, fades out as the desktop
+//| appears
+//|     boot_phase
+//|
+//| cas10.nb: the parameters every module starts with
+//|     defaults_count defaults_key defaults_value defaults_set
+//|     defaults_add
+//|
+//| cjson.nb: translated from C (cjson_neos.c cJSON.c cJSON.h
+//| cJSON_Utils.c cJSON_Utils.h) by tools/pipeline
+//|     cjson__nb_init cjson_valid cjson_pretty cjson_minify cjson_get
+//|     cjson_count cjson_set cjson_patch cjson_diff cjson_merge
+//|     cjson_result cjson_clear cjson_append cjson_version
+//|
+//| claudeapi.nb: NEos calls the Claude API: a model reached over the
+//| network, NEos as the container; its tool is the terminal
+//|     api_init api_tick api_chat_say api_say api_set_key
+//|     api_use_claude api_use_local agent_info api_stop api_clear
+//|     api_grant api_tool_line api_asking api_state
+//|
+//| crypto.nb: SHA-1, HMAC-SHA1, the 802.11 PRF, PBKDF2 and AES key
+//| unwrap: what WPA2 needs, checked by crypto_selftest
+//|     crypto_sha1 crypto_hmac_sha1 crypto_prf crypto_pmk
+//|     crypto_aes_unwrap crypto_selftest
+//|
+//| desktop.nb: window compositor, key router and launcher
+//|     desktop_layout desktop_open_editor desktop_open desktop_close
+//|     desktop_win desktop_win_front desktop_win_close desktop_again
+//|     desktop_pump
+//|
+//| f64.nb: IEEE 754 double precision in software, on pairs of 32-bit
+//| halves: + - * / sqrt fmod, compares, conversions, rounding, text
+//|     f64_hi f64_sub f64_add f64_mul f64_div f64_sqrt f64_rem f64_neg
+//|     f64_abs f64_isnan f64_isinf f64_isfinite f64_eq f64_lt f64_le
+//|     f64_gt f64_ge f64_min f64_max f64_from_u32 f64_from_s32
+//|     f64_from_u64 f64_from_i64 f64_to_s32_trunc f64_to_i64_trunc
+//|     f64_to_u32_trunc f64_to_u64_trunc f64_toint32 f64_from_f32bits
+//|     f64_to_f32bits f64_trunc f64_floor f64_ceil f64_round
+//|     f64_nearest f64_round_away f64_parse f64_str
+//|
+//| filetypes.nb: the one table of file types: which extensions are
+//| text, which a JPEG or PNG picture, so a file can become a module
+//|     filetypes_format
+//|
+//| folder.nb: folders: shows the modules whose group names the
+//| folder, and makes a folder for every new group
+//|     folder_count folder_content_w folder_paint folder_click
+//|     folder_new folder_merge folder_sync folder_rename folder_delete
+//|
+//| fonts.nb: makes every font module available as a font face
+//|     fonts_init fonts_count
+//|
+//| frame.nb: draws the frame of any module's window from its Cas10
+//| footer
+//|     frame_span frame_draw frame_body frame_stopped frame_mark
+//|     frame_grip frame_hit
+//|
+//| i64.nb: 64-bit whole numbers as two 32-bit halves: add, multiply,
+//| divide, shift, compare, count bits, text
+//|     i64_hi i64_err i64_add i64_sub i64_neg i64_mul_u32 i64_mul_s32
+//|     i64_mul i64_and i64_or i64_xor i64_not i64_shl i64_shr_u
+//|     i64_shr_s i64_rotl i64_rotr i64_eq i64_ne i64_eqz i64_lt_s
+//|     i64_lt_u i64_le_s i64_le_u i64_gt_s i64_gt_u i64_ge_s i64_ge_u
+//|     i64_clz i64_ctz i64_popcnt i64_from_s32 i64_from_u32 i64_to_s32
+//|     i64_fits_s32 i64_div_u i64_rem_u i64_div_s i64_rem_s i64_str
+//|     i64_parse
+//|
+//| ip.nb: the IP network over wifi: lwIP in the kernel, frames
+//| carried between it and the wifi chip, DHCP for an address
+//|     ip_pump ip_text ip_state ip_start
+//|
+//| jpeg.nb: decodes and draws JPEG pictures (photos); the decoder of
+//| every module whose header says format: jpeg
+//|     jpeg_paint jpeg_rows jpeg_content_w jpeg_forget jpeg_stat
+//|
+//| js.nb: MuJS 1.3.7 (Artifex, ISC licence), a JavaScript (ES5)
+//| interpreter: js_eval(code, out, max); translated from C by
+//| tools/pipeline
+//|     js__nb_init js_eval js_result js_clear js_append js_reset
+//|     js_version
+//|
+//| launcher.nb: draws the module menu: panel, scrolling rows,
+//| selection, tags
+//|     launcher_full launcher_row_h launcher_rows launcher_begin
+//|     launcher_row launcher_hit launcher_end
+//|
+//| libm.nb: C's maths library (musl 1.2.5's libm, translated by
+//| tools/pipeline): pow exp log sin cos tan atan2 hypot cbrt ... and
+//| their float forms; doubles through f64.nb
+//|     libm__nb_init libm__hi libm_acos libm_acosf libm_acosh libm_asin
+//|     libm_asinf libm_asinh libm_atan libm_atan2 libm_atan2f
+//|     libm_atanf libm_atanh libm_cbrt libm_cbrtf libm_cos libm_cosf
+//|     libm_cosh libm_coshf libm_erf libm_erfc libm_exp libm_exp2
+//|     libm_exp2f libm_expf libm_expm1 libm_expm1f libm_fdim libm_hypot
+//|     libm_hypotf libm_ilogb libm_log libm_log10 libm_log10f
+//|     libm_log1p libm_log1pf libm_log2 libm_log2f libm_logb libm_logf
+//|     libm_nextafter libm_pow libm_powf libm_remainder libm_remquo
+//|     libm_scalbn libm_sin libm_sinf libm_sinh libm_sinhf libm_tan
+//|     libm_tanf libm_tanh libm_tanhf libm_tgamma
+//|
+//| pane.nb: lays out and draws pages written in Pane's page format;
+//| the decoder of every module whose header says format: pane
+//|     pane_paint pane_content_w pane_stat
+//|
+//| png.nb: decodes and draws PNG pictures; the decoder of every
+//| module whose header says format: png
+//|     png_forget png_rows png_open png_stat png_pixel png_paint
+//|     png_paint_blend png_content_w
+//|
+//| pointer.nb: the shape of the mouse pointer
+//|     pointer_shape
+//|
+//| power.nb: the screen's brightness by how long since the last
+//| touch: dim, then off (a watch's battery)
+//|     power_hold power_level power_next
+//|
+//| qr.nb: QR codes: qr_make(text), qr_draw(x, y, w, h) (Nayuki's QR
+//| Code generator, MIT, translated)
+//|     qr__nb_init qr_make qr_size qr_at qr_draw
+//|
+//| register.nb: gives a newly registered module its Cas10 parameters
+//|     register_module
+//|
+//| relay.nb: the network over the serial line:
+//| https_open/write/read/close carried by a relay program on a
+//| computer at the other end
+//|     https_open https_write https_read https_close
+//|
+//| runner.nb: parses and dispatches "<fn> [args]" lines from IDE
+//|     run_init run_last_ret run_last_ok run_focused_line
+//|
+//| screenfit.nb: per screen size, flips other modules' footer keys
+//| from a profile (what opens, sizes, icons)
+//|     screenfit_module screenfit_start screenfit_apply
+//|
+//| source.nb: shows the .nb text of any module, with line numbers
+//|     source_paint source_back source_content_w
+//|
+//| taskbar.nb: draws the task bar: badge, one button per window, key
+//| hints, status icons, uptime
+//|     taskbar_height taskbar_begin taskbar_count taskbar_button
+//|     taskbar_title taskbar_hit taskbar_end
+//|
+//| timesync.nb: the time and date from the network (a web server's
+//| Date line), for the clock on the Pi
+//|     timesync_now timesync_init timesync_background host_time_ok
+//|     host_time_unix
+//|
+//| wallpaper.nb: draws the desktop background and the empty-desktop
+//| hint
+//|     wallpaper_draw wallpaper_dots wallpaper_hint
+//|
+//| wrap.nb: makes any file a module: text a document, a picture a
+//| picture module (its bytes as hex), so every file is .nb
+//|     wrap_file wrap_last wrap_init
+//|
+//| A NEW APP, IN SHORT
+//|   header: name, category: app, memory, public: what you export
+//|   footer: view: show ... (winedit draws you), keyboard: 1 if typed
+//|   saving: doc.nb; export NAME_launch(name) so a saved one opens in you
+//|   ask for more than you are given; the person allows it
+// end text
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show text                      
+// data: text                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// word_wrap: 1                         
+// buttons: 0                           

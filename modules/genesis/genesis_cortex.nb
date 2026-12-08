@@ -1,0 +1,972 @@
+// cas9: 1
+// name: cortex
+// version: 2
+// category: library
+// description: controller: runs programs (plans of calls to any function of any module)
+// format: nb
+// decoder: kernel
+// public: cortex_init cortex_run_file cortex_tick cortex_status cortex_run cortex_view cortex_key
+// memory: 2
+// init: cortex_init
+// host:
+// extern i32 host_plan_run(i32, i32)
+// extern i32 host_plan_result()
+// extern void host_weight_set(i32, i32, i32)
+// extern i32 host_weight_get(i32, i32)
+// extern i32 host_module_count()
+// extern i32 host_hash_name(i32)
+// extern i32 host_mem_request(i32)
+// extern void host_print(i32)
+// extern i32 detect_format(i32, i32)
+// extern i32 host_plan_step(i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+
+// Memory layout:
+// 0:    status (0=idle, 1=running, 2=done, -1=error)
+// 4:    last result
+// 8:    module count
+// 12:   plan buffer offset
+// 16:   plan write cursor
+// 64:   string table (function names for hashing)
+// 1024: plan buffer of cortex_run_file
+// 2048 and up: programs (see "Programs" below): the program's name,
+//       words, its steps, its plan, text arguments, its text, its
+//       results and the text shown
+
+// Plan opcodes (written as i32 sequences; host/host_plan.c runs them):
+// 1 = call:       [1][func_hash][argc][args...]
+// 2 = call_if:    [2][condition][func_hash][argc][args...]
+// 3 = load_result:[3][value]
+// 4 = set_weight: [4][src_hash][dst_hash][weight*1000]
+// 5 = args:       [5][result_mask][string_mask] for the next call:
+//                 arg i is the last result / the address of a string
+// A call names only the function; the kernel finds the module that
+// provides it when the plan runs.
+
+const STATUS 0
+const RESULT 4
+const MODCOUNT 8
+const PLAN_OFF 12
+const PLAN_CUR 16
+const STRTBL 64
+const PLANBUF 1024
+
+// Globals for cached hashes (of function names only)
+global _mc 0
+global _h_wasm_parse 0
+global _h_elf_parse 0
+
+string F_WASM_PARSE "wasm_parse"
+string F_ELF_PARSE "elf_parse"
+
+export func cortex_init
+  push STATUS
+  push 0
+  store
+  push RESULT
+  push 0
+  store
+  push PLAN_OFF
+  push PLANBUF
+  store
+  push PLAN_CUR
+  push PLANBUF
+  store
+  call host_module_count
+  global_set _mc
+  push MODCOUNT
+  global_get _mc
+  store
+  push F_WASM_PARSE
+  call host_hash_name
+  global_set _h_wasm_parse
+  push F_ELF_PARSE
+  call host_hash_name
+  global_set _h_elf_parse
+end
+
+// --- Plan builder helpers ---
+
+// Reset plan buffer
+func plan_reset
+  push PLAN_CUR
+  push PLANBUF
+  store
+end
+
+// Write one i32 to plan buffer
+func plan_emit
+  param val i32
+  local cur i32
+  push PLAN_CUR
+  load
+  set cur
+  get cur
+  get val
+  store
+  push PLAN_CUR
+  get cur
+  push 4
+  add
+  store
+end
+
+// Get plan length in bytes
+func plan_len -> i32
+  push PLAN_CUR
+  load
+  push PLANBUF
+  sub
+  return
+end
+
+// --- Plan composers ---
+
+// Build plan for: detect format, then call appropriate parser
+// file_addr and file_len are where host loaded the file
+export func cortex_run_file -> i32
+  param file_addr i32
+  param file_len i32
+  local format i32
+  local result i32
+  // Step 1: detect format directly (we require detect)
+  get file_addr
+  get file_len
+  call detect_format
+  set format
+  push RESULT
+  get format
+  store
+  push STATUS
+  push 1
+  store
+  // Step 2: build plan based on format
+  call plan_reset
+  // format 5 = WASM
+  get format
+  push 5
+  eq
+  if
+    // plan: call wasm_parse(file_addr, file_len)
+    push 1
+    call plan_emit
+    global_get _h_wasm_parse
+    call plan_emit
+    push 2
+    call plan_emit
+    get file_addr
+    call plan_emit
+    get file_len
+    call plan_emit
+  end
+  // format 1 = ELF — plan: call elf_parse(file_addr)
+  get format
+  push 1
+  eq
+  if
+    push 1
+    call plan_emit
+    global_get _h_elf_parse
+    call plan_emit
+    push 1
+    call plan_emit
+    get file_addr
+    call plan_emit
+  end
+  // Execute plan
+  call plan_len
+  eqz
+  eqz
+  if
+    push PLANBUF
+    call plan_len
+    call host_plan_run
+    set result
+    push RESULT
+    get result
+    store
+  end
+  push STATUS
+  push 2
+  store
+  get format
+  return
+end
+
+// Tick — called each frame, checks if work pending
+export func cortex_tick
+  // Future: check event queue, process next item
+  // For now: no-op
+  nop
+end
+
+// Status
+export func cortex_status -> i32
+  push STATUS
+  load
+  return
+end
+
+// ── Programs ─────────────────────────────────────────────────────────
+// A program is a module with no code: `format: plan` and `decoder:
+// cortex` in its header, its steps as text in its data block `program`,
+// one step per line:
+//
+//   call FUNCTION ARG...                  call a function, wherever it
+//                                         is (the kernel finds the
+//                                         module that provides it)
+//   if VALUE call FUNCTION ARG...         the same, only if the last
+//                                         result is VALUE
+//   set VALUE                             the last result becomes VALUE
+//   weight FROM TO VALUE                  set the weight of two names
+//   # anything                            a comment (blank lines too)
+//
+// An ARG is a whole number, `$` (the last result), @NAME (the hash of
+// NAME, as weights are keyed) or "text in double quotes" (copied into
+// the called module's memory; the function gets its address). The older
+// form `call MODULE FUNCTION ARG...` is still read: a second word that
+// is a name (not an ARG) is the function, and the module word is not
+// used. cortex_run turns the text into a plan, the host service
+// host_cortex runs the plan through the kernel, and the cortex writes one
+// line per step into the program's block `last` (saved with the
+// program): `= N` for a value, `done` for a function that returns
+// nothing, `skipped`, or what went wrong, then a summary line.
+//
+// The program's footer says `view: show ~run`: winedit shows the working
+// block ~run, which cortex_view fills (before each paint) with the steps
+// and what each gave in the last run. r or Enter in the window runs the
+// program (cortex_key). The cortex draws nothing.
+
+const NAME 2048
+const TOK 2112
+const ARGV 2400
+const NUMB 2480
+const STEPT 4096
+const STEPT_MAX 128
+const PPLAN 8192
+const PPLAN_MAX 8000
+const STRS 16384
+const STRS_MAX 4000
+const SRC 24576
+const SRC_MAX 32000
+const LAST 57344
+const LAST_MAX 8000
+const OUT 65536
+const OUT_MAX 31000
+const LASTW 98304
+const RES_COL 36
+
+string B_PROGRAM "program"
+string B_LAST "last"
+string B_RUN "~run"
+string W_CALL "call"
+string W_IF "if"
+string W_SET "set"
+string W_WEIGHT "weight"
+string W_DOLLAR "$"
+string T_HINT "   r or Enter: run"
+string T_NEVER "not run yet"
+string T_NOPROG "No steps: the data block `program` is empty."
+string T_EQ "= "
+string T_DONE "done"
+string T_SKIP "skipped"
+string T_SAVED "weight saved"
+string T_NOMOD "more than one module provides it"
+string T_NOFN "no such function"
+string T_NEEDS "needs "
+string T_ARGS " argument"
+string T_FAIL "failed"
+string T_HUH "? not understood"
+string T_LAST "last run: "
+string T_STEPS " steps, result "
+
+// parser and writer state
+global _pp 0
+global _le 0
+global _pc 0
+global _sc 0
+global _ns 0
+global _fh 0
+global _argc 0
+global _rm 0
+global _sm 0
+global _op 0
+global _ols 0
+
+func p_scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func p_seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// ── reading a line (SRC from _pp to _le) ──
+func skip_sp
+  local c
+  block loop
+    global_get _pp  global_get _le  ge  branch 1
+    push SRC  global_get _pp  add  load8  set c
+    get c  push 32  ne  get c  push 9  ne  and  branch 1
+    global_get _pp  push 1  add  global_set _pp
+    jump 0
+  end end
+end
+
+// the next word of the line into TOK; its length (0 at the end)
+func next_tok -> i32
+  local n
+  local c
+  call skip_sp
+  block loop
+    global_get _pp  global_get _le  ge  branch 1
+    push SRC  global_get _pp  add  load8  set c
+    get c  push 32  eq  get c  push 9  eq  or  get c  push 13  eq  or  branch 1
+    get n  push 60  lt
+    if
+      push TOK  get n  add  get c  store8
+      get n  push 1  add  set n
+    end
+    global_get _pp  push 1  add  global_set _pp
+    jump 0
+  end end
+  push TOK  get n  add  push 0  store8
+  get n
+end
+
+// TOK as a whole number; the word at NUMB is 0 if it is not one
+func tok_num -> i32
+  local i
+  local neg
+  local v
+  local c
+  push NUMB  push 1  store
+  push TOK  load8  push 45  eq
+  if
+    push 1  set neg
+    push 1  set i
+  end
+  push TOK  get i  add  load8  eqz
+  if
+    push NUMB  push 0  store
+  end
+  block loop
+    push TOK  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 48  lt  get c  push 57  gt  or
+    if
+      push NUMB  push 0  store
+      jump 2
+    end
+    get v  push 10  mul  get c  push 48  sub  add  set v
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get neg
+  if
+    push 0  get v  sub  set v
+  end
+  get v
+end
+
+func emit
+  param v
+  global_get _pc  push PPLAN_MAX  ge
+  if
+    return
+  end
+  push PPLAN  global_get _pc  add  get v  store
+  global_get _pc  push 4  add  global_set _pc
+end
+
+// FUNCTION ARG... : the hash, arguments and masks; 1 if understood. In
+// the older MODULE FUNCTION ARG... the second word is a name, not an
+// ARG: it is the function then, and the module word is not used.
+func parse_call -> i32
+  local c
+  local v
+  local p
+  call next_tok  eqz
+  if
+    push 0  return
+  end
+  push TOK  call host_hash_name  global_set _fh
+  global_get _pp  set p
+  call next_tok
+  if
+    push TOK  load8  set c
+    get c  push 95  eq
+    get c  push 97  ge  get c  push 122  le  and  or
+    get c  push 65  ge  get c  push 90  le  and  or
+    if
+      push TOK  call host_hash_name  global_set _fh
+      global_get _pp  set p
+    end
+  end
+  get p  global_set _pp
+  push 0  global_set _argc
+  push 0  global_set _rm
+  push 0  global_set _sm
+  block loop
+    call skip_sp
+    global_get _pp  global_get _le  ge  branch 1
+    global_get _argc  push 16  ge
+    if
+      push 0  return
+    end
+    push SRC  global_get _pp  add  load8  set c
+    get c  push 34  eq
+    if
+      // "text": copied into STRS; the argument is its address
+      global_get _pp  push 1  add  global_set _pp
+      push STRS  global_get _sc  add  set v
+      block loop
+        global_get _pp  global_get _le  ge  branch 1
+        push SRC  global_get _pp  add  load8  set c
+        global_get _pp  push 1  add  global_set _pp
+        get c  push 34  eq  branch 1
+        global_get _sc  push STRS_MAX  lt
+        if
+          push STRS  global_get _sc  add  get c  store8
+          global_get _sc  push 1  add  global_set _sc
+        end
+        jump 0
+      end end
+      push STRS  global_get _sc  add  push 0  store8
+      global_get _sc  push 1  add  global_set _sc
+      global_get _sm  push 1  global_get _argc  shl  or  global_set _sm
+    else
+      call next_tok  drop
+      push TOK  push W_DOLLAR  call p_seq
+      if
+        global_get _rm  push 1  global_get _argc  shl  or  global_set _rm
+        push 0  set v
+      else
+      // @NAME: the hash of the name (as weights are kept)
+      push TOK  load8  push 64  eq
+      if
+        push TOK  push 1  add  call host_hash_name  set v
+      else
+        call tok_num  set v
+        push NUMB  load  eqz
+        if
+          push 0  return
+        end
+      end
+      end
+    end
+    push ARGV  global_get _argc  push 4  mul  add  get v  store
+    global_get _argc  push 1  add  global_set _argc
+    jump 0
+  end end
+  push 1
+end
+
+func emit_call
+  param op
+  param cond
+  local i
+  global_get _rm  global_get _sm  or
+  if
+    push 5  call emit
+    global_get _rm  call emit
+    global_get _sm  call emit
+  end
+  get op  call emit
+  get op  push 2  eq
+  if
+    get cond  call emit
+  end
+  global_get _fh  call emit
+  global_get _argc  call emit
+  block loop
+    get i  global_get _argc  ge  branch 1
+    push ARGV  get i  push 4  mul  add  load  call emit
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// One step (the line from _pp to _le) into the plan. Returns its kind:
+// 1 call, 2 if, 3 set, 4 weight, or 0 if it is not understood.
+func parse_step -> i32
+  local v
+  local a
+  local b
+  call next_tok  drop
+  push TOK  push W_CALL  call p_seq
+  if
+    call parse_call  eqz
+    if
+      push 0  return
+    end
+    push 1  push 0  call emit_call
+    push 1  return
+  end
+  push TOK  push W_IF  call p_seq
+  if
+    call next_tok  drop
+    call tok_num  set v
+    push NUMB  load  eqz
+    if
+      push 0  return
+    end
+    call next_tok  drop
+    push TOK  push W_CALL  call p_seq  eqz
+    if
+      push 0  return
+    end
+    call parse_call  eqz
+    if
+      push 0  return
+    end
+    push 2  get v  call emit_call
+    push 2  return
+  end
+  push TOK  push W_SET  call p_seq
+  if
+    call next_tok  drop
+    call tok_num  set v
+    push NUMB  load  eqz
+    if
+      push 0  return
+    end
+    push 3  call emit
+    get v  call emit
+    push 3  return
+  end
+  push TOK  push W_WEIGHT  call p_seq
+  if
+    call next_tok  eqz
+    if
+      push 0  return
+    end
+    push TOK  call host_hash_name  set a
+    call next_tok  eqz
+    if
+      push 0  return
+    end
+    push TOK  call host_hash_name  set b
+    call next_tok  drop
+    call tok_num  set v
+    push NUMB  load  eqz
+    if
+      push 0  return
+    end
+    push 4  call emit
+    get a  call emit
+    get b  call emit
+    get v  call emit
+    push 4  return
+  end
+  push 0
+end
+
+// where the line starting at i ends (its newline, or n)
+func line_end -> i32
+  param i
+  param n
+  block loop
+    get i  get n  ge  branch 1
+    push SRC  get i  add  load8  push 10  eq  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+// 1 if SRC from i to e is a step: not blank, not a # comment
+func is_step -> i32
+  param i
+  param e
+  local c
+  block loop
+    get i  get e  ge  branch 1
+    push SRC  get i  add  load8  set c
+    get c  push 32  ne  get c  push 9  ne  and  get c  push 13  ne  and  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  get e  ge
+  if
+    push 0  return
+  end
+  get c  push 35  ne
+end
+
+// the program's steps into SRC; their length
+func load_program -> i32
+  local n
+  push NAME  push B_PROGRAM  push SRC  push SRC_MAX  call host_data_read  set n
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push SRC  get n  add  push 0  store8
+  get n
+end
+
+// ── writing text at _op; _ols is where the current line starts ──
+func w_ch
+  param c
+  global_get _op  get c  store8
+  global_get _op  push 1  add  global_set _op
+  get c  push 10  eq
+  if
+    global_get _op  global_set _ols
+  end
+end
+
+func w_str
+  param a
+  local c
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get c  call w_ch
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+func w_num
+  param n
+  local d
+  local started
+  local q
+  get n  push 0  lt
+  if
+    push 45  call w_ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set d
+  block loop
+    get d  eqz  branch 1
+    get n  get d  div  push 10  mod  set q
+    get q  get started  or  get d  push 1  eq  or
+    if
+      get q  push 48  add  call w_ch
+      push 1  set started
+    end
+    get d  push 10  div  set d
+    jump 0
+  end end
+end
+
+// what became of plan step i, a step of kind k
+func w_result
+  param i
+  param k
+  local st
+  get k  eqz
+  if
+    push T_HUH  call w_str
+    return
+  end
+  get i  push 1  call host_plan_step  set st
+  get st  push 1  eq  get st  push 3  eq  get k  push 3  eq  and  or
+  if
+    push T_EQ  call w_str
+    get i  push 0  call host_plan_step  call w_num
+    return
+  end
+  get st  push 2  eq
+  if
+    push T_DONE  call w_str
+    return
+  end
+  get st  push 3  eq
+  if
+    push T_SAVED  call w_str
+    return
+  end
+  get st  eqz
+  if
+    push T_SKIP  call w_str
+    return
+  end
+  get st  push -1  eq
+  if
+    push T_NOMOD  call w_str
+    return
+  end
+  get st  push -2  eq
+  if
+    push T_NOFN  call w_str
+    return
+  end
+  get st  push -3  eq
+  if
+    push T_NEEDS  call w_str
+    get i  push 2  call host_plan_step  set st
+    get st  call w_num
+    push T_ARGS  call w_str
+    get st  push 1  ne
+    if
+      push 115  call w_ch
+    end
+    return
+  end
+  push T_FAIL  call w_str
+end
+
+// Run the program module `name`; returns the last result.
+export func cortex_run -> i32
+  param name
+  local n
+  local i
+  local e
+  local k
+  local s
+  local r
+  push NAME  get name  call p_scpy  drop
+  call load_program  set n
+  push 0  global_set _pc
+  push 0  global_set _sc
+  push 0  global_set _ns
+  // the plan: each line that is a step; STEPT keeps (kind, plan step)
+  block loop
+    get i  get n  ge  branch 1
+    get s  push STEPT_MAX  ge  branch 1
+    get i  get n  call line_end  set e
+    get i  get e  call is_step
+    if
+      get i  global_set _pp
+      get e  global_set _le
+      global_get _pc  set r
+      call parse_step  set k
+      // a step not understood leaves nothing in the plan
+      get k  eqz
+      if
+        get r  global_set _pc
+      end
+      push STEPT  get s  push 8  mul  add  get k  store
+      push STEPT  get s  push 8  mul  add  push 4  add  global_get _ns  store
+      get k
+      if
+        global_get _ns  push 1  add  global_set _ns
+      end
+      get s  push 1  add  set s
+    end
+    get e  push 1  add  set i
+    jump 0
+  end end
+  push STATUS  push 1  store
+  push PPLAN  global_get _pc  call host_plan_run  set r
+  push RESULT  get r  store
+  push STATUS  push 2  store
+  // one line per step into the program's block `last`, then a summary
+  push LASTW  global_set _op
+  push LASTW  global_set _ols
+  push 0  set i
+  block loop
+    get i  get s  ge  branch 1
+    push STEPT  get i  push 8  mul  add  push 4  add  load
+    push STEPT  get i  push 8  mul  add  load
+    call w_result
+    push 10  call w_ch
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_LAST  call w_str
+  get s  call w_num
+  push T_STEPS  call w_str
+  get r  call w_num
+  push NAME  push B_LAST  push LASTW  global_get _op  push LASTW  sub  call host_data_write  drop
+  get r
+end
+
+// Fill the program's working block ~run: its lines, each step followed
+// by what it gave in the last run.
+export func cortex_view
+  param name
+  local n
+  local m
+  local i
+  local e
+  local j
+  local c
+  local st
+  push NAME  get name  call p_scpy  drop
+  call load_program  set n
+  push NAME  push B_LAST  push LAST  push LAST_MAX  call host_data_read  set m
+  get m  push 0  lt
+  if
+    push 0  set m
+  end
+  push LAST  get m  add  push 0  store8
+  push OUT  global_set _op
+  push OUT  global_set _ols
+  push NAME  call w_str
+  push T_HINT  call w_str
+  push 10  call w_ch
+  push 10  call w_ch
+  get n  eqz
+  if
+    push T_NOPROG  call w_str
+    push 10  call w_ch
+  end
+  block loop
+    get i  get n  ge  branch 1
+    global_get _op  push OUT  push OUT_MAX  add  ge  branch 1
+    get i  get n  call line_end  set e
+    get i  get e  call is_step  set st
+    // the line as written
+    block loop
+      get i  get e  ge  branch 1
+      push SRC  get i  add  load8  set c
+      get c  push 13  ne
+      if
+        get c  call w_ch
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    // a step: the next line of `last`
+    get st  get m  push 0  gt  and
+    if
+      global_get _op  global_get _ols  sub  push RES_COL  push 2  sub  ge
+      if
+        push 32  call w_ch
+        push 32  call w_ch
+      end
+      block loop
+        global_get _op  global_get _ols  sub  push RES_COL  ge  branch 1
+        push 32  call w_ch
+        jump 0
+      end end
+      block loop
+        get j  get m  ge  branch 1
+        push LAST  get j  add  load8  set c
+        get j  push 1  add  set j
+        get c  push 10  eq  branch 1
+        get c  call w_ch
+        jump 0
+      end end
+    end
+    push 10  call w_ch
+    get e  push 1  add  set i
+    jump 0
+  end end
+  // the summary: what is left of `last`
+  push 10  call w_ch
+  get m  push 0  gt
+  if
+    block loop
+      get j  get m  ge  branch 1
+      push LAST  get j  add  load8  call w_ch
+      get j  push 1  add  set j
+      jump 0
+    end end
+  else
+    push T_NEVER  call w_str
+  end
+  push NAME  push B_RUN  push OUT  global_get _op  push OUT  sub  call host_data_write  drop
+end
+
+// A key in the program's window: r or Enter runs it.
+export func cortex_key -> i32
+  param name
+  param ch
+  get ch  push 114  eq  get ch  push 13  eq  or  get ch  push 10  eq  or
+  if
+    get name  call cortex_run  drop
+    push 1  return
+  end
+  push 0
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

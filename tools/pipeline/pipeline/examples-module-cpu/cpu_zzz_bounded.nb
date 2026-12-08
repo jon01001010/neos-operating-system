@@ -1,0 +1,90 @@
+// name: cpu_zzz_bounded
+// version: 2
+// category: cpu
+// description: demo — run_n with cycle limit to prove bounded execution
+// public: cpu_zzz_bounded_init
+// memory: 1
+// requires: cpu_ctl
+// init: cpu_zzz_bounded_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose demo — run_n with cycle limit to prove bounded execution
+//
+// extern void cpu_ctl_reset()
+// extern i32  cpu_ctl_run_n(i32)
+// extern i32  cpu_ctl_get_pc()
+// extern i32  cpu_ctl_get_reg(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_zzz_bounded — run 10 cycles at a time, inspecting between batches
+// ══════════════════════════════════════════════════════════════════════
+//
+// Pattern a UI emulator would use: take some cycles, return to the
+// caller (which then renders, processes input, etc.), call again.
+//
+// Loop until cpu_ctl_run_n returns 0 (HALT) or 1 (BP).
+//
+// Each batch prints: marker, iter, rc, PC, r1.
+//
+// v2: fix loop-exit logic. v1 had a branch inside an if/else that
+// targeted the wrong block frame, causing a stack underflow after
+// the CPU halted. v2 stores a `done` flag and uses a single branch
+// at the top of the loop checking both bounds.
+
+export func cpu_zzz_bounded_init
+  local rc
+  local iter
+  local done
+  push 0
+  set iter
+  push 0
+  set done
+  block
+  loop
+    // Exit if done OR iter >= 50 (safety)
+    get done
+    branch 1
+    get iter
+    push 50
+    ge
+    branch 1
+
+    // Iteration marker
+    push 99999
+    call host_print
+    get iter
+    call host_print
+    // Run 10 cycles
+    push 10
+    call cpu_ctl_run_n
+    set rc
+    // Print return code, PC, r1
+    get rc
+    call host_print
+    call cpu_ctl_get_pc
+    call host_print
+    push 1
+    call cpu_ctl_get_reg
+    call host_print
+    // If rc != 2 (cycle limit), set done flag — outer loop will exit
+    // on next iteration's check at the top.
+    get rc
+    push 2
+    eq
+    if
+    else
+      push 1
+      set done
+    end
+    get iter
+    push 1
+    add
+    set iter
+    jump 0
+  end
+  end
+end

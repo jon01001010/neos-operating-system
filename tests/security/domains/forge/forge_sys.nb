@@ -1,0 +1,9 @@
+// cas9: 1
+// name: terminal
+// format: nb
+// init:
+// description: forge text that names a system module
+
+export func t_fake -> i32
+  push 1
+end

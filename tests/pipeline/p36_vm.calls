@@ -1,0 +1,20 @@
+i fact 0 5
+i fact 1 5
+i fact 2 5
+i fact 0 10
+i fact 1 12
+i fact 2 12
+i fact_steps 0 10
+i fact_steps 1 10
+i fact_steps 2 10
+i fib 0 10
+i fib 1 12
+i fib 2 14
+i gcd_out 0 1071 462
+i gcd_out 1 1071 462
+i gcd_out 2 832040 514229
+i sum_prog 0 100
+i sum_prog 1 1000
+i sum_prog 2 500
+i bad_op 1
+i bad_op 2

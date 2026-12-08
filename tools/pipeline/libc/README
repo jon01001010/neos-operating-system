@@ -1,0 +1,178 @@
+tools/pipeline/libc: the C library for C translated into NEos modules
+=====================================================================
+
+(tools/pipeline/NEOS-STATUS.md, part 6.) Nothing here is written from
+scratch where an existing library has it: the C library is musl 1.2.5
+(MIT licence, COPYRIGHT.musl), the allocator picolibc 1.8.9's nano-malloc
+(BSD licence, in each of its files; COPYING.picolibc), and a few small
+files of NEos's own glue (marked "NEos:" at their top).
+
+HOW IT IS USED (tools/pipeline/c2nb.sh)
+
+- A program is built against include/ (musl's headers).
+- The C library pieces it uses are found as a linker finds them: the
+  program's objects linked against src/ as an archive (one member a C
+  file); the members wasm-ld pulls in (--trace) are the files needed, and
+  only those. They are translated INTO the module with the program: named
+  NB functions (private, not exported: inside the module `malloc` is just
+  malloc), with C line comments, and their C carried in the module's block
+  `libc`, each file starting with a line `==== libc/src/... (where it is
+  from) ====`. `c2nb.sh --check` takes them out again and must get the
+  same text. A file's own headers beside it go with it (picolibc's
+  nano-malloc.h); the shared headers (include/, src/include/,
+  src/internal/*.h, arch/neos/) are not carried.
+- C's maths functions of plain values (pow exp log sin ... and the float
+  ones) are NOT in the archive: the translator sends a call to them to
+  the ONE shared module modules/shell/libm.nb (libm_pow ..., a double's
+  high word from libm__hi()). libm.nb is made from libm/ (musl's
+  src/math, the files those functions need) by c2nb.sh itself:
+      sh tools/pipeline/c2nb.sh --name libm -o modules/shell/libm.nb \
+          tools/pipeline/libc/libm/*.c tools/pipeline/libc/libm/*.h
+  (with no program file, every C library function given is exported).
+- Built as musl builds itself: -std=c99 -fno-strict-aliasing
+  -D_XOPEN_SOURCE=700 -nostdinc, its internal headers first; the clang
+  line is in every module's header.
+
+WHAT IS HERE
+
+include/           musl's public headers, unchanged: alloca assert ctype
+                   endian errno features float inttypes limits malloc math
+                   stdarg stdbool stddef stdint stdio stdlib string strings
+                   wchar .h; locale wctype .h (part 7); setjmp time .h
+                   (part 8)
+include/bits/      alltypes.h: made by musl's tools/mkalltypes.sed from
+                   arch/neos/bits/alltypes.h.in and musl's
+                   include/alltypes.h.in. errno.h, limits.h: musl's generic
+                   ones. float.h, stdint.h: NEos's (the sizes from the
+                   compiler's macros, so the same headers also build the C
+                   natively for the comparisons in tests/pipeline).
+                   bits/setjmp.h (part 8): NEos's, __jmp_buf is one word (the
+                   number saveSetjmp gives a setjmp; see setjmp below).
+include/neos.h     NEos: calling another module: `const neos_buf *` and
+                   `neos_out *` parameters are memory the kernel copies
+                   (the translator writes `buf` / `out` in the extern
+                   line); term_print.
+include/sys/lock.h, sys/param.h, unistd.h
+                   NEos: the little of these picolibc's malloc uses (no
+                   locks: one thread; MIN, MAX, __align_up; sbrk).
+arch/neos/         NEos's port files, as musl has one per machine:
+                   bits/alltypes.h.in, atomic_arch.h (one thread: plain C),
+                   fp_arch.h (musl's generic one).
+src/include/       musl's internal header wrappers, unchanged.
+src/internal/      musl's: stdio_impl.h libm.h libc.h atomic.h shgetc.h
+                   intscan.h, intscan.c, shgetc.c, unchanged;
+                   floatscan.c, floatscan.h (edited, see below);
+                   NEos's: syscall.h (empty), pthread_impl.h (one
+                   thread), locale_impl.h (C.UTF-8, fixed; part 8:
+                   messages not translated, LCTRANS gives the text);
+                   time_impl.h (musl's, from src/time, part 8: here so
+                   NEos's tz.c finds it too).
+src/string/        musl: memcpy memmove memset memcmp memchr memrchr
+                   memccpy memmem strlen strcmp strncmp strcpy strncpy
+                   strcat strncat strchr strchrnul strrchr strstr strtok
+                   strtok_r strdup strndup strnlen strspn strcspn strpbrk
+                   stpcpy stpncpy strcasecmp strncasecmp strsep strlcpy
+                   strlcat; strerror.c and __strerror.h (from musl's
+                   src/errno, part 8: MuJS's error text for a file)
+src/time/          musl (part 8: Date in JavaScript): gmtime gmtime_r
+                   localtime localtime_r mktime timegm difftime
+                   __secs_to_tm __tm_to_secs __month_to_secs
+                   __year_to_secs, unchanged
+src/ctype/         musl: isalnum isalpha isascii isblank iscntrl isdigit
+                   isgraph islower isprint ispunct isspace isupper
+                   isxdigit tolower toupper
+src/stdlib/        musl: abs labs llabs div ldiv lldiv atoi atol atoll atof
+                   strtol (strtol strtoul strtoll strtoull strtoimax
+                   strtoumax) strtod (edited) qsort qsort_nr bsearch
+src/stdio/         musl: vfprintf (edited) vsnprintf snprintf sprintf
+                   vsprintf printf vprintf fprintf fwrite fputs fputc puts
+                   putchar putc.h fflush stdout stderr __overflow
+                   __towrite __toread __uflow;
+                   (part 7) sscanf vsscanf vfscanf (edited): cJSON reads
+                   its numbers back with sscanf("%lg"); reading files:
+                   fread fgetc getc.h getc fgets ungetc fseek ftell rewind
+                   fgetpos fsetpos feof ferror clearerr fclose ofl_add,
+                   unchanged (fopen is NEos's, src/neos/neos_file.c)
+src/math/          musl, the functions that write through a pointer or
+                   that the C library itself needs (translated into the
+                   module, not in libm.nb): frexp frexpf ldexp ldexpf
+                   scalbn scalbnf modf modff __fpclassify __fpclassifyf
+src/multibyte/     musl: wctomb wcrtomb (printf's %lc %ls); mbrtowc mbsinit
+                   internal.c (scanf's %lc %ls, part 7)
+src/locale/        musl: localeconv (part 7; the C locale's fixed table:
+                   cJSON built as its CMakeLists builds it, ENABLE_LOCALES,
+                   asks it for the decimal point)
+src/malloc/        picolibc 1.8.9: nano-malloc.c nano-free.c
+                   nano-realloc.c nano-calloc.c nano-malloc.h
+                   mul_overflow.h, unchanged: first fit from a free list
+                   kept in address order, neighbours joined on free,
+                   memory from sbrk; malloc gives zeroed memory.
+src/neos/          NEos's glue: neos_stdio.c (where output goes), sbrk.c
+                   (the heap and NEos's memory), errno.c, abort.c, exit.c,
+                   assert.c; neos_file.c (part 7: fopen for reading, from
+                   NEos's card, musl's stdio doing the rest);
+                   (part 8) time.c: time() is host_time_unix() where a
+                   module or port provides it (the watch: a time server;
+                   asked with host_providers first), else 0; tz.c: the
+                   time zone is UTC (stands in for musl's __tz.c, which
+                   reads TZ and zoneinfo files): localtime is gmtime.
+src/emscripten/    (part 8) emscripten_setjmp.c: Emscripten's (MIT)
+                   setjmp/longjmp support for clang's lowering
+                   `-mllvm -enable-emscripten-sjlj` (saveSetjmp,
+                   testSetjmp, emscripten_longjmp, __THREW__,
+                   __threwValue, setThrew, get/setTempRet0); one change:
+                   emscripten_longjmp sets __THREW__ and returns instead of
+                   throwing a JavaScript exception, and the translator
+                   unwinds (NEOS-STATUS.md part 8).
+libm/              musl's src/math files for libm.nb (89 files), unchanged.
+
+EDITS TO MUSL (each file says so at its top)
+
+- src/stdio/vfprintf.c, src/internal/floatscan.c, floatscan.h,
+  src/stdlib/strtod.c: `long double` is `double` (LDBL_* as DBL_*,
+  frexpl fmodl copysignl fabsl scalbnl as the double ones, and
+  floatscan's one constant 1000000000.0L). wasm32's long double is IEEE
+  binary128, for which the translation has no maths; musl's code is
+  written for any long double and on machines where long double is
+  double (arm, mips) runs exactly as here. So %Lf prints a double and
+  strtold is left out.
+- vfprintf.c: %m prints "errno N" (no strerror and its message table).
+- src/stdio/vfscanf.c (part 7): the same, the value read is a double and
+  %Lf stores a double.
+
+THE RULES IT KEEPS
+
+- Memory (src/neos/sbrk.c): the heap is __heap_base .. __heap_end
+  (clang's pages) first, then pages from memory.grow (NB's mem_grow),
+  which lie ABOVE the page NEos adds to every translated module (the
+  bridge and the `string` constants are in its top 24 KB: never handed
+  out). The rest of the first region left when the first grow comes is
+  not used.
+- Output, one place (src/neos/neos_stdio.c): stdout (line buffered, 1 KB)
+  and stderr (unbuffered) go to the terminal a line at a time through
+  term_print(buf, n) (terminal.nb), a line longer than 255 characters in
+  pieces. A program run where there is no terminal (the watch) gets an
+  unresolved term_print.
+- Files, reading only (src/neos/neos_file.c, part 7): fopen(name, "r")
+  opens a file on NEos's card through the SD inspector's calls,
+  host_card_read(dir, name, off, out, max) and host_card_list (the size
+  for SEEK_END), which only the system's modules may use. "NAME" is in
+  the card's top folder, "DIR/NAME" one folder down; the card has 8.3
+  names. Then musl's own fread, fgets, fgetc, fseek, ftell, fclose ...
+  work on it unchanged, through the FILE's read/seek/close functions as
+  musl's fmemopen does. Writing ("w", "a", "+") fails with EROFS: a
+  module keeps what it writes in its footer and blocks. In the tests,
+  tests/pipeline/pipeline_run.c answers the card's calls from a folder
+  (--files).
+- One thread, one locale (C, UTF-8), no system calls. abort,
+  exit and a failed assert stop the running call with a trap; the module
+  stays loaded.
+- setjmp/longjmp (part 8): c2nb.sh builds a program whose C says setjmp
+  or longjmp with clang's Emscripten lowering; the helpers are
+  src/emscripten/emscripten_setjmp.c (translated into the module); a
+  longjmp never leaves its module.
+- Time (part 8): UTC only, seconds; time() 0 where no provider gives the
+  time (the Pi today); no clock(), no gettimeofday.
+- Not here (yet): writing files, setlocale and the other locale
+  functions (only localeconv), strftime, wide-character functions beyond
+  printf's and scanf's %lc/%ls, long double maths.

@@ -1,0 +1,10 @@
+{
+  "name": "dataflow-arith-ops",
+  "description": "Phase-3+ dataflow: exercises DIV, MOD, MUL, ADD, EQ. Computes 100/7=14, 100%7=2, then verifies (14*7 + 100%7 == 100). Proves the extended arithmetic op set composes correctly.",
+  "pipeline": [
+    "cp examples-flow/flow_graph.nb examples-flow/flow_ops.nb examples-flow/flow_engine.nb examples-flow/flow_zzz_arith_demo.nb $WORK/",
+    "for m in flow_graph flow_ops flow_engine flow_zzz_arith_demo; do node nbasm.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/flow_graph.json $WORK/flow_ops.json $WORK/flow_engine.json $WORK/flow_zzz_arith_demo.json",
+  "expect_lines": [72727, 14, 2, 1, 92929]
+}

@@ -1,0 +1,570 @@
+// cas9: 1
+// name: example_matrix_rain
+// version: 1
+// category: example
+// description: Matrix Rain - digital rain effect
+// format: nb
+// decoder: kernel
+// init: example_matrix_rain__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named matrix_rain.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global COLS f32 0
+
+global example_matrix_rain__ran 0
+export func example_matrix_rain__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 50 global_set COLS push 0 global_get COLS call _an push 1 global_get COLS call _an push 2 global_get COLS call _an
+end
+
+export func example_matrix_rain_init
+
+local i f32
+ pushf 0 set i block loop get i global_get COLS flt eqz branch 1 push 0 get i pushf 0 pushf 0 pushf 600 call _ri fsub call _as push 1 get i pushf 100 pushf 0 pushf 250 call _ri
+ fadd call _as push 2 get i pushf 8 pushf 0 pushf 16 call _ri fadd call _as get i pushf 1 fadd set i jump 0 end end
+end
+
+export func example_matrix_rain_tick
+  global_get example_matrix_rain__ran
+  eqz
+  if
+  push 1
+  global_set example_matrix_rain__ran
+  call example_matrix_rain_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local cellW f32
+ get W global_get COLS fdiv set cellW
+local cellH f32
+ pushf 16 set cellH pushf 0 pushf 0 pushf 0 call _fi pushf 0.15 call _aa pushf 0 pushf 0 get W get H call _rc
+local i f32
+ pushf 0 set i block loop get i global_get COLS flt eqz branch 1
+local cy f32
+ push 0 get i call _ag set cy
+local spd f32
+ push 1 get i call _ag set spd
+local clen f32
+ push 2 get i call _ag set clen get cy get spd global_get _dt fmul fadd set cy push 0 get i get cy call _as get cy get clen get cellH fmul fsub get H fgt if push 0
+ get i pushf 0 pushf 100 pushf 400 call _ri fsub call _as push 1 get i pushf 100 pushf 0 pushf 250 call _ri fadd call _as push 2 get i pushf 8 pushf 0 pushf 16 call _ri
+ fadd call _as end
+local px f32
+ get i get cellW fmul pushf 2 fadd set px
+local j f32
+ pushf 0 set j block loop get j get clen call _fl flt eqz branch 1
+local py f32
+ get cy call _fl get j get cellH fmul fsub set py get py pushf 0 fgt get py get H flt and if get j pushf 0 feq if pushf 200 pushf 255 pushf 200
+ call _fi else
+local fade f32
+ pushf 1 get j get clen fdiv fsub set fade
+local g f32
+ pushf 60 get fade pushf 180 fmul fadd call _fl set g pushf 0 get g pushf 0 call _fi get fade pushf 0.85 fmul call _aa end
+local ch f32
+ pushf 33 call _rn pushf 93 fmul call _fl fadd set ch
+local _a
+
+local _b
+ get px f2i set _a get py f2i set _b get _a get _b get ch f2i call _ch end get j pushf 1 fadd set j jump 0 end end get i pushf 1 fadd set i jump 0
+ end end
+local sy f32
+ pushf 0 set sy block loop get sy get H flt eqz branch 1 pushf 3
+local _p1 f32
+ set _p1 pushf 0 pushf 0 pushf 0 call _fi pushf 0.04 call _aa pushf 0 get sy get W pushf 1 call _rc get sy get _p1 fadd set sy jump 0 end end call _te
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _ri -> f32
+param a f32
+param b f32
+get a fneg call _fl fneg set a
+get b call _fl set b
+call _rn  get b get a fsub pushf 1 fadd  fmul call _fl  get a fadd
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_matrix_rain_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: matrix_rain
+//| // Matrix Rain - digital rain effect
+//| const COLS = 50
+//| array colY COLS
+//| array colSpeed COLS
+//| array colLen COLS
+//| 
+//| func init,
+//|   for i 0 to COLS,
+//|     set colY i = (0 - randi 0 600)
+//|     set colSpeed i = (100 + randi 0 250)
+//|     set colLen i = (8 + randi 0 16)
+//|   .
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let cellW = W / COLS
+//|   let cellH = 16
+//| 
+//|   // Fade background
+//|   rgba 0 0 0 0.15
+//|   rect 0 0 W H
+//| 
+//|   for i 0 to COLS,
+//|     let cy = get colY i
+//|     let spd = get colSpeed i
+//|     let clen = get colLen i
+//| 
+//|     cy += spd * dt
+//|     set colY i = cy
+//| 
+//|     if cy - clen * cellH > H,
+//|       set colY i = (0 - randi 100 400)
+//|       set colSpeed i = (100 + randi 0 250)
+//|       set colLen i = (8 + randi 0 16)
+//|     .
+//| 
+//|     let px = i * cellW + 2
+//| 
+//|     for j 0 to (floor clen),
+//|       let py = (floor cy) - j * cellH
+//|       if py > 0 and py < H,
+//|         if j == 0,
+//|           fill 200 255 200
+//|         . else,
+//|           let fade = 1 - j / clen
+//|           let g = floor (60 + fade * 180)
+//|           rgba 0 g 0 (fade * 0.85)
+//|         .
+//|         let ch = 33 + (floor (rand * 93))
+//|         text px py ch
+//|       .
+//|     .
+//|   .
+//| 
+//|   // Scanlines
+//|   for sy 0 to H step 3,
+//|     rgba 0 0 0 0.04
+//|     rect 0 sy W 1
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

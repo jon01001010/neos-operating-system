@@ -1,0 +1,822 @@
+// cas9: 1
+// name: example_raycaster
+// version: 1
+// category: example
+// description: Raycaster - Wolfenstein-style 3D
+// format: nb
+// decoder: kernel
+// init: example_raycaster__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named raycaster.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_key_held(i32)
+// extern i32 host_time_ms()
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global PI f32 0
+global MW f32 0
+global MH f32 0
+global MS f32 0
+global px f32 0
+global py f32 0
+global pa f32 0
+global spd f32 0
+global rspd f32 0
+
+global example_raycaster__ran 0
+export func example_raycaster__globals_init
+ pushf 3.14159265 global_set PI pushf 16 global_set MW pushf 16 global_set MH pushf 256 global_set MS pushf 3.5 global_set px pushf 2.5 global_set py pushf 0 global_set pa pushf 3 global_set spd pushf 2.5 global_set rspd
+end
+
+export func example_raycaster_init
+ push 0 global_get MS call _an push 0 pushf 0 pushf 1 call _as push 0 pushf 1 pushf 1 call _as push 0 pushf 2 pushf 1 call _as push 0 pushf 3 pushf 1 call _as push 0
+ pushf 4 pushf 1 call _as push 0 pushf 5 pushf 1 call _as push 0 pushf 6 pushf 1 call _as push 0 pushf 7 pushf 1 call _as push 0 pushf 8 pushf 1 call _as push 0
+ pushf 9 pushf 1 call _as push 0 pushf 10 pushf 1 call _as push 0 pushf 11 pushf 1 call _as push 0 pushf 12 pushf 1 call _as push 0 pushf 13 pushf 1 call _as push 0
+ pushf 14 pushf 1 call _as push 0 pushf 15 pushf 1 call _as push 0 pushf 16 pushf 1 call _as push 0 pushf 17 pushf 0 call _as push 0 pushf 18 pushf 0 call _as push 0
+ pushf 19 pushf 0 call _as push 0 pushf 20 pushf 0 call _as push 0 pushf 21 pushf 0 call _as push 0 pushf 22 pushf 0 call _as push 0 pushf 23 pushf 0 call _as push 0
+ pushf 24 pushf 0 call _as push 0 pushf 25 pushf 0 call _as push 0 pushf 26 pushf 0 call _as push 0 pushf 27 pushf 0 call _as push 0 pushf 28 pushf 0 call _as push 0
+ pushf 29 pushf 0 call _as push 0 pushf 30 pushf 0 call _as push 0 pushf 31 pushf 1 call _as push 0 pushf 32 pushf 1 call _as push 0 pushf 33 pushf 0 call _as push 0
+ pushf 34 pushf 0 call _as push 0 pushf 35 pushf 0 call _as push 0 pushf 36 pushf 0 call _as push 0 pushf 37 pushf 0 call _as push 0 pushf 38 pushf 0 call _as push 0
+ pushf 39 pushf 0 call _as push 0 pushf 40 pushf 0 call _as push 0 pushf 41 pushf 0 call _as push 0 pushf 42 pushf 0 call _as push 0 pushf 43 pushf 0 call _as push 0
+ pushf 44 pushf 0 call _as push 0 pushf 45 pushf 0 call _as push 0 pushf 46 pushf 0 call _as push 0 pushf 47 pushf 1 call _as push 0 pushf 48 pushf 1 call _as push 0
+ pushf 49 pushf 0 call _as push 0 pushf 50 pushf 0 call _as push 0 pushf 51 pushf 1 call _as push 0 pushf 52 pushf 1 call _as push 0 pushf 53 pushf 0 call _as push 0
+ pushf 54 pushf 0 call _as push 0 pushf 55 pushf 0 call _as push 0 pushf 56 pushf 0 call _as push 0 pushf 57 pushf 0 call _as push 0 pushf 58 pushf 1 call _as push 0
+ pushf 59 pushf 1 call _as push 0 pushf 60 pushf 0 call _as push 0 pushf 61 pushf 0 call _as push 0 pushf 62 pushf 0 call _as push 0 pushf 63 pushf 1 call _as push 0
+ pushf 64 pushf 1 call _as push 0 pushf 65 pushf 0 call _as push 0 pushf 66 pushf 0 call _as push 0 pushf 67 pushf 1 call _as push 0 pushf 68 pushf 0 call _as push 0
+ pushf 69 pushf 0 call _as push 0 pushf 70 pushf 0 call _as push 0 pushf 71 pushf 0 call _as push 0 pushf 72 pushf 0 call _as push 0 pushf 73 pushf 0 call _as push 0
+ pushf 74 pushf 0 call _as push 0 pushf 75 pushf 1 call _as push 0 pushf 76 pushf 0 call _as push 0 pushf 77 pushf 0 call _as push 0 pushf 78 pushf 0 call _as push 0
+ pushf 79 pushf 1 call _as push 0 pushf 80 pushf 1 call _as push 0 pushf 81 pushf 0 call _as push 0 pushf 82 pushf 0 call _as push 0 pushf 83 pushf 0 call _as push 0
+ pushf 84 pushf 0 call _as push 0 pushf 85 pushf 0 call _as push 0 pushf 86 pushf 0 call _as push 0 pushf 87 pushf 0 call _as push 0 pushf 88 pushf 0 call _as push 0
+ pushf 89 pushf 0 call _as push 0 pushf 90 pushf 0 call _as push 0 pushf 91 pushf 0 call _as push 0 pushf 92 pushf 0 call _as push 0 pushf 93 pushf 0 call _as push 0
+ pushf 94 pushf 0 call _as push 0 pushf 95 pushf 1 call _as push 0 pushf 96 pushf 1 call _as push 0 pushf 97 pushf 0 call _as push 0 pushf 98 pushf 0 call _as push 0
+ pushf 99 pushf 0 call _as push 0 pushf 100 pushf 0 call _as push 0 pushf 101 pushf 0 call _as push 0 pushf 102 pushf 1 call _as push 0 pushf 103 pushf 1 call _as push 0
+ pushf 104 pushf 1 call _as push 0 pushf 105 pushf 0 call _as push 0 pushf 106 pushf 0 call _as push 0 pushf 107 pushf 0 call _as push 0 pushf 108 pushf 0 call _as push 0
+ pushf 109 pushf 0 call _as push 0 pushf 110 pushf 0 call _as push 0 pushf 111 pushf 1 call _as push 0 pushf 112 pushf 1 call _as push 0 pushf 113 pushf 0 call _as push 0
+ pushf 114 pushf 0 call _as push 0 pushf 115 pushf 0 call _as push 0 pushf 116 pushf 0 call _as push 0 pushf 117 pushf 0 call _as push 0 pushf 118 pushf 1 call _as push 0
+ pushf 119 pushf 0 call _as push 0 pushf 120 pushf 1 call _as push 0 pushf 121 pushf 0 call _as push 0 pushf 122 pushf 0 call _as push 0 pushf 123 pushf 0 call _as push 0
+ pushf 124 pushf 0 call _as push 0 pushf 125 pushf 0 call _as push 0 pushf 126 pushf 0 call _as push 0 pushf 127 pushf 1 call _as push 0 pushf 128 pushf 1 call _as push 0
+ pushf 129 pushf 0 call _as push 0 pushf 130 pushf 0 call _as push 0 pushf 131 pushf 0 call _as push 0 pushf 132 pushf 0 call _as push 0 pushf 133 pushf 0 call _as push 0
+ pushf 134 pushf 1 call _as push 0 pushf 135 pushf 1 call _as push 0 pushf 136 pushf 1 call _as push 0 pushf 137 pushf 0 call _as push 0 pushf 138 pushf 0 call _as push 0
+ pushf 139 pushf 0 call _as push 0 pushf 140 pushf 0 call _as push 0 pushf 141 pushf 0 call _as push 0 pushf 142 pushf 0 call _as push 0 pushf 143 pushf 1 call _as push 0
+ pushf 144 pushf 1 call _as push 0 pushf 145 pushf 0 call _as push 0 pushf 146 pushf 0 call _as push 0 pushf 147 pushf 0 call _as push 0 pushf 148 pushf 0 call _as push 0
+ pushf 149 pushf 0 call _as push 0 pushf 150 pushf 0 call _as push 0 pushf 151 pushf 0 call _as push 0 pushf 152 pushf 0 call _as push 0 pushf 153 pushf 0 call _as push 0
+ pushf 154 pushf 0 call _as push 0 pushf 155 pushf 0 call _as push 0 pushf 156 pushf 0 call _as push 0 pushf 157 pushf 0 call _as push 0 pushf 158 pushf 0 call _as push 0
+ pushf 159 pushf 1 call _as push 0 pushf 160 pushf 1 call _as push 0 pushf 161 pushf 0 call _as push 0 pushf 162 pushf 0 call _as push 0 pushf 163 pushf 1 call _as push 0
+ pushf 164 pushf 0 call _as push 0 pushf 165 pushf 0 call _as push 0 pushf 166 pushf 0 call _as push 0 pushf 167 pushf 0 call _as push 0 pushf 168 pushf 0 call _as push 0
+ pushf 169 pushf 0 call _as push 0 pushf 170 pushf 0 call _as push 0 pushf 171 pushf 1 call _as push 0 pushf 172 pushf 1 call _as push 0 pushf 173 pushf 0 call _as push 0
+ pushf 174 pushf 0 call _as push 0 pushf 175 pushf 1 call _as push 0 pushf 176 pushf 1 call _as push 0 pushf 177 pushf 0 call _as push 0 pushf 178 pushf 0 call _as push 0
+ pushf 179 pushf 1 call _as push 0 pushf 180 pushf 1 call _as push 0 pushf 181 pushf 0 call _as push 0 pushf 182 pushf 0 call _as push 0 pushf 183 pushf 0 call _as push 0
+ pushf 184 pushf 0 call _as push 0 pushf 185 pushf 0 call _as push 0 pushf 186 pushf 0 call _as push 0 pushf 187 pushf 0 call _as push 0 pushf 188 pushf 1 call _as push 0
+ pushf 189 pushf 0 call _as push 0 pushf 190 pushf 0 call _as push 0 pushf 191 pushf 1 call _as push 0 pushf 192 pushf 1 call _as push 0 pushf 193 pushf 0 call _as push 0
+ pushf 194 pushf 0 call _as push 0 pushf 195 pushf 0 call _as push 0 pushf 196 pushf 0 call _as push 0 pushf 197 pushf 0 call _as push 0 pushf 198 pushf 0 call _as push 0
+ pushf 199 pushf 0 call _as push 0 pushf 200 pushf 0 call _as push 0 pushf 201 pushf 0 call _as push 0 pushf 202 pushf 0 call _as push 0 pushf 203 pushf 0 call _as push 0
+ pushf 204 pushf 0 call _as push 0 pushf 205 pushf 0 call _as push 0 pushf 206 pushf 0 call _as push 0 pushf 207 pushf 1 call _as push 0 pushf 208 pushf 1 call _as push 0
+ pushf 209 pushf 0 call _as push 0 pushf 210 pushf 0 call _as push 0 pushf 211 pushf 0 call _as push 0 pushf 212 pushf 0 call _as push 0 pushf 213 pushf 0 call _as push 0
+ pushf 214 pushf 0 call _as push 0 pushf 215 pushf 1 call _as push 0 pushf 216 pushf 0 call _as push 0 pushf 217 pushf 0 call _as push 0 pushf 218 pushf 0 call _as push 0
+ pushf 219 pushf 0 call _as push 0 pushf 220 pushf 0 call _as push 0 pushf 221 pushf 0 call _as push 0 pushf 222 pushf 0 call _as push 0 pushf 223 pushf 1 call _as push 0
+ pushf 224 pushf 1 call _as push 0 pushf 225 pushf 0 call _as push 0 pushf 226 pushf 0 call _as push 0 pushf 227 pushf 0 call _as push 0 pushf 228 pushf 0 call _as push 0
+ pushf 229 pushf 0 call _as push 0 pushf 230 pushf 0 call _as push 0 pushf 231 pushf 0 call _as push 0 pushf 232 pushf 0 call _as push 0 pushf 233 pushf 0 call _as push 0
+ pushf 234 pushf 0 call _as push 0 pushf 235 pushf 0 call _as push 0 pushf 236 pushf 0 call _as push 0 pushf 237 pushf 0 call _as push 0 pushf 238 pushf 0 call _as push 0
+ pushf 239 pushf 1 call _as push 0 pushf 240 pushf 1 call _as push 0 pushf 241 pushf 1 call _as push 0 pushf 242 pushf 1 call _as push 0 pushf 243 pushf 1 call _as push 0
+ pushf 244 pushf 1 call _as push 0 pushf 245 pushf 1 call _as push 0 pushf 246 pushf 1 call _as push 0 pushf 247 pushf 1 call _as push 0 pushf 248 pushf 1 call _as push 0
+ pushf 249 pushf 1 call _as push 0 pushf 250 pushf 1 call _as push 0 pushf 251 pushf 1 call _as push 0 pushf 252 pushf 1 call _as push 0 pushf 253 pushf 1 call _as push 0
+ pushf 254 pushf 1 call _as push 0 pushf 255 pushf 1 call _as
+end
+
+export func example_raycaster_tick
+  global_get example_raycaster__ran
+  eqz
+  if
+  push 1
+  global_set example_raycaster__ran
+  call example_raycaster_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local d f32
+ global_get _dt pushf 0.033 fmin set d
+local mx f32
+ pushf 0 set mx
+local my f32
+ pushf 0 set my push 38 call _dn pushf 0 fne if global_get pa call _cs global_get spd fmul get d fmul set mx global_get pa call _sn global_get spd fmul get d fmul set my end push 87 call _dn
+ pushf 0 fne if global_get pa call _cs global_get spd fmul get d fmul set mx global_get pa call _sn global_get spd fmul get d fmul set my end push 40 call _dn pushf 0 fne if pushf 0 global_get pa
+ call _cs global_get spd fmul get d fmul fsub set mx pushf 0 global_get pa call _sn global_get spd fmul get d fmul fsub set my end push 83 call _dn pushf 0 fne if pushf 0 global_get pa call _cs
+ global_get spd fmul get d fmul fsub set mx pushf 0 global_get pa call _sn global_get spd fmul get d fmul fsub set my end push 37 call _dn pushf 0 fne if global_get pa global_get rspd get d fmul
+ fsub global_set pa end push 65 call _dn pushf 0 fne if global_get pa global_get rspd get d fmul fsub global_set pa end push 39 call _dn pushf 0 fne if global_get pa global_get rspd get d fmul fadd global_set pa
+ end push 68 call _dn pushf 0 fne if global_get pa global_get rspd get d fmul fadd global_set pa end
+local nx f32
+ global_get px get mx fadd set nx
+local ny f32
+ global_get py get my fadd set ny push 0 get ny call _fl global_get MW fmul get nx call _fl fadd call _ag pushf 0 feq if get nx global_set px get ny global_set py else push 0 global_get py
+ call _fl global_get MW fmul get nx call _fl fadd call _ag pushf 0 feq if get nx global_set px end push 0 get ny call _fl global_get MW fmul global_get px call _fl fadd call _ag pushf 0
+ feq if get ny global_set py end end pushf 40 pushf 40 pushf 80 call _fi pushf 0 pushf 0 get W get H pushf 2 fdiv call _rc pushf 80 pushf 70 pushf 50 call _fi pushf 0
+ get H pushf 2 fdiv get W get H pushf 2 fdiv call _rc
+local fov f32
+ pushf 1.0 set fov
+local rays f32
+ get W set rays get rays pushf 320 fgt if pushf 320 set rays end
+local cw f32
+ get W get rays fdiv set cw
+local i f32
+ pushf 0 set i block loop get i get rays flt eqz branch 1
+local angle f32
+ global_get pa get fov pushf 2 fdiv fsub get i get rays fdiv get fov fmul fadd set angle
+local dx f32
+ get angle call _cs set dx
+local dy f32
+ get angle call _sn set dy
+local dd f32
+ pushf 0 set dd
+local hit f32
+ pushf 0 set hit
+local side f32
+ pushf 0 set side block loop get hit pushf 0 feq get dd pushf 20 flt and eqz branch 1 get dd pushf 0.02 fadd set dd
+local rx f32
+ global_get px get dx get dd fmul fadd set rx
+local ry f32
+ global_get py get dy get dd fmul fadd set ry
+local mx2 f32
+ get rx call _fl set mx2
+local my2 f32
+ get ry call _fl set my2 get mx2 pushf 0 fge get mx2 global_get MW flt and get my2 pushf 0 fge and get my2 global_get MH flt and if push 0 get my2
+ global_get MW fmul get mx2 fadd call _ag pushf 1 feq if pushf 1 set hit
+local fx f32
+ get rx get mx2 fsub set fx
+local fy f32
+ get ry get my2 fsub set fy get fx pushf 0.02 flt get fx pushf 0.98 fgt or if pushf 1 set side end end else pushf 1 set hit end jump 0 end end
+local corrected f32
+ get dd get angle global_get pa fsub call _cs fmul set corrected
+local wallH f32
+ get H get corrected fdiv set wallH get wallH get H pushf 2 fmul fgt if get H pushf 2 fmul set wallH end
+local shade f32
+ pushf 1 get dd pushf 16 fdiv fsub set shade get shade pushf 0.05 flt if pushf 0.05 set shade end get side pushf 1 feq if get shade pushf 0.7 fmul set shade end get shade pushf 180
+ fmul get shade pushf 140 fmul get shade pushf 100 fmul call _fi get i get cw fmul get H pushf 2 fdiv get wallH pushf 2 fdiv fsub get cw pushf 1 fadd get wallH call _rc get i
+ pushf 1 fadd set i jump 0 end end
+local ms f32
+ pushf 4 set ms
+local mox f32
+ get W global_get MW get ms fmul fsub pushf 8 fsub set mox
+local moy f32
+ pushf 8 set moy pushf 0.6 call _aa pushf 0 pushf 0 pushf 0 call _fi get mox get moy global_get MW get ms fmul global_get MH get ms fmul call _rc pushf 1 call _aa
+local my3 f32
+ pushf 0 set my3 block loop get my3 global_get MH flt eqz branch 1
+local mx3 f32
+ pushf 0 set mx3 block loop get mx3 global_get MW flt eqz branch 1 push 0 get my3 global_get MW fmul get mx3 fadd call _ag pushf 1 feq if pushf 160 pushf 140 pushf 100 call _fi get mox
+ get mx3 get ms fmul fadd get moy get my3 get ms fmul fadd get ms get ms call _rc end get mx3 pushf 1 fadd set mx3 jump 0 end end get my3 pushf 1 fadd set my3 jump 0
+ end end pushf 255 pushf 80 pushf 80 call _fi get mox global_get px get ms fmul fadd get moy global_get py get ms fmul fadd pushf 2 call _ci pushf 255 pushf 200 pushf 80 call _fi get mox
+ global_get px get ms fmul fadd get moy global_get py get ms fmul fadd get mox global_get px global_get pa call _cs pushf 1.5 fmul fadd get ms fmul fadd get moy global_get py global_get pa call _sn pushf 1.5
+ fmul fadd get ms fmul fadd call _li call _te
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _sn -> f32
+param a f32
+local b f32
+get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+get a pushf 1.5707963 fgt
+if
+pushf 3.1415927 get a fsub set a
+end
+get a pushf -1.5707963 flt
+if
+pushf -3.1415927 get a fsub set a
+end
+get a get a fmul set b
+get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+get b fmul pushf 8.3333333e-3 fadd
+get b fmul pushf -0.16666667 fadd
+get b fmul pushf 1 fadd  get a fmul
+end
+
+
+func _cs -> f32
+param a f32
+get a pushf 1.5707963 fadd call _sn
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _dn -> f32
+param c
+local h
+call _rf
+get c call host_key_held set h
+get h push 0 ge
+if
+get h i2f return
+end
+global_get _kl get c eq  call _tm global_get _kt sub push 300 lt  and
+i2f
+end
+
+
+export func example_raycaster_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _li
+param a f32
+param b f32
+param c f32
+param d f32
+call _fk
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+call host_draw_line
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_raycaster_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _fk
+call _rf
+global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+if
+global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+call host_draw_stroke_color
+global_get _qs global_set _qb
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: raycaster
+//| // Raycaster - Wolfenstein-style 3D
+//| // WASD or arrows to move, A/D or left/right to turn
+//| const PI = 3.14159265
+//| const MW = 16
+//| const MH = 16
+//| const MS = 256
+//| 
+//| let px = 3.5
+//| let py = 2.5
+//| let pa = 0
+//| let spd = 3
+//| let rspd = 2.5
+//| 
+//| func init,
+//|   showpad
+//|   array map MS
+//|   // 1=wall
+//|   data map 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+//|   data map 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+//|   data map 1 0 0 1 1 0 0 0 0 0 1 1 0 0 0 1
+//|   data map 1 0 0 1 0 0 0 0 0 0 0 1 0 0 0 1
+//|   data map 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 1 1 1 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 1 0 1 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 1 1 1 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+//|   data map 1 0 0 1 0 0 0 0 0 0 0 1 1 0 0 1
+//|   data map 1 0 0 1 1 0 0 0 0 0 0 0 1 0 0 1
+//|   data map 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1
+//|   data map 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+//|   data map 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let d = min dt 0.033
+//| 
+//|   // Movement
+//|   let mx = 0
+//|   let my = 0
+//|   if down 38, mx = cos pa * spd * d ; my = sin pa * spd * d .
+//|   if down 87, mx = cos pa * spd * d ; my = sin pa * spd * d .
+//|   if down 40, mx = 0 - cos pa * spd * d ; my = 0 - sin pa * spd * d .
+//|   if down 83, mx = 0 - cos pa * spd * d ; my = 0 - sin pa * spd * d .
+//|   if down 37, pa -= rspd * d .
+//|   if down 65, pa -= rspd * d .
+//|   if down 39, pa += rspd * d .
+//|   if down 68, pa += rspd * d .
+//| 
+//|   // Collision check
+//|   let nx = px + mx
+//|   let ny = py + my
+//|   if get map (floor ny * MW + floor nx) == 0,
+//|     px = nx
+//|     py = ny
+//|   . else,
+//|     if get map (floor py * MW + floor nx) == 0, px = nx .
+//|     if get map (floor ny * MW + floor px) == 0, py = ny .
+//|   .
+//| 
+//|   // Draw sky + floor
+//|   fill 40 40 80
+//|   rect 0 0 W (H / 2)
+//|   fill 80 70 50
+//|   rect 0 (H / 2) W (H / 2)
+//| 
+//|   // Raycast
+//|   let fov = 1.0
+//|   let rays = W
+//|   if rays > 320, rays = 320 .
+//|   let cw = W / rays
+//| 
+//|   for i 0 to rays,
+//|     let angle = pa - fov / 2 + (i / rays) * fov
+//| 
+//|     let dx = cos angle
+//|     let dy = sin angle
+//|     let dd = 0
+//|     let hit = 0
+//|     let side = 0
+//| 
+//|     // DDA ray march
+//|     loop hit == 0 and dd < 20,
+//|       dd += 0.02
+//|       let rx = px + dx * dd
+//|       let ry = py + dy * dd
+//|       let mx2 = floor rx
+//|       let my2 = floor ry
+//|       if mx2 >= 0 and mx2 < MW and my2 >= 0 and my2 < MH,
+//|         if get map (my2 * MW + mx2) == 1,
+//|           hit = 1
+//|           // Determine side for shading
+//|           let fx = rx - mx2
+//|           let fy = ry - my2
+//|           if fx < 0.02 or fx > 0.98, side = 1 .
+//|         .
+//|       . else,
+//|         hit = 1
+//|       .
+//|     .
+//| 
+//|     // Fish-eye correction
+//|     let corrected = dd * cos (angle - pa)
+//|     let wallH = H / corrected
+//|     if wallH > H * 2, wallH = H * 2 .
+//| 
+//|     let shade = 1 - dd / 16
+//|     if shade < 0.05, shade = 0.05 .
+//|     if side == 1, shade = shade * 0.7 .
+//| 
+//|     fill (shade * 180) (shade * 140) (shade * 100)
+//|     rect (i * cw) (H / 2 - wallH / 2) (cw + 1) wallH
+//|   .
+//| 
+//|   // Minimap
+//|   let ms = 4
+//|   let mox = W - MW * ms - 8
+//|   let moy = 8
+//|   alpha 0.6
+//|   fill 0 0 0
+//|   rect mox moy (MW * ms) (MH * ms)
+//|   alpha 1
+//|   for my3 0 to MH,
+//|     for mx3 0 to MW,
+//|       if get map (my3 * MW + mx3) == 1,
+//|         fill 160 140 100
+//|         rect (mox + mx3 * ms) (moy + my3 * ms) ms ms
+//|       .
+//|     .
+//|   .
+//|   // Player dot
+//|   fill 255 80 80
+//|   circle (mox + px * ms) (moy + py * ms) 2
+//|   // Direction line
+//|   fill 255 200 80
+//|   line (mox + px * ms) (moy + py * ms) (mox + (px + cos pa * 1.5) * ms) (moy + (py + sin pa * 1.5) * ms)
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

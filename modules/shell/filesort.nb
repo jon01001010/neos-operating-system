@@ -1,0 +1,183 @@
+// cas9: 1
+// name: filesort
+// version: 0
+// category: stub
+// description: grouping and sorting the modules: the labels made specific enough to find anything
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Grouping and sorting the files (to think through later)
+//| There are no paths: every module is in one flat space, found by
+//| name. What sorts and groups them today:
+//|   category (header)  system, app, service, library, data,
+//|                      translate, math, ml, ui, device, network,
+//|                      input, stub, folder, picture, font,
+//|                      firmware, example, program, demo, test
+//|   group (footer)     the folder it shows in (one level)
+//|   label (footer)     the name shown (a folder's with spaces)
+//|   description        one line of text
+//| The module menu sorts by rank and name; the desktop icons by
+//| system, app, the rest; files lists everything.
+//|
+//| As the module count grows (228 now; drivers, firmware, the
+//| wifi split, an IP stack, a browser), the labels may need to
+//| be much more specific, for instance:
+//|   a second level under category (driver: bus / chip / iface;
+//|     library: data / math / codec ...)
+//|   what a module provides (the function names other modules
+//|     call: wl_*, png_*), so related modules sort together
+//|   what a module needs (a driver needs its firmware module)
+//|   the device or board it is for (Pi 3B+, ESP32)
+//|   tags: free words, more than one per module
+//|   sort orders in files and the menu: by category, provider,
+//|     size, last changed, used most
+//| Keep it in the footers (each module's own file), as everything
+//| else is.
+//|
+//| The plan as it stands (2026-11-24):
+//|   1 two levels: the part of the system, then a subset of it,
+//|     each with what it does, e.g.
+//|       system/desktop   the screen, windows, icons, bar
+//|       system/driver    hardware: sdio, cyw43, wifi, usb ...
+//|       system/security  guard, watchdog, canary
+//|       library/codec    png, deflate, zlib, huffman
+//|       data/picture     pictures (angel, testpic ...)
+//|       data/firmware    firmware blobs (cyw43455_fw)
+//|     a header key (say `kind: system/driver`) next to category,
+//|     and a short line for each kind saying what it is for (kept
+//|     in one module, as cas10 keeps the shared parameters)
+//|   2 a folder for each kind (or each part), made automatically,
+//|     as folder_sync makes one for a new group now
+//|   3 a new module goes into its kind's folder by itself: a new
+//|     driver into drivers, a new PNG picture into pictures. A
+//|     rule list (kind -> folder) in the folder module's footer;
+//|     a module with no group of its own gets the folder of its
+//|     kind; one the user put somewhere keeps its place (its
+//|     `changed:` line says so)
+//|   4 the files window and the menu sort and filter by part and
+//|     kind
+//|   5 sort and search, across everything a module says about
+//|     itself: name, label, part/kind, description, any footer key,
+//|     the functions it provides, the text of its data blocks.
+//|     Typed queries with filters (kind:driver, size>1MB, changed
+//|     today), results as you type; an index kept up to date only
+//|     when something changes (the dirty sequence), never by a
+//|     timer; a folder can be a saved search (a "smart folder"),
+//|     its members found, not listed. Ideas from BeOS/Haiku (indexed
+//|     attributes, live queries), macOS Spotlight (an index of
+//|     metadata, smart folders), Android MediaStore (files grouped
+//|     by type automatically), Linux locate (a name index).
+//|   6 no separate index to build: the kernel's registry already
+//|     knows every module and every function it provides
+//|     (host_kmod_*, host_kfn_*), and the shell holds every
+//|     module's header and footer in memory. Search reads those:
+//|       by Cas9 header   name:, category:, kind:, description words
+//|       by Cas10 value   any footer key, e.g. sides:6 (every window
+//|                        with six sides), icon_show:1, group:games,
+//|                        bg:0 0 0
+//|       by function      provides:png_* (who answers that name)
+//|     A host function for the footer side (host_cas10_* reads one
+//|     module; this asks all of them for a key and value at once).
+//|   7 sorted by name, newest, or last changed. Newest and last
+//|     changed need an order: the Pi 3 has no clock that keeps the
+//|     date, so a counter that goes up with every save (kept on the
+//|     card), and the real date once the network sets the clock
+//|     (NTP); the FAT dates can carry it too.
+//|   8 a module in more than one folder: a folder holds nothing,
+//|     it shows the modules whose group names it, so `group:` can
+//|     name several (group: games demos). The folder module then
+//|     matches one word of the list instead of the whole value;
+//|     dragging into a folder adds its name, dragging out removes
+//|     only that one. Saved searches (smart folders) add the other
+//|     way in: a module is in every search it matches, e.g. every
+//|     module that provides a png_* function.
+//| 
+//| FOLDER VIEWS (asked for 2026-11-26), with appgroup (an app's files
+//| in its folder by themselves):
+//|   icons    as the desktop draws them now (icon, label)
+//|   list     one line each: label, category, size, last changed
+//|   thumbs   a small picture of each: a picture module scaled down
+//|            (png's decoder), a document's first lines, an app's icon
+//|   sort by  category (then name), name, last changed, size, app
+//| The view and the sort are the folder module's own footer keys
+//| (`view_mode: icons|list|thumbs`, `sort: category`), so each folder
+//| keeps its own, as everything else does. In the folder window: a
+//| bar with ICONS LIST THUMBS and SORT (winedit's toolbar).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Grouping and sorting the files: labels made very specific (to think through)

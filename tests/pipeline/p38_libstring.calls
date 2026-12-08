@@ -1,0 +1,47 @@
+# p38: string.h, strings.h, ctype.h from the translated C library
+i lens 0
+i lens 3
+i lens 5
+i cmps 0 1
+i cmps 1 4
+i cmps 4 1
+i cmps 3 0
+i cmps 2 2
+i cmps 6 0
+s copies 0
+s copies 1
+s copies 3
+s copies 6
+i finds 0
+i finds 1
+i finds 2
+i finds 3
+i finds 4
+i finds 5
+i finds 6
+i spans 0
+i spans 1
+i mems 0
+i mems 77
+s tokens 0
+s tokens 1
+s dups 0
+s dups 4
+s dups 10
+s cases 0
+s cases 1
+s cases 2
+s cases 3
+i classes 0
+i classes 1
+i classes 2
+i classes 3
+i classes 4
+i classes 5
+i classes 6
+i classes 7
+i classes 8
+i classes 9
+i classes 10
+i classes 11
+i classes 12

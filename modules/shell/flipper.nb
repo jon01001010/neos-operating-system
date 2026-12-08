@@ -1,0 +1,117 @@
+// cas9: 1
+// name: flipper
+// version: 0
+// category: stub
+// description: a programmable pocket tool: the ESP32 board with the IDE on it, apps in NB
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Flipper: a programmable pocket tool
+//| The ESP32 board (see iot) runs NEos with the IDE on it:
+//| write Opcode on the device, RUN it there, SAVE it as a
+//| module in the flash. Apps all in NB.
+//|
+//| Keys: two 4x4 I2C pads (see keypad) with one key as
+//|   Shift: 32 keys, 62 with Shift; text by multi-tap.
+//|   What the pads lack goes on the screen in the IDE, picked
+//|   with the arrows and Enter: a word picker (Opcode's words,
+//|   the kw block: func let loop if fill rect circle ...,
+//|   inserted whole), a symbol strip (, . ( ) = + - * / < > "
+//|   ;), the names the program already uses, and the tabs and
+//|   toolbar behind a menu key.
+//|
+//| A pocket IDE for 170x320: the code and the toolbar
+//|   (NEW RUN STOP SAVE) only; console, nb, examples and
+//|   help behind keys, one at a time, full screen.
+//|
+//| Memory decides how much of the IDE fits:
+//|   WROOM (520 KB RAM): a cut-down Opcode compiler for small
+//|     programs (about 4 KB of source, 16 KB of NB out,
+//|     about 64 KB in all) and little else loaded.
+//|   WROVER (4-8 MB PSRAM): the compiler and IDE as they are,
+//|     in PSRAM. Check which the board has.
+//|
+//| Tools, each a module of host functions called by name:
+//|   WiFi, Bluetooth   on the board
+//|   infrared          IR LED + receiver, two pins
+//|   NFC / RFID        PN532 on the same I2C as the pads
+//|   sub-GHz radio     CC1101 on SPI
+//|   GPIO, sensors     the pins
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 440                               
+// h: 400                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Flipper: ESP32 pocket tool, IDE on the device, 2 keypads with Shift

@@ -1,0 +1,830 @@
+[native] cdemo: 9 functions, 5 KB
+[native] dstats: 32 functions, 30 KB
+[native] exprcalc: 61 functions, 34 KB
+[native] hash64: 17 functions, 11 KB
+[native] jsonfmt: 138 functions, 198 KB
+[native] alloc: 3 functions, 2 KB
+[native] canary: 7 functions, 3 KB
+[native] cortex: 26 functions, 19 KB
+[native] epoch: 8 functions, 3 KB
+[native] opcode: 133 functions, 112 KB
+[native] scroll: 12 functions, 6 KB
+[native] timer: 5 functions, 2 KB
+[native] watchdog: 9 functions, 3 KB
+[native] agentdo: 22 functions, 21 KB
+[native] battery: 5 functions, 3 KB
+[native] button: 7 functions, 5 KB
+[native] cas10: 11 functions, 8 KB
+[native] cjson: 300 functions, 332 KB
+[native] claudeapi: 75 of 76 functions, 55 KB (interpreted: sys_load: stack depth differs at a label)
+[native] confirm: 7 functions, 5 KB
+[native] crypto: 34 functions, 24 KB
+[native] desktop: 133 functions, 151 KB
+[native] f64: 77 functions, 57 KB
+[native] field: 6 functions, 7 KB
+[native] filetypes: 6 functions, 5 KB
+[native] folder: 25 functions, 18 KB
+[native] font_boldobl: 0 functions, 1 KB
+[native] font_oblique: 0 functions, 1 KB
+[native] font_regular: 0 functions, 1 KB
+[native] font_sans: 0 functions, 1 KB
+[native] font_serif: 0 functions, 1 KB
+[native] fonts: 5 functions, 3 KB
+[native] frame: 34 functions, 36 KB
+[native] http: 48 functions, 39 KB
+[native] i64: 51 functions, 19 KB
+[native] icon: 22 functions, 22 KB
+[native] ip: 7 functions, 5 KB
+[native] jpeg: 44 functions, 51 KB
+[native] js: 962 of 963 functions, 608 KB (interpreted: __nb_flat16: frame too big)
+[native] keyboard: 14 functions, 12 KB
+[native] launcher: 13 functions, 11 KB
+[native] libm: 150 functions, 447 KB
+[native] list: 2 functions, 2 KB
+[native] pane: 28 functions, 32 KB
+[native] png: 47 functions, 48 KB
+[native] pointer: 1 functions, 1 KB
+[native] power: 6 functions, 3 KB
+[native] register: 2 functions, 2 KB
+[native] relay: 14 functions, 10 KB
+[native] runner: 10 functions, 8 KB
+[native] screenfit: 12 functions, 8 KB
+[native] scroller: 40 functions, 37 KB
+[native] source: 5 functions, 5 KB
+[native] taskbar: 37 functions, 31 KB
+[native] wallpaper: 5 functions, 5 KB
+[native] winedit: 76 functions, 101 KB
+[native] wrap: 17 functions, 12 KB
+[native] notes: 0 functions, 1 KB
+[native] tinypic: 0 functions, 1 KB
+[native] program_text: 0 functions, 1 KB
+[native] program_math: 0 functions, 1 KB
+[native] program_time: 0 functions, 1 KB
+[native] cardtest: 2 functions, 1 KB
+[native] bargraph: 3 functions, 2 KB
+[native] pane_welcome: 0 functions, 1 KB
+[native] input: 20 functions, 6 KB
+[native] todo: 2 functions, 3 KB
+[native] help: 0 functions, 1 KB
+[native] devices: 7 functions, 5 KB
+[native] clock: 8 functions, 5 KB
+[native] testpic: 0 functions, 1 KB
+[native] calc: 11 functions, 7 KB
+[native] tasks: 8 functions, 7 KB
+[native] paint: 10 functions, 7 KB
+[native] sys_watchdog: 10 functions, 8 KB
+[native] sys_canary: 16 functions, 10 KB
+[native] chat: 14 functions, 11 KB
+[native] files: 18 functions, 15 KB
+[native] repl: 18 functions, 13 KB
+[native] sysinfo: 9 functions, 13 KB
+[native] paste: 24 functions, 15 KB
+[native] face_rings: 24 functions, 18 KB
+[native] sdinspect: 22 functions, 18 KB
+[native] face_analog: 27 functions, 21 KB
+[native] sdio: 24 functions, 22 KB
+[native] face_digital: 25 functions, 23 KB
+[native] inspect: 27 functions, 25 KB
+[native] receive: 26 functions, 21 KB
+[native] settings: 25 functions, 23 KB
+[native] wifi: 34 functions, 28 KB
+[native] guard: 36 functions, 31 KB
+[native] ide: 45 functions, 29 KB
+[native] send: 36 functions, 34 KB
+[native] browser: 38 functions, 34 KB
+[native] terminal: 56 functions, 60 KB
+[native] cyw43: 75 functions, 85 KB
+[native] angel: 0 functions, 1 KB
+[native] volume: 0 functions, 1 KB
+[native] slice_neon: 0 functions, 1 KB
+[native] slice_beads: 0 functions, 1 KB
+[native] slice_rope: 0 functions, 1 KB
+[native] slice_gold: 0 functions, 1 KB
+[native] wifirefresh: 0 functions, 1 KB
+[native] string: 3 functions, 2 KB
+[native] bootspeed: 0 functions, 1 KB
+[native] fit: 0 functions, 1 KB
+[native] hwgrant: 0 functions, 1 KB
+[native] appgroup: 0 functions, 1 KB
+[native] gfx_demo: 2 functions, 2 KB
+[native] pipefast: 0 functions, 1 KB
+[native] rng: 8 functions, 3 KB
+[native] cursor: 13 functions, 4 KB
+[native] netfilter: 0 functions, 1 KB
+[native] qrcode: 0 functions, 1 KB
+[native] domainroll: 0 functions, 1 KB
+[native] nbdata: 0 functions, 1 KB
+[native] keypad: 0 functions, 1 KB
+[native] bootscreen: 0 functions, 1 KB
+[native] zlib: 3 functions, 2 KB
+[native] flipper: 0 functions, 1 KB
+[native] wifisave: 0 functions, 1 KB
+[native] iconsize: 0 functions, 1 KB
+[native] agentdomain: 0 functions, 1 KB
+[native] detect: 1 functions, 2 KB
+[native] memcpy: 5 functions, 2 KB
+[native] motion: 0 functions, 1 KB
+[native] regex: 6 functions, 3 KB
+[native] elfhdr: 10 functions, 4 KB
+[native] json: 9 functions, 4 KB
+[native] frameslice: 0 functions, 1 KB
+[native] forgelist: 0 functions, 1 KB
+[native] forgeexport: 0 functions, 1 KB
+[native] cas10split: 0 functions, 1 KB
+[native] swapcard: 0 functions, 1 KB
+[native] statusicons: 0 functions, 1 KB
+[native] math: 6 functions, 3 KB
+[native] clocksync: 0 functions, 1 KB
+[native] iot: 0 functions, 1 KB
+[native] drivers: 0 functions, 1 KB
+[native] bitstream: 11 functions, 4 KB
+[native] sort: 3 functions, 2 KB
+[native] array: 8 functions, 4 KB
+[native] trash: 0 functions, 1 KB
+[native] gguf: 0 functions, 1 KB
+[native] conntemp: 0 functions, 1 KB
+[native] kernelout: 0 functions, 1 KB
+[native] fmt: 5 functions, 3 KB
+[native] quiet: 0 functions, 1 KB
+[native] watchsd: 0 functions, 1 KB
+[native] wasmhdr: 7 functions, 4 KB
+[native] filesort: 0 functions, 1 KB
+[native] limits: 0 functions, 1 KB
+[native] text: 15 functions, 7 KB
+[native] huffman: 6 functions, 5 KB
+[native] hash: 12 functions, 7 KB
+[native] watchui: 0 functions, 1 KB
+[native] example_drawing: 17 functions, 9 KB
+[native] example_nbody: 14 functions, 9 KB
+[native] ramload: 0 functions, 1 KB
+[native] example_planet: 18 functions, 10 KB
+[native] hardening: 0 functions, 1 KB
+[native] example_calculator: 17 functions, 10 KB
+[native] example_particle_sim: 16 functions, 10 KB
+[native] deflate: 11 functions, 9 KB
+[native] rollback: 0 functions, 1 KB
+[native] example_bouncing: 20 functions, 12 KB
+[native] network: 0 functions, 1 KB
+[native] example_matrix_rain: 24 functions, 15 KB
+[native] example_starfield: 26 functions, 15 KB
+[native] rings: 0 functions, 1 KB
+[native] example_analog_clock: 24 functions, 17 KB
+[native] example_fractal_tree: 28 functions, 17 KB
+[native] watch: 0 functions, 1 KB
+[native] example_pong: 20 functions, 17 KB
+[native] example_fireworks: 31 functions, 19 KB
+[native] example_game_of_life: 25 functions, 20 KB
+[native] example_gems: 30 functions, 20 KB
+[native] roadmap: 0 functions, 1 KB
+[native] example_bitflag: 24 functions, 20 KB
+[native] example_snake: 24 functions, 19 KB
+[native] example_rainbow: 30 functions, 23 KB
+[native] example_boids: 30 functions, 20 KB
+[native] example_lava_lamp: 28 functions, 22 KB
+[native] example_platformer: 24 functions, 23 KB
+[native] example_sequencer: 26 functions, 24 KB
+[native] example_pie_chart: 29 functions, 26 KB
+[native] example_strdemo: 31 functions, 30 KB
+[native] example_asteroids: 33 functions, 30 KB
+[native] example_raycaster: 28 functions, 34 KB
+[native] example_spaceship: 38 functions, 32 KB
+[native] example_space_invaders: 28 functions, 32 KB
+[native] example_adventure: 26 functions, 36 KB
+[native] example_dungeon: 36 functions, 52 KB
+[native] agentinfo: 0 functions, 1 KB
+[native] cyw43455_fw: 0 functions, 1 KB
+[mem] modules took 60459 KB of RAM (heap 62598 KB used of 384 MB)
+[modules] 195 loaded from the card
+[native] frames: 0 functions, 1 KB
+[mt] begin boot (entry 11544 bytes, 196 modules)
+[mt] cdemo library 2 0 2 0 0 1 0 0 2323 0 133 1 0
+[mt] dstats library 2 0 2 0 0 1 0 0 5662 0 493 1 0
+[mt] exprcalc library 2 0 2 0 0 1 0 0 2504 0 190 1 0
+[mt] hash64 library 2 0 2 0 0 1 0 0 3752 0 237 1 0
+[mt] jsonfmt library 2 0 2 0 0 1 0 0 7249 0 95 1 0
+[mt] alloc library 2 0 2 0 0 0 0 0 1685 0 52 1 0
+[mt] canary library 1 0 1 0 0 0 0 0 416 0 127 1 0
+[mt] cortex library 2 0 2 0 0 1 0 0 1739 0 144 1 0
+[mt] epoch library 1 0 1 0 0 0 0 0 279 0 152 1 0
+[mt] opcode library 4 0 4 0 0 1 0 0 7302 0 140 1 0
+[mt] scroll ui 1 1 1 0 0 0 0 0 7478 0 194 0 0
+[mt] timer library 1 0 1 0 0 0 0 0 379 0 77 1 0
+[mt] watchdog library 1 0 1 0 0 0 0 0 387 0 153 1 0
+[mt] agentdo service 5 0 5 0 0 1 0 0 2511 0 18 1 0
+[mt] battery service 1 1 1 0 0 1 0 0 6329 0 44 0 0
+[mt] button service 1 1 1 0 0 1 1 0 8534 0 81 0 0
+[mt] cas10 service 1 1 1 9059 2 1 4 0 13866 868 109 0 0
+[mt] cjson library 2 0 2 0 0 1 0 0 7355 0 284 1 0
+[mt] claudeapi service 3 3 3 0 0 1 0 0 66391 6472 246 0 0
+[mt] confirm service 1 0 1 0 0 1 0 0 1982 0 82 1 0
+[mt] crypto service 1 0 1 0 0 1 0 0 1459 0 133 1 0
+[mt] desktop service 6 6 6 348166 12 1 0 0 151364 0 137 0 0
+[mt] f64 library 1 0 1 0 0 1 0 0 7896 0 708 1 0
+[mt] field service 1 1 1 0 0 1 1 0 9768 0 55 0 1
+[mt] filetypes service 1 0 1 0 0 1 0 0 1121 0 25 1 0
+[mt] folder service 1 1 1 8441 2 1 0 0 21276 0 192 0 0
+[mt] font_boldobl font 1 0 1 0 0 0 0 0 7171 3424 0 1 0
+[mt] font_oblique font 1 0 1 0 0 0 0 0 7161 3424 0 1 0
+[mt] font_regular font 1 0 1 0 0 0 0 0 7145 3424 0 1 0
+[mt] font_sans font 1 0 1 0 0 0 0 0 7132 3424 0 1 0
+[mt] font_serif font 1 0 1 0 0 0 0 0 7135 3424 0 1 0
+[mt] fonts service 1 1 1 7519 2 1 0 0 6310 0 39 0 0
+[mt] frame service 1 1 1 34849 1 1 1 0 37784 0 135 0 0
+[mt] http service 1 0 1 0 0 1 0 0 4475 0 316 1 0
+[mt] i64 library 1 0 1 0 0 0 0 0 3672 0 705 1 0
+[mt] icon service 1 1 1 320 1 1 1 0 17527 0 138 0 0
+[mt] ip service 1 1 1 0 0 1 0 0 7175 0 66 0 0
+[mt] jpeg service 2 0 2 0 0 1 0 0 5174 0 80 1 0
+[mt] js library 18 0 18 0 0 1 0 0 9792 0 125 1 0
+[mt] keyboard service 1 1 1 0 0 1 0 0 13665 0 67 0 0
+[mt] launcher service 1 1 1 0 0 1 0 0 15008 0 153 0 0
+[mt] libm library 2 0 2 0 0 1 0 0 7035 0 1030 1 0
+[mt] list service 1 0 1 0 0 1 0 0 1820 0 34 1 0
+[mt] pane service 3 3 3 0 0 1 0 0 29679 0 60 0 0
+[mt] png service 1 6 6 317981 55 1 1 48 64297 0 111 0 1
+[mt] pointer service 1 1 1 0 0 1 1 0 4787 149 22 0 0
+[mt] power service 1 1 1 0 0 1 0 0 6238 0 58 0 0
+[mt] register service 1 1 1 14503 3 1 1 0 5489 0 24 0 0
+[mt] relay service 24 24 24 0 0 1 0 0 11607 0 78 0 0
+[mt] runner service 1 1 1 0 0 0 0 0 10210 0 83 0 0
+[mt] screenfit service 1 1 1 4760 2 1 0 0 16965 4815 73 0 0
+[mt] scroller service 1 1 1 1621 1 1 1 0 33791 0 549 0 0
+[mt] source service 1 1 1 0 0 1 0 0 7651 0 46 0 0
+[mt] taskbar service 1 1 1 417 1 1 1 0 34268 0 152 0 0
+[mt] wallpaper service 1 1 1 594 1 1 0 0 7732 0 69 0 0
+[mt] winedit service 2 2 2 18819 4 2 1 0 117439 0 131 0 0
+[mt] wrap service 1 1 1 0 0 1 0 0 16082 0 54 0 0
+[mt] notes app 1 0 1 0 0 0 0 0 3166 59 0 1 0
+[mt] tinypic picture 1 0 1 0 0 0 0 0 3545 423 0 1 0
+[mt] program_text program 1 0 1 0 0 0 0 0 3589 266 0 1 0
+[mt] program_math program 1 0 1 0 0 0 0 0 3609 304 0 1 0
+[mt] program_time program 1 0 1 0 0 0 0 0 3752 318 0 1 0
+[mt] cardtest device 1 0 1 0 0 0 0 0 908 0 18 1 0
+[mt] bargraph app 1 0 1 0 0 1 0 0 574 0 16 1 0
+[mt] pane_welcome document 1 0 1 0 0 0 0 0 4506 1229 0 1 0
+[mt] input input 1 1 1 0 0 0 0 0 5471 0 404 0 0
+[mt] todo system 1 1 1 10612 2 1 0 0 5687 2436 18 0 0
+[mt] help system 1 0 1 0 0 0 0 0 6166 2679 0 1 0
+[mt] devices system 1 0 1 0 0 1 0 0 998 0 21 1 0
+[mt] clock system 1 1 1 1032 1 1 0 0 7972 9 100 0 0
+[mt] testpic picture 1 0 1 0 0 0 0 0 8377 4957 0 1 0
+[mt] calc app 1 0 1 0 0 1 0 0 818 0 53 1 0
+[mt] tasks system 1 0 1 0 0 1 0 0 1776 0 57 1 0
+[mt] paint app 1 0 1 0 0 1 0 0 1204 0 38 1 0
+[mt] sys_watchdog system 2 2 2 18485 2 1 0 0 11842 54 44 0 0
+[mt] sys_canary system 2 2 2 18483 2 1 0 0 11972 156 112 0 0
+[mt] chat app 1 0 1 0 0 1 0 0 2066 0 74 1 0
+[mt] files system 1 0 1 0 0 1 0 0 1665 0 57 1 0
+[mt] repl app 1 0 1 0 0 1 0 0 1616 0 53 1 0
+[mt] sysinfo system 1 1 1 4370 2 1 0 0 13612 275 21 0 1
+[mt] paste app 1 0 1 0 0 1 0 0 2399 0 76 1 0
+[mt] face_rings face 2 0 2 0 0 0 0 0 1807 0 162 1 0
+[mt] sdinspect app 1 0 1 0 0 1 0 0 2710 0 69 1 0
+[mt] face_analog face 2 0 2 0 0 0 0 0 1722 0 193 1 0
+[mt] sdio device 1 0 1 0 0 1 0 0 2046 0 145 1 0
+[mt] face_digital face 2 0 2 0 0 1 0 0 1626 0 278 1 0
+[mt] inspect system 3 0 3 0 0 1 0 0 2219 0 63 1 0
+[mt] receive app 2 0 2 0 0 1 0 0 4023 0 63 1 0
+[mt] settings system 1 0 1 0 0 1 0 0 2933 0 66 1 0
+[mt] wifi device 1 1 1 0 0 1 0 0 31138 69 206 0 0
+[mt] guard system 4 4 4 164053 15 1 0 0 32924 14298 77 0 0
+[mt] ide system 2 0 2 0 0 1 0 0 3394 0 370 1 0
+[mt] send app 3 0 3 0 0 1 0 0 3238 0 130 1 0
+[mt] browser app 16 0 16 0 0 1 0 0 1857 0 123 1 0
+[mt] terminal system 4 4 4 196609 2 1 0 0 63824 2 231 0 0
+[mt] cyw43 device 1 0 1 0 0 1 0 0 3484 0 233 1 0
+[mt] angel picture 1 0 1 0 0 0 0 0 86480 78413 0 1 0
+[mt] volume stub 1 0 1 0 0 0 0 0 3340 156 0 1 0
+[mt] slice_neon slice 1 0 1 0 0 0 0 0 3565 62 0 1 0
+[mt] slice_beads slice 1 0 1 0 0 0 0 0 3580 94 0 1 0
+[mt] slice_rope slice 1 0 1 0 0 0 0 0 3585 95 0 1 0
+[mt] slice_gold slice 1 0 1 0 0 0 0 0 3620 107 0 1 0
+[mt] wifirefresh stub 1 0 1 0 0 0 0 0 3890 681 0 1 0
+[mt] string data 1 0 1 0 0 0 0 0 197 0 44 1 0
+[mt] bootspeed stub 1 0 1 0 0 0 0 0 4126 807 0 1 0
+[mt] fit stub 1 0 1 0 0 0 0 0 4145 838 0 1 0
+[mt] hwgrant stub 1 0 1 0 0 0 0 0 4208 891 0 1 0
+[mt] appgroup stub 1 0 1 0 0 0 0 0 4346 1043 0 1 0
+[mt] gfx_demo demo 1 0 1 0 0 0 0 0 688 0 33 1 0
+[mt] pipefast stub 1 0 1 0 0 0 0 0 4391 1031 0 1 0
+[mt] rng math 1 0 1 0 0 0 0 0 269 0 139 1 0
+[mt] cursor data 1 0 1 0 0 0 0 0 336 0 248 1 0
+[mt] netfilter stub 1 0 1 0 0 0 0 0 4495 1136 0 1 0
+[mt] qrcode stub 1 0 1 0 0 0 0 0 4545 1237 0 1 0
+[mt] domainroll stub 1 0 1 0 0 0 0 0 4555 1182 0 1 0
+[mt] nbdata stub 1 0 1 0 0 0 0 0 4598 1191 0 1 0
+[mt] keypad stub 1 0 1 0 0 0 0 0 4628 1263 0 1 0
+[mt] bootscreen stub 1 0 1 0 0 0 0 0 4634 1295 0 1 0
+[mt] zlib data 1 0 1 0 0 0 0 0 1103 0 48 1 0
+[mt] flipper stub 1 0 1 0 0 0 0 0 4686 1320 0 1 0
+[mt] wifisave stub 1 0 1 0 0 0 0 0 4723 1445 0 1 0
+[mt] iconsize stub 1 0 1 0 0 0 0 0 4886 1527 0 1 0
+[mt] agentdomain stub 1 0 1 0 0 0 0 0 4954 1576 0 1 0
+[mt] detect translate 1 0 1 0 0 0 0 0 282 0 22 1 0
+[mt] memcpy data 1 0 1 0 0 0 0 0 281 0 67 1 0
+[mt] motion stub 1 0 1 0 0 0 0 0 5110 1740 0 1 0
+[mt] regex data 1 0 1 0 0 0 0 0 221 0 81 1 0
+[mt] elfhdr translate 1 0 1 0 0 0 0 0 745 0 146 1 0
+[mt] json data 2 0 2 0 0 0 0 0 264 0 144 1 0
+[mt] frameslice stub 1 0 1 0 0 0 0 0 5385 1933 0 1 0
+[mt] forgelist stub 1 0 1 0 0 0 0 0 5419 1991 0 1 0
+[mt] forgeexport stub 1 0 1 0 0 0 0 0 5695 2224 0 1 0
+[mt] cas10split stub 1 0 1 0 0 0 0 0 5703 2291 0 1 0
+[mt] swapcard stub 1 0 1 0 0 0 0 0 5712 2182 0 1 0
+[mt] statusicons stub 1 0 1 0 0 0 0 0 5885 2435 0 1 0
+[mt] math math 1 0 1 0 0 0 0 0 255 0 88 1 0
+[mt] clocksync stub 1 0 1 0 0 0 0 0 5908 2487 0 1 0
+[mt] iot stub 1 0 1 0 0 0 0 0 6044 2603 0 1 0
+[mt] drivers stub 1 0 1 0 0 0 0 0 6057 2591 0 1 0
+[mt] bitstream data 2 0 2 0 0 0 0 0 1589 0 200 1 0
+[mt] sort data 1 0 1 0 0 0 0 0 299 0 55 1 0
+[mt] array data 2 0 2 0 0 0 0 0 441 0 131 1 0
+[mt] trash stub 1 0 1 0 0 0 0 0 6410 2936 0 1 0
+[mt] gguf stub 1 0 1 0 0 0 0 0 6454 2951 0 1 0
+[mt] conntemp stub 1 0 1 0 0 0 0 0 6473 2947 0 1 0
+[mt] kernelout stub 1 0 1 0 0 0 0 0 6782 3287 0 1 0
+[mt] fmt data 1 0 1 0 0 0 0 0 284 0 83 1 0
+[mt] quiet stub 1 0 1 0 0 0 0 0 7101 3568 0 1 0
+[mt] watchsd stub 1 0 1 0 0 0 0 0 7308 3842 0 1 0
+[mt] wasmhdr translate 1 0 1 0 0 0 0 0 679 0 143 1 0
+[mt] filesort stub 1 0 1 0 0 0 0 0 8918 5268 0 1 0
+[mt] limits stub 1 0 1 0 0 0 0 0 8929 5268 0 1 0
+[mt] text data 4 0 4 0 0 0 0 0 558 0 240 1 0
+[mt] huffman data 1 0 1 0 0 0 0 0 1545 0 96 1 0
+[mt] hash data 2 0 2 0 0 0 0 0 270 0 168 1 0
+[mt] watchui stub 1 0 1 0 0 0 0 0 9884 6161 0 1 0
+[mt] example_drawing example 2 0 2 0 0 0 0 0 1274 0 164 1 0
+[mt] example_nbody example 3 0 3 0 0 0 0 0 1238 0 121 1 0
+[mt] ramload stub 1 0 1 0 0 0 0 0 11086 7233 0 1 0
+[mt] example_planet example 2 0 2 0 0 0 0 0 1190 0 125 1 0
+[mt] hardening stub 1 0 1 0 0 0 0 0 11498 7660 0 1 0
+[mt] example_calculator example 2 0 2 0 0 1 0 0 1268 0 180 1 0
+[mt] example_particle_sim example 2 0 2 0 0 0 0 0 1138 0 149 1 0
+[mt] deflate data 4 0 4 0 0 1 0 0 1880 0 138 1 0
+[mt] rollback stub 1 0 1 0 0 0 0 0 12257 8395 0 1 0
+[mt] example_bouncing example 2 0 2 0 0 0 0 0 1242 0 133 1 0
+[mt] network stub 1 0 1 0 0 0 0 0 13189 9327 0 1 0
+[mt] example_matrix_rain example 2 0 2 0 0 0 0 0 1314 0 145 1 0
+[mt] example_starfield example 2 0 2 0 0 0 0 0 1399 0 173 1 0
+[mt] rings stub 1 0 1 0 0 0 0 0 14024 10040 0 1 0
+[mt] example_analog_clock example 2 0 2 0 0 0 0 0 1371 0 187 1 0
+[mt] example_fractal_tree example 2 0 2 0 0 0 0 0 1418 0 185 1 0
+[mt] watch stub 1 0 1 0 0 0 0 0 16029 11973 0 1 0
+[mt] example_pong example 3 0 3 0 0 0 0 0 1267 0 149 1 0
+[mt] example_fireworks example 2 0 2 0 0 0 0 0 1363 0 200 1 0
+[mt] example_game_of_life example 2 0 2 0 0 0 0 0 1345 0 224 1 0
+[mt] example_gems example 2 0 2 0 0 0 0 0 1406 0 146 1 0
+[mt] roadmap stub 1 0 1 0 0 0 0 0 19161 14879 0 1 0
+[mt] example_bitflag example 2 0 2 0 0 0 0 0 1348 0 161 1 0
+[mt] example_snake example 2 0 2 0 0 0 0 0 1310 0 154 1 0
+[mt] example_rainbow example 2 0 2 0 0 0 0 0 1355 0 162 1 0
+[mt] example_boids example 2 0 2 0 0 0 0 0 1293 0 121 1 0
+[mt] example_lava_lamp example 2 0 2 0 0 0 0 0 1406 0 137 1 0
+[mt] example_platformer example 2 0 2 0 0 0 0 0 1406 0 179 1 0
+[mt] example_sequencer example 2 0 2 0 0 0 0 0 1379 0 210 1 0
+[mt] example_pie_chart example 2 0 2 0 0 0 0 0 1488 0 137 1 0
+[mt] example_strdemo example 2 0 2 0 0 0 0 0 1397 0 129 1 0
+[mt] example_asteroids example 2 0 2 0 0 0 0 0 1486 0 210 1 0
+[mt] example_raycaster example 2 0 2 0 0 0 0 0 1393 0 174 1 0
+[mt] example_spaceship example 2 0 2 0 0 0 0 0 1553 0 276 1 0
+[mt] example_space_invaders example 2 0 2 0 0 0 0 0 1301 0 235 1 0
+[mt] example_adventure example 2 0 2 0 0 0 0 0 1299 0 174 1 0
+[mt] example_dungeon example 2 0 2 0 0 0 0 0 1445 0 294 1 0
+[mt] agentinfo data 1 0 1 0 0 0 0 0 101800 92969 0 1 0
+[mt] cyw43455_fw firmware 1 0 1 0 0 0 0 0 724 7510 0 1 0
+[mt] frames folder 1 0 1 0 0 0 0 0 250 0 0 1 0
+[mt] end boot
+[mt] open scroll -> 10
+[mt] close scroll -> 1
+[mt] open notes -> 57
+[mt] close notes -> 1
+[mt] open tinypic -> 58
+[mt] close tinypic -> 1
+[mt] open program_text -> 59
+[mt] close program_text -> 1
+[mt] open program_math -> 60
+[mt] close program_math -> 1
+[mt] open program_time -> 61
+[mt] close program_time -> 1
+[mt] open cardtest -> 62
+[mt] close cardtest -> 1
+[mt] open bargraph -> 63
+[mt] close bargraph -> 1
+[mt] open pane_welcome -> 64
+[mt] close pane_welcome -> 1
+[mt] open todo -> 66
+[mt] close todo -> 1
+[mt] open help -> 67
+[mt] close help -> 1
+[mt] open devices -> 68
+[mt] close devices -> 1
+[mt] open clock -> 69
+[mt] close clock -> 1
+[mt] open testpic -> 70
+[mt] close testpic -> 1
+[mt] open calc -> 71
+[mt] close calc -> 1
+[mt] open tasks -> 72
+[mt] close tasks -> 1
+[mt] open paint -> 73
+[mt] close paint -> 1
+[mt] open sys_watchdog -> 74
+[mt] close sys_watchdog -> 1
+[mt] open sys_canary -> 75
+[mt] close sys_canary -> 1
+[mt] open chat -> 76
+[mt] close chat -> 1
+[mt] open files -> 77
+[mt] close files -> 1
+[mt] open repl -> 78
+[mt] close repl -> 1
+[mt] open sysinfo -> 79
+[mt] close sysinfo -> 1
+[mt] open paste -> 80
+[mt] close paste -> 1
+[mt] open face_rings -> 81
+[mt] close face_rings -> 1
+[mt] open sdinspect -> 82
+[mt] close sdinspect -> 1
+[mt] open face_analog -> 83
+[mt] close face_analog -> 1
+[mt] open sdio -> 84
+[mt] close sdio -> 1
+[mt] open face_digital -> 85
+[mt] close face_digital -> 1
+[mt] open inspect -> 86
+[mt] close inspect -> 1
+[mt] open receive -> 87
+[mt] close receive -> 1
+[mt] open settings -> 88
+[mt] close settings -> 1
+[mt] open wifi -> 89
+[mt] close wifi -> 1
+[mt] open guard -> 90
+[mt] close guard -> 1
+[mt] open ide -> 91
+[mt] close ide -> 1
+[mt] open send -> 92
+[mt] close send -> 1
+[mt] open browser -> 93
+[mt] close browser -> 1
+[mt] open terminal -> 94
+[mt] close terminal -> 1
+[mt] open cyw43 -> 95
+[mt] close cyw43 -> 1
+[mt] open angel -> 96
+[mt] close angel -> 1
+[mt] open volume -> 97
+[mt] close volume -> 1
+[mt] open slice_neon -> 98
+[mt] close slice_neon -> 1
+[mt] open slice_beads -> 99
+[mt] close slice_beads -> 1
+[mt] open slice_rope -> 100
+[mt] close slice_rope -> 1
+[mt] open slice_gold -> 101
+[mt] close slice_gold -> 1
+[mt] open wifirefresh -> 102
+[mt] close wifirefresh -> 1
+[mt] open bootspeed -> 104
+[mt] close bootspeed -> 1
+[mt] open fit -> 105
+[mt] close fit -> 1
+[mt] open hwgrant -> 106
+[mt] close hwgrant -> 1
+[mt] open appgroup -> 107
+[mt] close appgroup -> 1
+[mt] open gfx_demo -> 108
+[mt] close gfx_demo -> 1
+[mt] open pipefast -> 109
+[mt] close pipefast -> 1
+[mt] open netfilter -> 112
+[mt] close netfilter -> 1
+[mt] open qrcode -> 113
+[mt] close qrcode -> 1
+[mt] open domainroll -> 114
+[mt] close domainroll -> 1
+[mt] open nbdata -> 115
+[mt] close nbdata -> 1
+[mt] open keypad -> 116
+[mt] close keypad -> 1
+[mt] open bootscreen -> 117
+[mt] close bootscreen -> 1
+[mt] open flipper -> 119
+[mt] close flipper -> 1
+[mt] open wifisave -> 120
+[mt] close wifisave -> 1
+[mt] open iconsize -> 121
+[mt] close iconsize -> 1
+[mt] open agentdomain -> 122
+[mt] close agentdomain -> 1
+[mt] open motion -> 125
+[mt] close motion -> 1
+[mt] open frameslice -> 129
+[mt] close frameslice -> 1
+[mt] open forgelist -> 130
+[mt] close forgelist -> 1
+[mt] open forgeexport -> 131
+[mt] close forgeexport -> 1
+[mt] open cas10split -> 132
+[mt] close cas10split -> 1
+[mt] open swapcard -> 133
+[mt] close swapcard -> 1
+[mt] open statusicons -> 134
+[mt] close statusicons -> 1
+[mt] open clocksync -> 136
+[mt] close clocksync -> 1
+[mt] open iot -> 137
+[mt] close iot -> 1
+[mt] open drivers -> 138
+[mt] close drivers -> 1
+[mt] open trash -> 142
+[mt] close trash -> 1
+[mt] open gguf -> 143
+[mt] close gguf -> 1
+[mt] open conntemp -> 144
+[mt] close conntemp -> 1
+[mt] open kernelout -> 145
+[mt] close kernelout -> 1
+[mt] open quiet -> 147
+[mt] close quiet -> 1
+[mt] open watchsd -> 148
+[mt] close watchsd -> 1
+[mt] open filesort -> 150
+[mt] close filesort -> 1
+[mt] open limits -> 151
+[mt] close limits -> 1
+[mt] open watchui -> 155
+[mt] close watchui -> 1
+[mt] open example_drawing -> 156
+[mt] close example_drawing -> 1
+[mt] open example_nbody -> 157
+[mt] close example_nbody -> 1
+[mt] open ramload -> 158
+[mt] close ramload -> 1
+[mt] open example_planet -> 159
+[mt] close example_planet -> 1
+[mt] open hardening -> 160
+[mt] close hardening -> 1
+[mt] open example_calculator -> 161
+[mt] close example_calculator -> 1
+[mt] open example_particle_sim -> 162
+[mt] close example_particle_sim -> 1
+[mt] open rollback -> 164
+[mt] close rollback -> 1
+[mt] open example_bouncing -> 165
+[mt] close example_bouncing -> 1
+[mt] open network -> 166
+[mt] close network -> 1
+[mt] open example_matrix_rain -> 167
+[mt] close example_matrix_rain -> 1
+[mt] open example_starfield -> 168
+[mt] close example_starfield -> 1
+[mt] open rings -> 169
+[mt] close rings -> 1
+[mt] open example_analog_clock -> 170
+[mt] close example_analog_clock -> 1
+[mt] open example_fractal_tree -> 171
+[mt] close example_fractal_tree -> 1
+[mt] open watch -> 172
+[mt] close watch -> 1
+[mt] open example_pong -> 173
+[mt] close example_pong -> 1
+[mt] open example_fireworks -> 174
+[mt] close example_fireworks -> 1
+[mt] open example_game_of_life -> 175
+[mt] close example_game_of_life -> 1
+[mt] open example_gems -> 176
+[mt] close example_gems -> 1
+[mt] open roadmap -> 177
+[mt] close roadmap -> 1
+[mt] open example_bitflag -> 178
+[mt] close example_bitflag -> 1
+[mt] open example_snake -> 179
+[mt] close example_snake -> 1
+[mt] open example_rainbow -> 180
+[mt] close example_rainbow -> 1
+[mt] open example_boids -> 181
+[mt] close example_boids -> 1
+[mt] open example_lava_lamp -> 182
+[mt] close example_lava_lamp -> 1
+[mt] open example_platformer -> 183
+[mt] close example_platformer -> 1
+[mt] open example_sequencer -> 184
+[mt] close example_sequencer -> 1
+[mt] open example_pie_chart -> 185
+[mt] close example_pie_chart -> 1
+[mt] open example_strdemo -> 186
+[mt] close example_strdemo -> 1
+[mt] open example_asteroids -> 187
+[mt] close example_asteroids -> 1
+[mt] open example_raycaster -> 188
+[mt] close example_raycaster -> 1
+[mt] open example_spaceship -> 189
+[mt] close example_spaceship -> 1
+[mt] open example_space_invaders -> 190
+[mt] close example_space_invaders -> 1
+[mt] open example_adventure -> 191
+[mt] close example_adventure -> 1
+[mt] open example_dungeon -> 192
+[mt] close example_dungeon -> 1
+[mt] open frames -> 195
+[mt] close frames -> 1
+[mt] begin tour (entry 11544 bytes, 196 modules)
+[mt] cdemo library 2 0 2 0 0 1 0 0 8975 1878 133 1 0
+[mt] dstats library 2 0 2 0 0 1 0 0 38302 4608 493 1 0
+[mt] exprcalc library 2 0 2 0 0 1 0 0 53301 13121 190 1 0
+[mt] hash64 library 2 0 2 0 0 1 0 0 18727 2080 237 1 0
+[mt] jsonfmt library 2 0 2 0 0 1 0 0 393725 95454 95 1 0
+[mt] alloc library 2 0 2 0 0 0 0 0 2794 0 52 1 0
+[mt] canary library 1 0 1 0 0 0 0 0 1992 0 127 1 0
+[mt] cortex library 2 2 2 65898 3 1 1 0 20908 0 144 0 1
+[mt] epoch library 1 0 1 0 0 0 0 0 1333 0 152 1 0
+[mt] opcode library 4 0 4 0 0 1 0 0 104401 21285 140 1 0
+[mt] scroll ui 1 1 1 0 0 0 0 0 7478 0 194 0 0
+[mt] timer library 1 0 1 0 0 0 0 0 806 0 77 1 0
+[mt] watchdog library 1 0 1 0 0 0 0 0 1997 0 153 1 0
+[mt] agentdo service 5 0 5 0 0 1 0 0 18719 0 18 1 0
+[mt] battery service 1 1 1 0 0 1 0 0 6329 0 44 0 0
+[mt] button service 1 1 1 0 0 1 2 0 8534 0 81 0 0
+[mt] cas10 service 1 1 1 9059 2 1 4 0 13866 868 109 0 0
+[mt] cjson library 2 0 2 0 0 1 0 0 709732 244213 284 1 0
+[mt] claudeapi service 3 3 3 0 0 1 0 0 66391 6472 246 0 0
+[mt] confirm service 1 0 1 0 0 1 0 0 5417 0 82 1 0
+[mt] crypto service 1 0 1 0 0 1 0 0 20649 0 133 1 0
+[mt] desktop service 6 6 6 348166 17 1 1 0 151364 0 137 0 0
+[mt] f64 library 1 0 1 0 0 1 0 0 82318 0 708 1 0
+[mt] field service 1 1 1 0 0 1 4 0 9768 0 55 0 1
+[mt] filetypes service 1 0 1 0 0 1 0 0 5143 2912 25 1 0
+[mt] folder service 1 1 1 8441 2 1 1 0 21276 0 192 0 0
+[mt] font_boldobl font 1 0 1 0 0 0 0 0 7171 3424 0 1 0
+[mt] font_oblique font 1 0 1 0 0 0 0 0 7161 3424 0 1 0
+[mt] font_regular font 1 0 1 0 0 0 0 0 7145 3424 0 1 0
+[mt] font_sans font 1 0 1 0 0 0 0 0 7132 3424 0 1 0
+[mt] font_serif font 1 0 1 0 0 0 0 0 7135 3424 0 1 0
+[mt] fonts service 1 1 1 7519 2 1 0 0 6310 0 39 0 0
+[mt] frame service 1 1 1 36129 1 1 4 0 37784 0 135 0 0
+[mt] http service 1 0 1 0 0 1 0 0 39204 0 316 1 0
+[mt] i64 library 1 0 1 0 0 0 0 0 24105 0 705 1 0
+[mt] icon service 1 1 1 320 1 1 4 0 17527 0 138 0 0
+[mt] ip service 1 1 1 0 0 1 0 0 7175 0 66 0 0
+[mt] jpeg service 2 0 2 0 0 1 0 0 61878 0 80 1 0
+[mt] js library 18 0 18 0 0 1 0 0 7713318 597338 125 1 0
+[mt] keyboard service 1 1 1 0 0 1 0 0 13665 0 67 0 0
+[mt] launcher service 1 1 1 0 0 1 0 0 15008 0 153 0 0
+[mt] libm library 2 0 2 0 0 1 0 0 451187 256485 1030 1 0
+[mt] list service 1 1 1 0 0 1 0 0 3427 0 34 0 1
+[mt] pane service 3 3 3 67280 3 1 1 0 29679 0 60 0 0
+[mt] png service 1 6 6 334237 59 1 1 52 64297 0 111 0 1
+[mt] pointer service 1 1 1 0 0 1 1 0 4787 149 22 0 0
+[mt] power service 1 1 1 67 1 1 0 0 6238 0 58 0 0
+[mt] register service 1 1 1 14503 3 1 1 0 5489 0 24 0 0
+[mt] relay service 24 24 24 0 0 1 0 0 11607 0 78 0 0
+[mt] runner service 1 1 1 0 0 0 0 0 10210 0 83 0 0
+[mt] screenfit service 1 1 1 4760 2 1 0 0 16965 4815 73 0 0
+[mt] scroller service 1 1 1 3697 1 1 1 0 33791 0 549 0 0
+[mt] source service 1 1 1 0 0 1 0 0 7651 0 46 0 0
+[mt] taskbar service 1 1 1 417 1 1 4 0 34268 0 152 0 0
+[mt] wallpaper service 1 1 1 594 1 1 1 0 7732 0 69 0 0
+[mt] winedit service 2 2 2 50560 10 2 1 0 117439 0 131 0 0
+[mt] wrap service 1 1 1 0 0 1 0 0 16082 0 54 0 0
+[mt] notes app 1 0 1 0 0 0 0 0 3166 60 0 1 0
+[mt] tinypic picture 1 0 1 0 0 0 0 0 3545 423 0 1 0
+[mt] program_text program 1 0 1 0 0 0 0 0 3589 577 0 1 0
+[mt] program_math program 1 0 1 0 0 0 0 0 3609 653 0 1 0
+[mt] program_time program 1 0 1 0 0 0 0 0 3752 681 0 1 0
+[mt] cardtest device 1 0 1 0 0 0 0 0 1615 0 18 1 0
+[mt] bargraph app 1 0 1 1068 1 1 0 0 1785 44 16 1 1
+[mt] pane_welcome document 1 0 1 0 0 0 0 0 4506 1229 0 1 0
+[mt] input input 1 1 1 0 0 0 0 0 5471 0 404 0 0
+[mt] todo system 1 1 1 10612 2 1 0 0 5687 2436 18 0 0
+[mt] help system 1 0 1 0 0 0 0 0 6166 2679 0 1 0
+[mt] devices system 1 1 1 1131 1 1 0 0 4749 108 21 0 1
+[mt] clock system 1 1 1 1032 1 1 0 0 7972 9 100 0 0
+[mt] testpic picture 1 0 1 0 0 0 0 0 8377 4957 0 1 0
+[mt] calc app 1 0 1 2085 1 1 0 0 5977 38 53 1 1
+[mt] tasks system 1 1 1 6361 2 1 0 0 7596 5338 57 0 1
+[mt] paint app 1 0 1 1551 1 1 0 0 6894 613 38 1 1
+[mt] sys_watchdog system 2 2 2 34887 4 1 0 0 11842 492 44 0 0
+[mt] sys_canary system 2 2 2 18483 2 1 0 0 11972 156 112 0 0
+[mt] chat app 1 1 1 20511 2 1 0 0 10819 32 74 0 1
+[mt] files system 1 1 1 23096 5 1 0 0 13459 6713 57 0 1
+[mt] repl app 1 1 1 16432 2 1 0 0 13575 49 53 0 1
+[mt] sysinfo system 1 0 1 4371 2 1 0 0 1805 276 21 1 1
+[mt] paste app 1 1 1 0 0 1 0 0 14663 0 76 0 1
+[mt] face_rings face 2 0 2 5139 2 0 0 0 1807 0 162 1 1
+[mt] sdinspect app 1 0 1 13414 2 1 0 0 2710 103 69 1 1
+[mt] face_analog face 2 0 2 4173 2 0 0 0 1722 0 193 1 1
+[mt] sdio device 1 1 1 1012 1 1 0 0 18861 0 145 0 1
+[mt] face_digital face 2 0 2 6979 2 1 0 0 1626 0 278 1 1
+[mt] inspect system 3 3 3 68249 4 1 0 0 22836 517 63 0 1
+[mt] receive app 2 0 2 0 0 1 0 0 4023 0 63 1 1
+[mt] settings system 1 0 1 4373 2 1 0 0 2933 692 66 1 1
+[mt] wifi device 1 1 1 8331 2 1 1 0 31138 715 206 0 0
+[mt] guard system 4 4 4 189893 30 1 0 0 32924 31644 77 0 0
+[mt] ide system 2 0 2 62215 6 1 0 0 3394 2633 370 1 1
+[mt] send app 3 0 3 101319 2 1 0 0 3238 328 130 1 1
+[mt] browser app 16 16 16 786697 4 1 0 0 31969 4267 123 0 1
+[mt] terminal system 4 4 4 197185 3 1 1 0 63824 578 231 0 0
+[mt] cyw43 device 1 1 1 621 1 1 0 0 79379 0 233 0 1
+[mt] angel picture 1 0 1 0 0 0 0 0 86480 78413 0 1 0
+[mt] volume stub 1 0 1 0 0 0 0 0 3340 156 0 1 0
+[mt] slice_neon slice 1 0 1 0 0 0 0 0 3565 62 0 1 0
+[mt] slice_beads slice 1 0 1 0 0 0 0 0 3580 94 0 1 0
+[mt] slice_rope slice 1 0 1 0 0 0 0 0 3585 95 0 1 0
+[mt] slice_gold slice 1 0 1 0 0 0 0 0 3620 107 0 1 0
+[mt] wifirefresh stub 1 0 1 0 0 0 0 0 3890 681 0 1 0
+[mt] string data 1 0 1 0 0 0 0 0 1271 0 44 1 0
+[mt] bootspeed stub 1 0 1 0 0 0 0 0 4126 807 0 1 0
+[mt] fit stub 1 0 1 0 0 0 0 0 4145 838 0 1 0
+[mt] hwgrant stub 1 0 1 0 0 0 0 0 4208 891 0 1 0
+[mt] appgroup stub 1 0 1 0 0 0 0 0 4346 1043 0 1 0
+[mt] gfx_demo demo 1 0 1 0 0 0 0 0 1710 0 33 1 0
+[mt] pipefast stub 1 0 1 0 0 0 0 0 4391 1031 0 1 0
+[mt] rng math 1 0 1 0 0 0 0 0 1841 0 139 1 0
+[mt] cursor data 1 0 1 0 0 0 0 0 1856 0 248 1 0
+[mt] netfilter stub 1 0 1 0 0 0 0 0 4495 1136 0 1 0
+[mt] qrcode stub 1 0 1 0 0 0 0 0 4545 1237 0 1 0
+[mt] domainroll stub 1 0 1 0 0 0 0 0 4555 1182 0 1 0
+[mt] nbdata stub 1 0 1 0 0 0 0 0 4598 1191 0 1 0
+[mt] keypad stub 1 0 1 0 0 0 0 0 4628 1263 0 1 0
+[mt] bootscreen stub 1 0 1 0 0 0 0 0 4634 1295 0 1 0
+[mt] zlib data 1 0 1 0 0 0 0 0 2043 0 48 1 0
+[mt] flipper stub 1 0 1 0 0 0 0 0 4686 1320 0 1 0
+[mt] wifisave stub 1 0 1 0 0 0 0 0 4723 1445 0 1 0
+[mt] iconsize stub 1 0 1 0 0 0 0 0 4886 1527 0 1 0
+[mt] agentdomain stub 1 0 1 0 0 0 0 0 4954 1576 0 1 0
+[mt] detect translate 1 0 1 0 0 0 0 0 2366 0 22 1 0
+[mt] memcpy data 1 0 1 0 0 0 0 0 2370 0 67 1 0
+[mt] motion stub 1 0 1 0 0 0 0 0 5110 1740 0 1 0
+[mt] regex data 1 0 1 0 0 0 0 0 2546 0 81 1 0
+[mt] elfhdr translate 1 0 1 0 0 0 0 0 2653 0 146 1 0
+[mt] json data 2 0 2 0 0 0 0 0 2712 0 144 1 0
+[mt] frameslice stub 1 0 1 0 0 0 0 0 5385 1933 0 1 0
+[mt] forgelist stub 1 0 1 0 0 0 0 0 5419 1991 0 1 0
+[mt] forgeexport stub 1 0 1 0 0 0 0 0 5695 2224 0 1 0
+[mt] cas10split stub 1 0 1 0 0 0 0 0 5703 2291 0 1 0
+[mt] swapcard stub 1 0 1 0 0 0 0 0 5712 2182 0 1 0
+[mt] statusicons stub 1 0 1 0 0 0 0 0 5885 2435 0 1 0
+[mt] math math 1 0 1 0 0 0 0 0 3268 0 88 1 0
+[mt] clocksync stub 1 0 1 0 0 0 0 0 5908 2487 0 1 0
+[mt] iot stub 1 0 1 0 0 0 0 0 6044 2603 0 1 0
+[mt] drivers stub 1 0 1 0 0 0 0 0 6057 2591 0 1 0
+[mt] bitstream data 2 0 2 0 0 0 0 0 3526 0 200 1 0
+[mt] sort data 1 0 1 0 0 0 0 0 3542 0 55 1 0
+[mt] array data 2 0 2 0 0 0 0 0 3573 0 131 1 0
+[mt] trash stub 1 0 1 0 0 0 0 0 6410 2936 0 1 0
+[mt] gguf stub 1 0 1 0 0 0 0 0 6454 2951 0 1 0
+[mt] conntemp stub 1 0 1 0 0 0 0 0 6473 2947 0 1 0
+[mt] kernelout stub 1 0 1 0 0 0 0 0 6782 3287 0 1 0
+[mt] fmt data 1 0 1 0 0 0 0 0 4194 0 83 1 0
+[mt] quiet stub 1 0 1 0 0 0 0 0 7101 3568 0 1 0
+[mt] watchsd stub 1 0 1 0 0 0 0 0 7308 3842 0 1 0
+[mt] wasmhdr translate 1 0 1 0 0 0 0 0 5388 0 143 1 0
+[mt] filesort stub 1 0 1 0 0 0 0 0 8918 5268 0 1 0
+[mt] limits stub 1 0 1 0 0 0 0 0 8929 5268 0 1 0
+[mt] text data 4 0 4 0 0 0 0 0 6304 0 240 1 0
+[mt] huffman data 1 0 1 0 0 0 0 0 6462 0 96 1 0
+[mt] hash data 2 0 2 0 0 0 0 0 7217 0 168 1 0
+[mt] watchui stub 1 0 1 0 0 0 0 0 9884 6161 0 1 0
+[mt] example_drawing example 2 0 2 0 0 0 0 0 1274 0 164 1 1
+[mt] example_nbody example 3 0 3 5244 1 0 0 0 1238 0 121 1 1
+[mt] ramload stub 1 0 1 0 0 0 0 0 11086 7233 0 1 0
+[mt] example_planet example 2 0 2 4110 1 0 0 0 1190 0 125 1 1
+[mt] hardening stub 1 0 1 0 0 0 0 0 11498 7660 0 1 0
+[mt] example_calculator example 2 0 2 4135 2 1 0 0 1268 0 180 1 1
+[mt] example_particle_sim example 2 0 2 34115 9 0 0 0 1138 0 149 1 1
+[mt] deflate data 4 0 4 0 0 1 0 0 9317 0 138 1 0
+[mt] rollback stub 1 0 1 0 0 0 0 0 12257 8395 0 1 0
+[mt] example_bouncing example 2 0 2 5315 2 0 0 0 1242 0 133 1 1
+[mt] network stub 1 0 1 0 0 0 0 0 13189 9327 0 1 0
+[mt] example_matrix_rain example 2 0 2 4709 2 0 0 0 1314 0 145 1 1
+[mt] example_starfield example 2 0 2 5910 2 0 0 0 1399 0 173 1 1
+[mt] rings stub 1 0 1 0 0 0 0 0 14024 10040 0 1 0
+[mt] example_analog_clock example 2 0 2 4115 1 0 0 0 1371 0 187 1 1
+[mt] example_fractal_tree example 2 0 2 4135 1 0 0 0 1418 0 185 1 1
+[mt] watch stub 1 0 1 0 0 0 0 0 16029 11973 0 1 0
+[mt] example_pong example 3 0 3 70051 3 0 0 0 1267 0 149 1 1
+[mt] example_fireworks example 2 0 2 12110 3 0 0 0 1363 0 200 1 1
+[mt] example_game_of_life example 2 0 2 25335 4 0 0 0 1345 0 224 1 1
+[mt] example_gems example 2 0 2 5395 2 0 0 0 1406 0 146 1 1
+[mt] roadmap stub 1 0 1 0 0 0 0 0 19161 14879 0 1 0
+[mt] example_bitflag example 2 0 2 4115 2 0 0 0 1348 0 161 1 1
+[mt] example_snake example 2 0 2 7415 2 0 0 0 1310 0 154 1 1
+[mt] example_rainbow example 2 0 2 5495 2 0 0 0 1355 0 162 1 1
+[mt] example_boids example 2 0 2 7715 2 0 0 0 1293 0 121 1 1
+[mt] example_lava_lamp example 2 0 2 4519 2 0 0 0 1406 0 137 1 1
+[mt] example_platformer example 2 0 2 4735 2 0 0 0 1406 0 179 1 1
+[mt] example_sequencer example 2 0 2 7187 2 0 0 0 1379 0 210 1 1
+[mt] example_pie_chart example 2 0 2 4455 2 0 0 0 1488 0 137 1 1
+[mt] example_strdemo example 2 0 2 4387 2 0 0 0 1397 0 129 1 1
+[mt] example_asteroids example 2 0 2 4398 2 0 0 0 1486 0 210 1 1
+[mt] example_raycaster example 2 0 2 11559 3 0 0 0 1393 0 174 1 1
+[mt] example_spaceship example 2 0 2 4455 2 0 0 0 1553 0 276 1 1
+[mt] example_space_invaders example 2 0 2 8279 3 0 0 0 1301 0 235 1 1
+[mt] example_adventure example 2 0 2 5755 2 0 0 0 1299 0 174 1 1
+[mt] example_dungeon example 2 0 2 15935 4 0 0 0 1445 0 294 1 1
+[mt] agentinfo data 1 0 1 0 0 0 0 0 101800 92969 0 1 0
+[mt] cyw43455_fw firmware 1 0 1 0 0 0 0 0 724 7510 0 1 0
+[mt] frames folder 1 0 1 0 0 0 0 0 250 0 0 1 0
+[mt] end tour

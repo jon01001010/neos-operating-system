@@ -1,0 +1,214 @@
+// cas9: 1
+// name: fonts
+// version: 1
+// category: service
+// description: makes every font module available as a font face
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: fonts_init
+// unload: no
+// public: fonts_init fonts_count
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern void host_draw_font_define(i32, i32)
+//
+// A font is a module whose Cas9 category is `font`, with its glyphs in a
+// data block and a `face` number in its footer. At start-up this module
+// finds them all and hands each one's glyphs to the drawing host. A
+// window uses a face by putting its number in `font:`. Adding a font is
+// adding one more such file.
+
+const S_COUNT 0
+const NAME 64
+const CAT 128
+const GLY 1024
+const TXT 4096
+const TXT_MAX 8000
+
+string K_CAT "category"
+string K_FACE "face"
+string V_FONT "font"
+string BLOCK "glyphs"
+
+func seq -> i32
+  param a
+  param b
+  local i
+  local ca
+  local r
+  push 1  set r
+  block loop
+    get a  get i  add  load8  set ca
+    get ca  get b  get i  add  load8  ne
+    if
+      push 0  set r
+      jump 2
+    end
+    get ca  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get r
+end
+
+// value of one hex digit, or -1
+func hexv -> i32
+  param c
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 97  ge  get c  push 102  le  and
+  if
+    get c  push 87  sub  return
+  end
+  get c  push 65  ge  get c  push 70  le  and
+  if
+    get c  push 55  sub  return
+  end
+  push -1
+end
+
+// Turn the text of a glyph block (n bytes at TXT) into 95 x 16 bytes at
+// GLY: on each line the first 32 hex digits are one character.
+func parse
+  param n
+  local i
+  local g
+  local k
+  local hi
+  local lo
+  block loop
+    get i  get n  ge  branch 1
+    get g  push 95  ge  branch 1
+    push 0  set k
+    block loop
+      get k  push 16  ge  branch 1
+      push TXT  get i  add  get k  push 2  mul  add  load8  call hexv  set hi
+      push TXT  get i  add  get k  push 2  mul  add  push 1  add  load8  call hexv  set lo
+      get hi  push 0  lt  get lo  push 0  lt  or  branch 1
+      push GLY  get g  push 16  mul  add  get k  add  get hi  push 16  mul  get lo  add  store8
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get g  push 1  add  set g
+    // on to the next line
+    block loop
+      get i  get n  ge  branch 1
+      push TXT  get i  add  load8  push 10  eq  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+export func fonts_init
+  local n
+  local i
+  local l
+  local face
+  local count
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push NAME  push 60  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAME  get l  add  push 0  store8
+      push CAT  push 0  store8
+      push NAME  push K_CAT  push CAT  push 24  call host_cas9_get  drop
+      push CAT  push V_FONT  call seq
+      if
+        push NAME  push K_FACE  push 0  call host_cas10_get  set face
+        push NAME  push BLOCK  push TXT  push TXT_MAX  call host_data_read  set l
+        get face  push 0  gt  get l  push 0  gt  and
+        if
+          get l  call parse
+          get face  push GLY  call host_draw_font_define
+          get count  push 1  add  set count
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_COUNT  get count  store
+end
+
+// how many faces were defined
+export func fonts_count -> i32
+  push S_COUNT  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

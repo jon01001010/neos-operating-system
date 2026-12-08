@@ -1,0 +1,337 @@
+{
+  "version": "1.0",
+  "purpose": "Modules and translators required to build a content-focused browser on NEos. Inventory of what exists vs what needs to be built. Suggested build order with effort estimates.",
+  "philosophy": {
+    "scope": "Content reading + WASM compute + optional JS via translation. Not a Chrome clone.",
+    "refused_by_default": [
+      "Cookies as server-controlled state (use credentials instead)",
+      "Third-party requests (no trackers/ads/analytics)",
+      "Service workers",
+      "Persistent storage from foreign pages",
+      "Cross-origin iframe content"
+    ],
+    "supported": [
+      "HTTP/HTTPS fetch",
+      "Static HTML/CSS rendering",
+      "Image display (PNG/JPEG/GIF)",
+      "Embedded WASM modules (sandboxed by NEos architecture)",
+      "Per-domain credentials (user-explicit, NEos-managed)",
+      "Optional JS via QuickJS-on-WASM, later via native js2nb"
+    ]
+  },
+  "have_in_catalog": {
+    "network": [
+      { "name": "http",     "description": "HTTP request builder with method headers body status" },
+      { "name": "fetch",    "description": "async HTTP GET requests" },
+      { "name": "net",      "description": "WebSocket client" },
+      { "name": "dns",      "description": "name resolution service registry" },
+      { "name": "compress", "description": "RLE compression (need gzip/deflate added)" },
+      { "name": "checksum", "description": "CRC32 Adler32 FNV hash for data integrity" }
+    ],
+    "data": [
+      { "name": "json",  "description": "JSON token parser from byte buffer" },
+      { "name": "regex", "description": "simple byte pattern matching" },
+      { "name": "utf8",  "description": "UTF-8 encoding decoding and character width" },
+      { "name": "hash",  "description": "FNV-1a string hash and hash map" },
+      { "name": "rand",  "description": "xorshift32 PRNG (needed for TLS)" }
+    ],
+    "rendering_substrate": [
+      { "name": "bitmap", "description": "1-bit and 8-bit image buffers with blit flip rotate" },
+      { "name": "canvas", "description": "per-process virtual framebuffer for window isolation" },
+      { "name": "color",  "description": "color conversion blend lerp pack unpack" },
+      { "name": "wm",     "description": "window manager" }
+    ]
+  },
+  "need_to_build": {
+    "network_completion": [
+      {
+        "name": "tls",
+        "purpose": "TLS 1.2/1.3 client for HTTPS",
+        "approach": "wasm2c2nb a small library (BearSSL ~12k lines C, well-audited)",
+        "blocker": true,
+        "effort_weeks": [2, 4],
+        "notes": "Biggest single piece. Without HTTPS no real sites work. Start here."
+      },
+      {
+        "name": "crypto",
+        "purpose": "AES, SHA-256, ECDSA, RSA — TLS dependencies",
+        "approach": "Comes with BearSSL or equivalent; could split out of tls module",
+        "effort_weeks": [0, 1],
+        "notes": "Mostly free if bundled with TLS. Useful for other modules later (signed credentials, content integrity)."
+      },
+      {
+        "name": "gzip",
+        "purpose": "gzip/deflate decompression — most servers send compressed content",
+        "approach": "wasm2c2nb miniz or similar; or extend existing compress module",
+        "effort_weeks": [1, 1],
+        "notes": "Small. Without it, many servers refuse to serve uncompressed."
+      },
+      {
+        "name": "base64",
+        "purpose": "Common encoding for headers, data URIs, embedded resources",
+        "approach": "Write fresh as NB; ~50 lines",
+        "effort_weeks": [0, 1]
+      },
+      {
+        "name": "url",
+        "purpose": "URL parsing, normalization, query string handling, percent-encoding",
+        "approach": "Write fresh as NB",
+        "effort_weeks": [1, 1]
+      }
+    ],
+    "parsing": [
+      {
+        "name": "html",
+        "purpose": "HTML5 parser producing a DOM tree",
+        "approach": "Either write fresh as NB (~1500-2500 lines) or wasm2c2nb lexbor",
+        "effort_weeks": [3, 6],
+        "notes": "Spec is large but well-documented. Error recovery is the tricky part. wasm2c2nb path is faster but heavier runtime cost."
+      },
+      {
+        "name": "css",
+        "purpose": "CSS parser + cascade engine + computed style resolution",
+        "approach": "Write fresh as NB; scope to block/inline/flexbox; skip grid/animations/transforms initially",
+        "effort_weeks": [2, 4],
+        "notes": "Selector matching is the bulk. Cascade rules are well-specified."
+      },
+      {
+        "name": "png",
+        "purpose": "PNG decoder",
+        "approach": "wasm2c2nb stb_image (single header, covers PNG/JPEG/GIF/BMP)",
+        "effort_weeks": [1, 1]
+      },
+      {
+        "name": "jpeg",
+        "purpose": "JPEG decoder",
+        "approach": "Same library as png; expose separately or together",
+        "effort_weeks": [0, 1]
+      },
+      {
+        "name": "font",
+        "purpose": "TrueType parsing + glyph rasterization for proportional text",
+        "approach": "wasm2c2nb stb_truetype",
+        "effort_weeks": [1, 2]
+      }
+    ],
+    "rendering": [
+      {
+        "name": "dom",
+        "purpose": "DOM tree data structure: nodes, attributes, text, mutation API",
+        "approach": "Write fresh as NB module; consumed by both html parser and (optional) JS layer",
+        "effort_weeks": [1, 2]
+      },
+      {
+        "name": "layout",
+        "purpose": "CSS layout engine — calculate box positions for laid-out DOM",
+        "approach": "Write fresh; block + inline + flexbox; defer grid",
+        "effort_weeks": [3, 5],
+        "notes": "Real work. Layout interacts with float, line-breaking, text shaping. Worth the time."
+      },
+      {
+        "name": "render",
+        "purpose": "Paint laid-out boxes — text, borders, backgrounds, images — via host_draw",
+        "approach": "Write fresh as NB; uses bitmap, color, font, host_draw",
+        "effort_weeks": [1, 2]
+      }
+    ],
+    "ui_primitives_general": [
+      {
+        "name": "button",
+        "purpose": "Clickable region with label, hover/press states, callback",
+        "approach": "Write fresh as NB",
+        "effort_weeks": [0, 1],
+        "notes": "Also needed for plan-apps generally, not browser-specific"
+      },
+      {
+        "name": "textfield",
+        "purpose": "Single-line text input with cursor, selection, paste",
+        "approach": "Write fresh as NB",
+        "effort_weeks": [1, 1]
+      },
+      {
+        "name": "textarea",
+        "purpose": "Multi-line text input",
+        "approach": "Write fresh as NB; bigger than textfield because of scrolling and wrap",
+        "effort_weeks": [1, 2]
+      },
+      {
+        "name": "list",
+        "purpose": "Scrollable list with selection",
+        "approach": "Write fresh as NB; uses scroll module",
+        "effort_weeks": [1, 1]
+      },
+      {
+        "name": "tabs",
+        "purpose": "Tabbed content panels",
+        "approach": "Write fresh as NB",
+        "effort_weeks": [0, 1]
+      }
+    ],
+    "browser_specific": [
+      {
+        "name": "browser_engine",
+        "purpose": "Orchestrate fetch -> parse -> layout -> render pipeline; manage current page state",
+        "approach": "Probably a plan-app once plan executor exists, otherwise a module",
+        "effort_weeks": [2, 3]
+      },
+      {
+        "name": "credentials",
+        "purpose": "Per-domain credential storage replacing cookies; user-explicit, ACL-isolated",
+        "approach": "Module wrapping host_persist with per-domain ACLs",
+        "effort_weeks": [1, 2],
+        "notes": "Refuses Set-Cookie. Stores Bearer tokens / Basic auth / mTLS certs that user explicitly created via login flow."
+      },
+      {
+        "name": "bookmarks",
+        "purpose": "Saved URL list with metadata",
+        "approach": "Tiny module over persist",
+        "effort_weeks": [0, 1]
+      },
+      {
+        "name": "history",
+        "purpose": "Visited URL log",
+        "approach": "Tiny module over persist",
+        "effort_weeks": [0, 1]
+      }
+    ],
+    "javascript_track_deferred": [
+      {
+        "name": "wasm_v1",
+        "purpose": "Full WASM runtime — memory, calls, globals, indirect calls",
+        "approach": "Extend wasm2c2nb output handling; needs runtime support in NB",
+        "effort_weeks": [3, 6],
+        "notes": "Prerequisite for QuickJS path. Build before js work."
+      },
+      {
+        "name": "quickjs",
+        "purpose": "JavaScript engine via QuickJS-through-wasm2c2nb",
+        "approach": "wasm2c2nb the QuickJS source; integrate as NEos module exposing JS eval entry point",
+        "effort_weeks": [2, 6],
+        "notes": "Per js2nb-sketch.md recommendation: do this BEFORE js2nb. Real demand pulls js2nb later."
+      },
+      {
+        "name": "js2nb_v0_1",
+        "purpose": "Native JavaScript -> NB compiler (numbers, strings, functions, no closures yet)",
+        "approach": "Per js2nb-sketch.md — only build if QuickJS boundary cost proves inadequate",
+        "effort_weeks": [6, 10],
+        "notes": "Deferred. See js2nb-sketch.md for full architecture."
+      }
+    ]
+  },
+  "translators": {
+    "have": [
+      { "name": "c2nb-v9",     "direction": "C -> NB",       "status": "production" },
+      { "name": "java2nb",     "direction": "Java -> NB",    "status": "production" },
+      { "name": "py2nb",       "direction": "Python -> NB",  "status": "production" },
+      { "name": "wasm2c2nb",   "direction": "WASM -> C -> NB", "status": "production" },
+      { "name": "arm2nb",      "direction": "ARM64 -> NB",   "status": "production" },
+      { "name": "nb2c",        "direction": "NB -> C",       "status": "production" },
+      { "name": "nb2arm",      "direction": "NB -> ARM64",   "status": "production" },
+      { "name": "nb2verilog",  "direction": "NB -> Verilog", "status": "production (int+control), float/memory stubbed" },
+      { "name": "nbasm",       "direction": "NB text -> bytecode", "status": "production" },
+      { "name": "cas9",        "direction": "registry validation", "status": "production" },
+      { "name": "cas9-survey", "direction": "registry auditing",   "status": "production" }
+    ],
+    "missing_or_deferred": [
+      { "name": "nb2java",  "direction": "NB -> Java",    "status": "lives elsewhere or to-be-rebuilt; was in early pipelines" },
+      { "name": "nb2py",    "direction": "NB -> Python",  "status": "lives elsewhere or to-be-rebuilt; was in early pipelines" },
+      { "name": "js2nb",    "direction": "JS -> NB",      "status": "sketched in js2nb-sketch.md, deferred" },
+      { "name": "nb2wasm",  "direction": "NB -> WASM",    "status": "would enable publishing NEos modules as web-runnable WASM" }
+    ]
+  },
+  "build_order": [
+    {
+      "step": 1,
+      "phase": "network_foundation",
+      "modules": ["tls", "crypto", "gzip", "base64", "url"],
+      "rationale": "Without HTTPS no real-world fetching works. TLS is the biggest single piece. Bundle crypto with it. Add gzip and small utilities to round out the network layer.",
+      "estimated_weeks": [3, 6]
+    },
+    {
+      "step": 2,
+      "phase": "media_substrate",
+      "modules": ["png", "jpeg", "font"],
+      "rationale": "Static rendering needs images and fonts. All three available as well-tested wasm-imported libraries. Cheap to add.",
+      "estimated_weeks": [2, 3]
+    },
+    {
+      "step": 3,
+      "phase": "parsing",
+      "modules": ["html", "css", "dom"],
+      "rationale": "Turn fetched bytes into a styleable tree. Write fresh as NB modules. Tractable but real authoring work.",
+      "estimated_weeks": [4, 9]
+    },
+    {
+      "step": 4,
+      "phase": "rendering",
+      "modules": ["layout", "render"],
+      "rationale": "Walk the styled DOM, produce pixel positions, paint via host_draw. Layout is the meatiest piece; render is mechanical once layout works.",
+      "estimated_weeks": [4, 7]
+    },
+    {
+      "step": 5,
+      "phase": "browser_assembly",
+      "modules": ["browser_engine", "credentials", "bookmarks", "history"],
+      "rationale": "Orchestrate the pipeline. Add user-facing browser features. Probably a plan-app if plan executor is ready, else a module.",
+      "estimated_weeks": [3, 5]
+    },
+    {
+      "step": 6,
+      "phase": "ui_primitives_if_not_already_done",
+      "modules": ["button", "textfield", "textarea", "list", "tabs"],
+      "rationale": "Needed for browser chrome (URL bar, tab strip, etc.) AND for plan-apps generally. Build once, reuse everywhere.",
+      "estimated_weeks": [2, 4]
+    },
+    {
+      "step": 7,
+      "phase": "static_browser_milestone",
+      "deliverable": "A working content-focused browser. Loads HTTPS pages, renders text + images, no JS, no cookies.",
+      "useful_for": "Wikipedia, documentation, news sites, blogs, wikis, RSS, archive.org, API responses, GitHub public pages, most of the open web's reading material."
+    },
+    {
+      "step": 8,
+      "phase": "wasm_completion",
+      "modules": ["wasm_v1"],
+      "rationale": "Finish wasm2c2nb's runtime gaps. Prerequisite for QuickJS and for any serious WASM-on-NEos work.",
+      "estimated_weeks": [3, 6]
+    },
+    {
+      "step": 9,
+      "phase": "js_via_quickjs",
+      "modules": ["quickjs"],
+      "rationale": "Pull QuickJS through wasm2c2nb. Working JS support in weeks. Many sites become functional. Performance is acceptable for most use cases.",
+      "estimated_weeks": [2, 6],
+      "deliverable": "JS-capable browser. Banks, webmail, social media start working — to the extent the sites accept being read by something that's not Chrome."
+    },
+    {
+      "step": 10,
+      "phase": "native_js_optional",
+      "modules": ["js2nb_v0_1"],
+      "rationale": "Only build if QuickJS boundary cost proves inadequate. See js2nb-sketch.md for full architecture and 6-month estimate.",
+      "estimated_weeks": [24, 40],
+      "trigger": "Real demand from a use case where JS values must compose with native NEos modules without crossing the WASM boundary."
+    }
+  ],
+  "totals": {
+    "static_content_browser": {
+      "weeks": [18, 34],
+      "milestones_included": [1, 2, 3, 4, 5, 6, 7]
+    },
+    "js_capable_browser_via_quickjs": {
+      "weeks": [23, 46],
+      "milestones_included": [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    },
+    "native_js_browser": {
+      "weeks": [47, 86],
+      "milestones_included": "all"
+    }
+  },
+  "notes_to_self": [
+    "Most modules wasm2c2nb-imported. Only html, css, dom, layout, render, and the small UI primitives need fresh authoring. That's ~5 substantial NB modules to write from scratch.",
+    "TLS via BearSSL is the biggest single risk. Spend the first week understanding its build before committing.",
+    "If plan executor exists, browser_engine should be a plan rather than a module. Demonstrates the architecture.",
+    "Cookies decision = credentials module. Refuse Set-Cookie. Accept user-initiated logins. Per-domain ACL isolation. No third-party requests.",
+    "JS support is optional for most of what people read. Build static browser first, ship it, see what users actually want before chasing JS.",
+    "wasm2c2nb v1 is leverage — needed for both general WASM execution AND for the QuickJS path. Worth getting solid before the JS work."
+  ]
+}

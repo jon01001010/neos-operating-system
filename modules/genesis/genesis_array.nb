@@ -1,0 +1,380 @@
+// cas9: 1
+// name: array
+// version: 1
+// category: data
+// description: dynamic arrays in linear memory
+// format: nb
+// decoder: kernel
+// public: arr_new arr_set arr_get arr_len arr_push arr_pop arr_fill
+// memory: 2
+// init: arr_init
+// host:
+// Array module — dynamic arrays in linear memory
+// Meta: 0=next_id, 4=next_data_offset
+// Table at 64: 16 bytes per array [data_off:i32][len:i32][cap:i32][pad:i32]
+// Data starts at 4096
+
+const TBL 64
+const ENTRY 16
+const DATA 4096
+const MAX_ARR 256
+
+export func arr_init
+  push 0
+  push 0
+  store
+  push 4
+  push DATA
+  store
+end
+
+// Create array with capacity, returns id
+export func arr_new -> i32
+  param cap
+  local id
+  local entry
+  local doff
+  // get next id
+  push 0
+  load
+  set id
+  get id
+  push MAX_ARR
+  ge
+  if
+    push -1
+    return
+  end
+  // entry address
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  set entry
+  // data offset
+  push 4
+  load
+  set doff
+  // write entry: data_off, len=0, cap
+  get entry
+  get doff
+  store
+  get entry
+  push 4
+  add
+  push 0
+  store
+  get entry
+  push 8
+  add
+  get cap
+  store
+  // advance next_data_offset (cap * 4 bytes)
+  push 4
+  get doff
+  get cap
+  push 4
+  mul
+  add
+  store
+  // advance next_id
+  push 0
+  get id
+  push 1
+  add
+  store
+  get id
+end
+
+// Set element
+export func arr_set
+  param id
+  param idx
+  param val
+  local entry
+  local doff
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  set entry
+  get entry
+  load
+  set doff
+  // bounds check
+  get idx
+  get entry
+  push 8
+  add
+  load
+  ge
+  if
+    return
+  end
+  // write: data[idx] = val
+  get doff
+  get idx
+  push 4
+  mul
+  add
+  get val
+  store
+end
+
+// Get element
+export func arr_get -> i32
+  param id
+  param idx
+  local entry
+  local doff
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  set entry
+  get entry
+  load
+  set doff
+  get idx
+  get entry
+  push 8
+  add
+  load
+  ge
+  if
+    push 0
+    return
+  end
+  get doff
+  get idx
+  push 4
+  mul
+  add
+  load
+end
+
+// Length
+export func arr_len -> i32
+  param id
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  push 4
+  add
+  load
+end
+
+// Push element (appends, increments length)
+export func arr_push
+  param id
+  param val
+  local entry
+  local len
+  local doff
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  set entry
+  get entry
+  push 4
+  add
+  load
+  set len
+  // check cap
+  get len
+  get entry
+  push 8
+  add
+  load
+  ge
+  if
+    return
+  end
+  get entry
+  load
+  set doff
+  // write data[len] = val
+  get doff
+  get len
+  push 4
+  mul
+  add
+  get val
+  store
+  // len++
+  get entry
+  push 4
+  add
+  get len
+  push 1
+  add
+  store
+end
+
+// Pop element (returns last, decrements length)
+export func arr_pop -> i32
+  param id
+  local entry
+  local len
+  local doff
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  set entry
+  get entry
+  push 4
+  add
+  load
+  set len
+  get len
+  eqz
+  if
+    push 0
+    return
+  end
+  // len--
+  get len
+  push 1
+  sub
+  set len
+  get entry
+  push 4
+  add
+  get len
+  store
+  // return data[len]
+  get entry
+  load
+  get len
+  push 4
+  mul
+  add
+  load
+end
+
+// Fill all slots up to capacity with val
+export func arr_fill
+  param id
+  param val
+  local entry
+  local doff
+  local cap
+  local i
+  push TBL
+  get id
+  push ENTRY
+  mul
+  add
+  set entry
+  get entry
+  load
+  set doff
+  get entry
+  push 8
+  add
+  load
+  set cap
+  push 0
+  set i
+  block
+  loop
+    get i
+    get cap
+    ge
+    branch 1
+    get doff
+    get i
+    push 4
+    mul
+    add
+    get val
+    store
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  // set length = cap
+  get entry
+  push 4
+  add
+  get cap
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

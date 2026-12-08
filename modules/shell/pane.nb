@@ -1,0 +1,1132 @@
+// cas9: 1
+// name: pane
+// version: 1
+// category: service
+// description: lays out and draws pages written in Pane's page format; the decoder of every module whose header says format: pane
+// format: nb
+// decoder: kernel
+// memory: 3
+// init:
+// public: pane_paint pane_content_w pane_stat
+// host:
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_text_scale(i32)
+//
+// A PAGE IS A MODULE. Its Cas9 header says
+//     // format: pane
+//     // decoder: pane
+// it has no code, and its page is the data block `page`, one statement
+// per line, in the page format of the Pane browser (extra-ide/PANE.md),
+// which comes from the UI mode of Tiny:
+//     col / row / box N ... end      containers; end closes one
+//     pad N  gap N                   space inside / between, of the
+//                                    container they are written in
+//     bg R G B  fg R G B  brd R G B  colours; fg is handed to what is
+//                                    written after it
+//     fnt N                          text size: under 24 normal, under
+//                                    40 twice as large, else three times
+//     txt WORDS                      text, wrapped to its width
+//     par WORDS                      the same (marks are shown as written)
+//     lnk WORDS ADDRESS              a link, drawn underlined
+//     btn LABEL [ID]                 a button
+//     div                            a dividing line
+//     rem ...                        a comment
+// A row shares its width equally among its children; a box N child has
+// N pixels of it (in a column, N is its height). The text is the 8x16
+// font, so a line of text holds (width - 4) / 8 characters at size 1;
+// longer words are broken.
+//
+// THE FIRST VERSION draws what is listed above. The other words of the
+// format are passed over: grid tbl lst acc tab dlg scl are shown as
+// columns (so their contents still show and their `end` still closes
+// them), script ... end script and the statement lines (if, set) are
+// skipped, and the controls (inp, tog, chk, sel, sld, ...) are not
+// drawn yet; pane_stat(1) counts the lines passed over. Links are not
+// followed yet: the desktop gives a decoder clicks only to find a
+// member of a folder.
+//
+// When the desktop opens a window for a page it calls
+// pane_paint(name, x, y, w, h) through the kernel. The page is read and
+// laid out again at every paint (pages are small and it reflects an
+// edit at once); it returns how tall the page is, so a window shorter
+// than the page scrolls. Text wraps, so the page is never wider than
+// the window: pane_content_w() is 0.
+
+const S_N 0
+const S_SP 4
+const S_SKIP 8
+const S_UNK 12
+const S_LINES 16
+const S_DMODE 20
+const S_DX 24
+const S_DY 28
+const S_DS 32
+const S_P 36
+const S_E 40
+const S_LEN 44
+const S_H 48
+const LINEB 512
+const LINE_MAX 250
+const STK 1024
+const STK_MAX 64
+const PAGE 4096
+const PAGE_MAX 61440
+const NODES 65536
+const NODE_SZ 88
+const NODE_MAX 1024
+
+// a node: what kind, where it is in the tree, what it says, how it looks
+const N_TYPE 0
+const N_PARENT 4
+const N_FIRST 8
+const N_LAST 12
+const N_NEXT 16
+const N_TXT 20
+const N_TLEN 24
+const N_PAD 28
+const N_GAP 32
+const N_BG 36
+const N_FG 40
+const N_SCALE 44
+const N_SIZE 48
+const N_X 52
+const N_Y 56
+const N_W 60
+const N_H 64
+const N_BRD 68
+const N_COUNT 72
+const N_URL 76
+const N_ULEN 80
+
+const T_COL 1
+const T_ROW 2
+const T_BOX 3
+const T_TXT 4
+const T_LNK 5
+const T_DIV 6
+const T_BTN 7
+
+const ROOT_BG 396826
+const ROOT_FG 12312063
+const LINK_FG 5288191
+const BTN_BG 2635605
+const BTN_FG 13426158
+
+string B_PAGE "page"
+string E_NOPAGE "this page has no block called page"
+string W_REM "rem"
+string W_SCRIPT "script"
+string W_END "end"
+string W_COL "col"
+string W_ROW "row"
+string W_BOX "box"
+string W_SCL "scl"
+string W_GRID "grid"
+string W_TBL "tbl"
+string W_LST "lst"
+string W_ACC "acc"
+string W_TAB "tab"
+string W_DLG "dlg"
+string W_PAD "pad"
+string W_GAP "gap"
+string W_BG "bg"
+string W_FG "fg"
+string W_BRD "brd"
+string W_FNT "fnt"
+string W_TXT "txt"
+string W_PAR "par"
+string W_LNK "lnk"
+string W_BTN "btn"
+string W_DIV "div"
+string W_TITLE "title"
+string W_ID "id"
+
+// ── small helpers ──
+
+// the address of node i
+func nd -> i32
+  param i
+  get i  push NODE_SZ  mul  push NODES  add
+end
+
+// 1 if the word at a (wl bytes) is kw (kl bytes)
+func wis -> i32
+  param a
+  param wl
+  param kw
+  param kl
+  local i
+  get wl  get kl  ne
+  if
+    push 0  return
+  end
+  block loop
+    get i  get wl  ge  branch 1
+    get a  get i  add  load8  get kw  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// 1 for a space or a tab
+func blank -> i32
+  param c
+  get c  push 32  eq  get c  push 9  eq  or
+end
+
+// the next whole number from S_P up to S_E (0 if there is none); S_P moves past it
+func nxt -> i32
+  local p
+  local e
+  local v
+  local neg
+  local c
+  push S_P  load  set p
+  push S_E  load  set e
+  block loop
+    get p  get e  ge  branch 1
+    get p  load8  call blank  eqz  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p  get e  lt
+  if
+    get p  load8  push 45  eq
+    if
+      push 1  set neg
+      get p  push 1  add  set p
+    end
+  end
+  block loop
+    get p  get e  ge  branch 1
+    get p  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or  branch 1
+    get v  push 10  mul  get c  push 48  sub  add  set v
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push S_P  get p  store
+  get neg
+  if
+    push 0  get v  sub  return
+  end
+  get v
+end
+
+// 0..255
+func byte -> i32
+  param v
+  get v  push 0  lt
+  if
+    push 0  return
+  end
+  get v  push 255  gt
+  if
+    push 255  return
+  end
+  get v
+end
+
+// three numbers from a .. b, packed as r<<16 | g<<8 | b
+func rgb -> i32
+  param a
+  param b
+  local r
+  local g
+  push S_P  get a  store
+  push S_E  get b  store
+  call nxt  call byte  set r
+  call nxt  call byte  set g
+  get r  push 65536  mul  get g  push 256  mul  add  call nxt  call byte  add
+end
+
+// set the fill colour from a packed rgb
+func color
+  param c
+  get c  push 65536  div  push 255  and
+  get c  push 256  div  push 255  and
+  get c  push 255  and
+  call host_draw_fill
+end
+
+// ── reading the page into nodes ──
+
+// a new node of type t, a child of the container on top of the stack,
+// with its text colour and size; its index, or -1 when there is no room
+func new_node -> i32
+  param t
+  local i
+  local a
+  local cur
+  local ca
+  push S_N  load  set i
+  get i  push NODE_MAX  ge
+  if
+    push -1  return
+  end
+  push S_N  get i  push 1  add  store
+  get i  call nd  set a
+  push STK  push S_SP  load  push 1  sub  push 4  mul  add  load  set cur
+  get cur  call nd  set ca
+  get a  push N_TYPE  add  get t  store
+  get a  push N_PARENT  add  get cur  store
+  get a  push N_FIRST  add  push -1  store
+  get a  push N_LAST  add  push -1  store
+  get a  push N_NEXT  add  push -1  store
+  get a  push N_TXT  add  push 0  store
+  get a  push N_TLEN  add  push 0  store
+  get a  push N_PAD  add  push 0  store
+  get a  push N_GAP  add  push 0  store
+  get a  push N_BG  add  push -1  store
+  get a  push N_BRD  add  push -1  store
+  get a  push N_SIZE  add  push 0  store
+  get a  push N_COUNT  add  push 0  store
+  get a  push N_URL  add  push 0  store
+  get a  push N_ULEN  add  push 0  store
+  get a  push N_FG  add  get ca  push N_FG  add  load  store
+  get a  push N_SCALE  add  get ca  push N_SCALE  add  load  store
+  // the last child of its container
+  get ca  push N_FIRST  add  load  push -1  eq
+  if
+    get ca  push N_FIRST  add  get i  store
+  else
+    get ca  push N_LAST  add  load  call nd  push N_NEXT  add  get i  store
+  end
+  get ca  push N_LAST  add  get i  store
+  get ca  push N_COUNT  add  get ca  push N_COUNT  add  load  push 1  add  store
+  get i
+end
+
+// a container of type t; it becomes the one later lines go into
+func open_box
+  param t
+  param r
+  param b
+  local i
+  get t  call new_node  set i
+  get i  push 0  lt
+  if
+    return
+  end
+  get t  push T_BOX  eq
+  if
+    push S_P  get r  store
+    push S_E  get b  store
+    get i  call nd  push N_SIZE  add  call nxt  store
+  end
+  push S_SP  load  push STK_MAX  lt
+  if
+    push STK  push S_SP  load  push 4  mul  add  get i  store
+    push S_SP  push S_SP  load  push 1  add  store
+  end
+end
+
+// a node of type t whose text is r .. b
+func put_text
+  param t
+  param r
+  param b
+  local i
+  get t  call new_node  set i
+  get i  push 0  lt
+  if
+    return
+  end
+  get i  call nd  push N_TXT  add  get r  store
+  get i  call nd  push N_TLEN  add  get b  get r  sub  store
+end
+
+// the last space in r .. b, or -1
+func last_space -> i32
+  param r
+  param b
+  local p
+  get b  set p
+  block loop
+    get p  get r  le  branch 1
+    get p  push 1  sub  load8  call blank
+    if
+      get p  push 1  sub  return
+    end
+    get p  push 1  sub  set p
+    jump 0
+  end end
+  push -1
+end
+
+// 1 if a .. b is all digits (and not empty)
+func digits -> i32
+  param a
+  param b
+  local c
+  get a  get b  ge
+  if
+    push 0  return
+  end
+  block loop
+    get a  get b  ge  branch 1
+    get a  load8  set c
+    get c  push 48  lt  get c  push 57  gt  or
+    if
+      push 0  return
+    end
+    get a  push 1  add  set a
+    jump 0
+  end end
+  push 1
+end
+
+// one line of the page: its first word at a (wl bytes), the rest r .. b
+func line
+  param a
+  param wl
+  param r
+  param b
+  local cur
+  local ca
+  local s
+  local i
+  push S_SKIP  load
+  if
+    // inside a script: only `end script` ends it
+    get a  get wl  push W_END  push W_END_len  call wis
+    if
+      get r  get b  get r  sub  push W_SCRIPT  push W_SCRIPT_len  call wis
+      if
+        push S_SKIP  push 0  store
+      end
+    end
+    return
+  end
+  get a  get wl  push W_REM  push W_REM_len  call wis
+  if
+    return
+  end
+  get a  get wl  push W_SCRIPT  push W_SCRIPT_len  call wis  get r  get b  eq  and
+  if
+    push S_SKIP  push 1  store
+    return
+  end
+  push STK  push S_SP  load  push 1  sub  push 4  mul  add  load  set cur
+  get cur  call nd  set ca
+  // containers
+  get a  get wl  push W_ROW  push W_ROW_len  call wis
+  if
+    push T_ROW  get r  get b  call open_box  return
+  end
+  get a  get wl  push W_BOX  push W_BOX_len  call wis
+  get a  get wl  push W_SCL  push W_SCL_len  call wis  or
+  if
+    push T_BOX  get r  get b  call open_box  return
+  end
+  get a  get wl  push W_COL  push W_COL_len  call wis
+  get a  get wl  push W_GRID  push W_GRID_len  call wis  or
+  get a  get wl  push W_TBL  push W_TBL_len  call wis  or
+  get a  get wl  push W_LST  push W_LST_len  call wis  or
+  get a  get wl  push W_ACC  push W_ACC_len  call wis  or
+  get a  get wl  push W_TAB  push W_TAB_len  call wis  or
+  get a  get wl  push W_DLG  push W_DLG_len  call wis  or
+  if
+    push T_COL  get r  get b  call open_box  return
+  end
+  get a  get wl  push W_END  push W_END_len  call wis
+  if
+    push S_SP  load  push 1  gt
+    if
+      push S_SP  push S_SP  load  push 1  sub  store
+    end
+    return
+  end
+  // properties of the container the line is in
+  push S_P  get r  store
+  push S_E  get b  store
+  get a  get wl  push W_PAD  push W_PAD_len  call wis
+  if
+    get ca  push N_PAD  add  call nxt  push 0  call imax  store  return
+  end
+  get a  get wl  push W_GAP  push W_GAP_len  call wis
+  if
+    get ca  push N_GAP  add  call nxt  push 0  call imax  store  return
+  end
+  get a  get wl  push W_BG  push W_BG_len  call wis
+  if
+    get ca  push N_BG  add  get r  get b  call rgb  store  return
+  end
+  get a  get wl  push W_FG  push W_FG_len  call wis
+  if
+    get ca  push N_FG  add  get r  get b  call rgb  store  return
+  end
+  get a  get wl  push W_BRD  push W_BRD_len  call wis
+  if
+    get ca  push N_BRD  add  get r  get b  call rgb  store  return
+  end
+  get a  get wl  push W_FNT  push W_FNT_len  call wis
+  if
+    call nxt  set s
+    push 1  set i
+    get s  push 24  ge
+    if
+      push 2  set i
+    end
+    get s  push 40  ge
+    if
+      push 3  set i
+    end
+    get ca  push N_SCALE  add  get i  store  return
+  end
+  // what is shown
+  get a  get wl  push W_TXT  push W_TXT_len  call wis
+  get a  get wl  push W_PAR  push W_PAR_len  call wis  or
+  if
+    push T_TXT  get r  get b  call put_text  return
+  end
+  get a  get wl  push W_LNK  push W_LNK_len  call wis
+  if
+    get r  get b  call last_space  set s
+    get s  push 0  lt
+    if
+      push T_LNK  get r  get b  call put_text  return
+    end
+    push T_LNK  get r  get s  call put_text
+    push S_N  load  push 1  sub  call nd  set i
+    get i  push N_URL  add  get s  push 1  add  store
+    get i  push N_ULEN  add  get b  get s  sub  push 1  sub  store
+    return
+  end
+  get a  get wl  push W_BTN  push W_BTN_len  call wis
+  if
+    // a last word of digits is the button's id, not its label
+    get r  get b  call last_space  set s
+    get s  push 0  ge
+    if
+      get s  push 1  add  get b  call digits
+      if
+        get s  set b
+      end
+    end
+    push T_BTN  get r  get b  call put_text  return
+  end
+  get a  get wl  push W_DIV  push W_DIV_len  call wis
+  if
+    push T_DIV  call new_node  drop  return
+  end
+  get a  get wl  push W_TITLE  push W_TITLE_len  call wis
+  get a  get wl  push W_ID  push W_ID_len  call wis  or
+  if
+    return
+  end
+  push S_UNK  push S_UNK  load  push 1  add  store
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+// read PAGE[0 .. n) into nodes; node 0 is the page itself, a column
+func parse
+  param n
+  local p
+  local e
+  local le
+  local a
+  local b
+  local we
+  local r
+  local c
+  push S_N  push 1  store
+  push S_SKIP  push 0  store
+  push S_UNK  push 0  store
+  push 0  call nd  set a
+  get a  push N_TYPE  add  push T_COL  store
+  get a  push N_PARENT  add  push -1  store
+  get a  push N_FIRST  add  push -1  store
+  get a  push N_LAST  add  push -1  store
+  get a  push N_NEXT  add  push -1  store
+  get a  push N_PAD  add  push 0  store
+  get a  push N_GAP  add  push 0  store
+  get a  push N_BG  add  push ROOT_BG  store
+  get a  push N_FG  add  push ROOT_FG  store
+  get a  push N_BRD  add  push -1  store
+  get a  push N_SCALE  add  push 1  store
+  get a  push N_SIZE  add  push 0  store
+  get a  push N_COUNT  add  push 0  store
+  push STK  push 0  store
+  push S_SP  push 1  store
+  push PAGE  set p
+  push PAGE  get n  add  set e
+  block loop
+    get p  get e  ge  branch 1
+    // the line p .. le
+    get p  set le
+    block loop
+      get le  get e  ge  branch 1
+      get le  load8  push 10  eq  branch 1
+      get le  push 1  add  set le
+      jump 0
+    end end
+    // trimmed: a .. b
+    get p  set a
+    block loop
+      get a  get le  ge  branch 1
+      get a  load8  call blank  eqz  branch 1
+      get a  push 1  add  set a
+      jump 0
+    end end
+    get le  set b
+    block loop
+      get b  get a  le  branch 1
+      get b  push 1  sub  load8  set c
+      get c  call blank  get c  push 13  eq  or  eqz  branch 1
+      get b  push 1  sub  set b
+      jump 0
+    end end
+    get a  get b  lt
+    if
+      // the first word a .. we, the rest r .. b
+      get a  set we
+      block loop
+        get we  get b  ge  branch 1
+        get we  load8  call blank  branch 1
+        get we  push 1  add  set we
+        jump 0
+      end end
+      get we  set r
+      block loop
+        get r  get b  ge  branch 1
+        get r  load8  call blank  eqz  branch 1
+        get r  push 1  add  set r
+        jump 0
+      end end
+      get a  get we  get a  sub  get r  get b  call line
+    end
+    get le  push 1  add  set p
+    jump 0
+  end end
+end
+
+// ── text in lines ──
+
+// one line of text t .. u: counted, and drawn when S_DMODE says so
+func emit
+  param t
+  param u
+  local n
+  local i
+  local s
+  push S_DMODE  load
+  if
+    get u  get t  sub  set n
+    get n  push LINE_MAX  gt
+    if
+      push LINE_MAX  set n
+    end
+    block loop
+      get i  get n  ge  branch 1
+      push LINEB  get i  add  get t  get i  add  load8  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push LINEB  get n  add  push 0  store8
+    push S_DS  load  set s
+    push S_DX  load  push S_DY  load  push S_LINES  load  push 16  mul  get s  mul  add  push LINEB  call host_draw_str
+    push S_DMODE  load  push 2  eq
+    if
+      // a link: underlined
+      push S_DX  load
+      push S_DY  load  push S_LINES  load  push 16  mul  get s  mul  add  push 15  get s  mul  add
+      get n  push 8  mul  get s  mul  get s  call host_draw_rect
+    end
+  end
+  push S_LINES  push S_LINES  load  push 1  add  store
+end
+
+// the text t .. t+len in lines of at most cols characters, broken
+// between words (a word longer than a line is broken inside); how many
+// lines. Each line is drawn when S_DMODE is not 0.
+func wrap -> i32
+  param t
+  param len
+  param cols
+  local e
+  local i
+  local ls
+  local le
+  local ws
+  local we
+  push S_LINES  push 0  store
+  get cols  push 1  lt
+  if
+    push 1  set cols
+  end
+  get t  get len  add  set e
+  get t  set i
+  block loop
+    get i  get e  ge  branch 1
+    get i  load8  call blank  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i  set ls
+  get i  set le
+  block loop
+    get i  get e  ge  branch 1
+    // the word ws .. we
+    get i  set ws
+    block loop
+      get i  get e  ge  branch 1
+      get i  load8  call blank  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get i  set we
+    get le  get ls  gt
+    if
+      get we  get ls  sub  get cols  le
+      if
+        get we  set le
+      else
+        get ls  get le  call emit
+        get ws  set ls
+        get ws  set le
+      end
+    end
+    get le  get ls  eq
+    if
+      // the line is empty: the word starts it, in pieces if it is too long
+      block loop
+        get we  get ws  sub  get cols  le  branch 1
+        get ws  get ws  get cols  add  call emit
+        get ws  get cols  add  set ws
+        jump 0
+      end end
+      get ws  set ls
+      get we  set le
+    end
+    block loop
+      get i  get e  ge  branch 1
+      get i  load8  call blank  eqz  branch 1
+      get i  push 1  add  set i
+      jump 0
+    end end
+    jump 0
+  end end
+  get le  get ls  gt  push S_LINES  load  eqz  or
+  if
+    get ls  get le  call emit
+  end
+  push S_LINES  load
+end
+
+// how many characters fit in w at text size s
+func cols_for -> i32
+  param w
+  param s
+  get w  push 4  sub  push 8  get s  mul  div  push 1  call imax
+end
+
+// ── layout ──
+
+// the width each child of row i gets out of inner width iw (fixed
+// children take their size; the others share the rest)
+func row_share -> i32
+  param i
+  param iw
+  local c
+  local fixed
+  local flex
+  local n
+  local share
+  get i  call nd  push N_FIRST  add  load  set c
+  block loop
+    get c  push 0  lt  branch 1
+    get c  call nd  push N_SIZE  add  load  push 0  gt
+    if
+      get fixed  get c  call nd  push N_SIZE  add  load  add  set fixed
+    else
+      get flex  push 1  add  set flex
+    end
+    get n  push 1  add  set n
+    get c  call nd  push N_NEXT  add  load  set c
+    jump 0
+  end end
+  get flex  eqz
+  if
+    push 0  return
+  end
+  get iw  get fixed  sub  get i  call nd  push N_GAP  add  load  get n  push 1  sub  push 0  call imax  mul  sub  get flex  div  set share
+  get share  push 1  call imax
+end
+
+// the width of child c in a row whose flexible children get share
+func row_cw -> i32
+  param c
+  param share
+  get c  call nd  push N_SIZE  add  load  push 0  gt
+  if
+    get c  call nd  push N_SIZE  add  load  return
+  end
+  get share
+end
+
+// how tall node i is at width w
+func measure -> i32
+  param i
+  param w
+  local a
+  local t
+  local s
+  local pad
+  local iw
+  local c
+  local h
+  local n
+  local share
+  local ch
+  get i  call nd  set a
+  get a  push N_TYPE  add  load  set t
+  get a  push N_SCALE  add  load  set s
+  get t  push T_TXT  eq  get t  push T_LNK  eq  or
+  if
+    get a  push N_TXT  add  load  get a  push N_TLEN  add  load  get w  get s  call cols_for  call wrap
+    push 16  mul  get s  mul  push 4  add  return
+  end
+  get t  push T_BTN  eq
+  if
+    push 16  get s  mul  push 12  add  return
+  end
+  get t  push T_DIV  eq
+  if
+    push 9  return
+  end
+  get a  push N_PAD  add  load  set pad
+  get w  get pad  push 2  mul  sub  push 1  call imax  set iw
+  get a  push N_FIRST  add  load  set c
+  get t  push T_ROW  eq
+  if
+    get i  get iw  call row_share  set share
+    block loop
+      get c  push 0  lt  branch 1
+      get c  get c  get share  call row_cw  call measure  set ch
+      get ch  get h  gt
+      if
+        get ch  set h
+      end
+      get c  call nd  push N_NEXT  add  load  set c
+      jump 0
+    end end
+    get h  get pad  push 2  mul  add  return
+  end
+  block loop
+    get c  push 0  lt  branch 1
+    get h  get c  get iw  call col_ch  add  set h
+    get n  push 1  add  set n
+    get c  call nd  push N_NEXT  add  load  set c
+    jump 0
+  end end
+  get h  get a  push N_GAP  add  load  get n  push 1  sub  push 0  call imax  mul  add
+  get pad  push 2  mul  add
+end
+
+// how tall child c is in a column of inner width iw: a box with a size
+// has that height
+func col_ch -> i32
+  param c
+  param iw
+  get c  call nd  push N_TYPE  add  load  push T_BOX  eq
+  get c  call nd  push N_SIZE  add  load  push 0  gt  and
+  if
+    get c  call nd  push N_SIZE  add  load  return
+  end
+  get c  get iw  call measure
+end
+
+// put node i at (x, y), w wide and h tall, and its children in it
+func place
+  param i
+  param x
+  param y
+  param w
+  param h
+  local a
+  local t
+  local pad
+  local gap
+  local iw
+  local c
+  local share
+  local cw
+  local ch
+  get i  call nd  set a
+  get a  push N_X  add  get x  store
+  get a  push N_Y  add  get y  store
+  get a  push N_W  add  get w  store
+  get a  push N_H  add  get h  store
+  get a  push N_TYPE  add  load  set t
+  get t  push T_COL  eq  get t  push T_ROW  eq  or  get t  push T_BOX  eq  or  eqz
+  if
+    return
+  end
+  get a  push N_PAD  add  load  set pad
+  get a  push N_GAP  add  load  set gap
+  get w  get pad  push 2  mul  sub  push 1  call imax  set iw
+  get a  push N_FIRST  add  load  set c
+  get x  get pad  add  set x
+  get y  get pad  add  set y
+  get t  push T_ROW  eq
+  if
+    get i  get iw  call row_share  set share
+    get h  get pad  push 2  mul  sub  push 0  call imax  set ch
+    block loop
+      get c  push 0  lt  branch 1
+      get c  get share  call row_cw  set cw
+      get c  get x  get y  get cw  get ch  call place
+      get x  get cw  add  get gap  add  set x
+      get c  call nd  push N_NEXT  add  load  set c
+      jump 0
+    end end
+    return
+  end
+  block loop
+    get c  push 0  lt  branch 1
+    get c  get iw  call col_ch  set ch
+    get c  get x  get y  get iw  get ch  call place
+    get y  get ch  add  get gap  add  set y
+    get c  call nd  push N_NEXT  add  load  set c
+    jump 0
+  end end
+end
+
+// ── drawing ──
+
+// draw node i and what is in it
+func draw
+  param i
+  local a
+  local t
+  local s
+  local x
+  local y
+  local w
+  local h
+  local c
+  local tw
+  get i  call nd  set a
+  get a  push N_TYPE  add  load  set t
+  get a  push N_SCALE  add  load  set s
+  get a  push N_X  add  load  set x
+  get a  push N_Y  add  load  set y
+  get a  push N_W  add  load  set w
+  get a  push N_H  add  load  set h
+  get a  push N_BG  add  load  push 0  ge
+  if
+    get a  push N_BG  add  load  call color
+    get x  get y  get w  get h  call host_draw_rect
+  end
+  get a  push N_BRD  add  load  push 0  ge
+  if
+    get a  push N_BRD  add  load  call color
+    get x  get y  get w  push 1  call host_draw_rect
+    get x  get y  get h  add  push 1  sub  get w  push 1  call host_draw_rect
+    get x  get y  push 1  get h  call host_draw_rect
+    get x  get w  add  push 1  sub  get y  push 1  get h  call host_draw_rect
+  end
+  get t  push T_TXT  eq  get t  push T_LNK  eq  or
+  if
+    get a  push N_FG  add  load  call color
+    push S_DMODE  push 1  store
+    get t  push T_LNK  eq
+    if
+      push LINK_FG  call color
+      push S_DMODE  push 2  store
+    end
+    get s  call host_draw_text_scale
+    push S_DX  get x  push 2  add  store
+    push S_DY  get y  push 2  add  store
+    push S_DS  get s  store
+    get a  push N_TXT  add  load  get a  push N_TLEN  add  load  get w  get s  call cols_for  call wrap  drop
+    push S_DMODE  push 0  store
+    push 1  call host_draw_text_scale
+    return
+  end
+  get t  push T_BTN  eq
+  if
+    push BTN_BG  call color
+    get x  get y  get w  get h  call host_draw_rect
+    push BTN_FG  call color
+    get s  call host_draw_text_scale
+    get a  push N_TLEN  add  load  push 8  mul  get s  mul  set tw
+    push S_DX  get x  get w  get tw  sub  push 2  div  push 4  call imax  add  store
+    push S_DY  get y  push 6  add  store
+    push S_DS  get s  store
+    push S_DMODE  push 1  store
+    // one line: as many characters as fit
+    get a  push N_TXT  add  load
+    get a  push N_TXT  add  load  get a  push N_TLEN  add  load  get w  push 4  sub  get s  call cols_for  call imin  add
+    push S_LINES  push 0  store
+    call emit
+    push S_DMODE  push 0  store
+    push 1  call host_draw_text_scale
+    return
+  end
+  get t  push T_DIV  eq
+  if
+    get a  push N_FG  add  load  call color
+    get x  push 4  add  get y  push 4  add  get w  push 8  sub  push 1  call imax  push 1  call host_draw_rect
+    return
+  end
+  get a  push N_FIRST  add  load  set c
+  block loop
+    get c  push 0  lt  branch 1
+    get c  call draw
+    get c  call nd  push N_NEXT  add  load  set c
+    jump 0
+  end end
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+// ── what the desktop calls ──
+
+// draw the page of module `name` in the rectangle; how tall it is
+export func pane_paint -> i32
+  param name
+  param x
+  param y
+  param w
+  param h
+  local n
+  local ph
+  get name  push B_PAGE  push PAGE  push PAGE_MAX  call host_data_read  set n
+  get n  push 0  le
+  if
+    push 220  push 120  push 110  call host_draw_fill
+    get x  push 8  add  get y  push 8  add  push E_NOPAGE  call host_draw_str
+    push S_H  push 0  store
+    push 0  return
+  end
+  get n  push PAGE_MAX  call imin  set n
+  push S_LEN  get n  store
+  get n  call parse
+  get w  push 16  call imax  set w
+  push 0  get w  call measure  set ph
+  push 0  get x  get y  get w  get ph  get h  call imax  call place
+  push 0  call draw
+  push S_H  get ph  store
+  get ph
+end
+
+// how wide the page is: 0, it wraps to the window
+export func pane_content_w -> i32
+  push 0
+end
+
+// about the page last painted: 0 its height, 1 the lines passed over,
+// 2 how many nodes it made, 3 how long its block was
+export func pane_stat -> i32
+  param what
+  get what  push 0  eq
+  if
+    push S_H  load  return
+  end
+  get what  push 1  eq
+  if
+    push S_UNK  load  return
+  end
+  get what  push 2  eq
+  if
+    push S_N  load  return
+  end
+  get what  push 3  eq
+  if
+    push S_LEN  load  return
+  end
+  push -1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Pane pages: containers, text, links, buttons and lines; next: following links, the controls

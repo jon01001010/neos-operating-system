@@ -1,0 +1,123 @@
+func deep -> i32
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  push 1
+  if
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  end
+  push 1
+end

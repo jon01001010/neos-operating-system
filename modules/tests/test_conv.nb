@@ -1,0 +1,110 @@
+// cas9: 1
+// name: test_conv
+// version: 1
+// category: test
+// description: runtime test program
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+
+
+// translated from C by c2nb v8
+// source: test_conv.c
+
+
+// @func to_int exported
+export func to_int -> i32
+  param x f32
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  get x
+  f2i
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end
+
+// @func to_float exported
+export func to_float -> f32
+  param x
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  get x
+  i2f
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

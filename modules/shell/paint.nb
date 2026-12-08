@@ -1,0 +1,429 @@
+// cas9: 1
+// name: paint
+// version: 2
+// category: app
+// description: pixel scratch pad: the picture is the data block below
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// key: paint_own
+// click: paint_tap
+// public: paint_own paint_tap paint_key paint_cell paint_view
+// host:
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+//
+// paint has no drawing code. The picture is the data block `picture`:
+// one line per row, one character per cell, `.` for colour 0 and a digit
+// for the others. The colours are the block `palette`, one `r g b` line
+// each. Make the canvas larger by adding lines or characters. `view:
+// pixels picture` asks winedit to draw it; this module only changes the
+// text, and the footer keeps the cursor, the pen and the colour.
+//
+// ANY MODULE'S PICTURE (2026-12-05, the person: "go on slice edit"): a
+// module with no code whose header says `decoder: paint` (the window
+// slices: slice_gold ...) is edited here too, its own block `picture`,
+// its own footer's cursor, pen and colour. winedit hands its keys to
+// paint_key(name, ch) and the desktop its clicks to paint_cell(name, col,
+// row), the general decoder routes. paint's own window: paint_own(ch),
+// paint_tap(col, row).
+//
+// Keys: arrows or h j k l move, space lifts or lowers the pen (a lowered
+// pen paints every cell the cursor reaches), a digit chooses the colour,
+// f paints the cell under the cursor, c twice clears the picture. A click
+// paints a cell; dragging keeps painting.
+
+const S_CLR 0
+const S_ROWS 4
+const S_COLS 8
+const VAL 64
+const PIC 1024
+const PIC_MAX 32000
+const S_TGT 12   // the address of the name of the module being edited
+
+string SELF "paint"
+string B_PIC "picture"
+string K_CURSOR "cursor"
+string K_PEN "pen"
+string K_COLOR "color"
+
+// the picture into PIC; a blank 32 x 16 one if there is none
+func load -> i32
+  local n
+  local i
+  push S_TGT  load  push B_PIC  push PIC  push PIC_MAX  call host_data_read  set n
+  get n  push 0  gt
+  if
+    get n  return
+  end
+  block loop
+    get i  push 543  ge  branch 1
+    push PIC  get i  add  push 46  store8
+    get i  push 33  mod  push 32  eq
+    if
+      push PIC  get i  add  push 10  store8
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 543
+end
+
+func save
+  param n
+  push S_TGT  load  push B_PIC  push PIC  get n  call host_data_write  drop
+end
+
+// rows (lines) and columns (the longest line) of PIC[0..n)
+func dims
+  param n
+  local i
+  local len
+  local rows
+  local cols
+  block loop
+    get i  get n  ge  branch 1
+    push PIC  get i  add  load8  push 10  eq
+    if
+      get rows  push 1  add  set rows
+      push 0  set len
+    else
+      get len  push 1  add  set len
+      get len  get cols  gt
+      if
+        get len  set cols
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get len
+  if
+    get rows  push 1  add  set rows
+  end
+  push S_ROWS  get rows  store
+  push S_COLS  get cols  store
+end
+
+// set cell (col, row) to character ch, lengthening a short line with
+// dots; returns the new length
+func put -> i32
+  param n
+  param col
+  param row
+  param ch
+  local s
+  local l
+  local need
+  local i
+  // the row's first character
+  block loop
+    get row  eqz  branch 1
+    get s  get n  ge  branch 1
+    push PIC  get s  add  load8  push 10  eq
+    if
+      get row  push 1  sub  set row
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+  block loop
+    get s  get l  add  get n  ge  branch 1
+    push PIC  get s  add  get l  add  load8  push 10  eq  branch 1
+    get l  push 1  add  set l
+    jump 0
+  end end
+  get col  get l  ge
+  if
+    get col  get l  sub  push 1  add  set need
+    get n  get need  add  push PIC_MAX  gt
+    if
+      get n  return
+    end
+    get n  set i
+    block loop
+      get i  get s  get l  add  le  branch 1
+      get i  push 1  sub  set i
+      push PIC  get i  add  get need  add  push PIC  get i  add  load8  store8
+      jump 0
+    end end
+    block loop
+      get l  get col  ge  branch 1
+      push PIC  get s  add  get l  add  push 46  store8
+      get l  push 1  add  set l
+      jump 0
+    end end
+    get n  get need  add  set n
+  end
+  push PIC  get s  add  get col  add  get ch  store8
+  get n
+end
+
+// the character that paints in the current colour
+func ink -> i32
+  local c
+  push S_TGT  load  push K_COLOR  push 0  push 1  call host_cas10_num  set c
+  get c  push 1  lt  get c  push 9  gt  or
+  if
+    push 46  return
+  end
+  get c  push 48  add
+end
+
+func put_num -> i32
+  param a
+  param v
+  get v  push 9  gt
+  if
+    get a  get v  push 10  div  call put_num  set a
+  end
+  get a  get v  push 10  mod  push 48  add  store8
+  get a  push 1  add
+end
+
+func set_cursor
+  param c
+  param r
+  local a
+  push VAL  get c  call put_num  set a
+  get a  push 32  store8
+  get a  push 1  add  get r  call put_num  push 0  store8
+  push S_TGT  load  push K_CURSOR  push VAL  call host_cas10_put
+end
+
+func paint_at
+  param col
+  param row
+  local n
+  call load  set n
+  get n  get col  get row  call ink  call put  call save
+end
+
+// the module whose picture the calls below change
+func target
+  param name
+  push S_TGT  get name  store
+end
+
+// a key in paint's own window
+export func paint_own
+  param ch
+  push SELF  get ch  call paint_key
+end
+
+// a key in the window of module `name` (decoder: paint)
+export func paint_key
+  param name
+  param ch
+  local n
+  local cx
+  local cy
+  local dx
+  local dy
+  local pen
+  local i
+  get name  call target
+  call load  set n
+  get n  call dims
+  push S_TGT  load  push K_CURSOR  push 0  push 0  call host_cas10_num  set cx
+  push S_TGT  load  push K_CURSOR  push 1  push 0  call host_cas10_num  set cy
+  push S_TGT  load  push K_PEN  push 0  push 0  call host_cas10_num  set pen
+  // c twice: clear
+  get ch  push 99  eq
+  if
+    push S_CLR  load
+    if
+      block loop
+        get i  get n  ge  branch 1
+        push PIC  get i  add  load8  push 10  ne
+        if
+          push PIC  get i  add  push 46  store8
+        end
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get n  call save
+      push S_CLR  push 0  store
+      return
+    end
+    push S_CLR  push 1  store
+    return
+  end
+  push S_CLR  push 0  store
+  get ch  push 1  eq  get ch  push 107  eq  or
+  if
+    push -1  set dy
+  end
+  get ch  push 2  eq  get ch  push 106  eq  or
+  if
+    push 1  set dy
+  end
+  get ch  push 3  eq  get ch  push 108  eq  or
+  if
+    push 1  set dx
+  end
+  get ch  push 4  eq  get ch  push 104  eq  or
+  if
+    push -1  set dx
+  end
+  get dx  get dy  or
+  if
+    get cx  get dx  add  set cx
+    get cy  get dy  add  set cy
+    get cx  push S_COLS  load  ge
+    if
+      push S_COLS  load  push 1  sub  set cx
+    end
+    get cy  push S_ROWS  load  ge
+    if
+      push S_ROWS  load  push 1  sub  set cy
+    end
+    get cx  push 0  lt
+    if
+      push 0  set cx
+    end
+    get cy  push 0  lt
+    if
+      push 0  set cy
+    end
+    get cx  get cy  call set_cursor
+  end
+  get ch  push 32  eq
+  if
+    get pen  eqz  set pen
+    push S_TGT  load  push K_PEN  get pen  call host_cas10_set
+  end
+  get ch  push 48  ge  get ch  push 57  le  and
+  if
+    push S_TGT  load  push K_COLOR  get ch  push 48  sub  call host_cas10_set
+  end
+  // a lowered pen paints where the cursor is; f paints with the pen up
+  get pen  get dx  get dy  or  get ch  push 32  eq  or  get ch  push 48  ge  get ch  push 57  le  and  or  and
+  get ch  push 102  eq  or
+  if
+    get cx  get cy  call paint_at
+  end
+end
+
+// a click on cell (col, row) moves the cursor there and paints it
+export func paint_cell
+  param name
+  param col
+  param row
+  get name  call target
+  get col  get row  call set_cursor
+  get col  get row  call paint_at
+end
+
+// a click in paint's own window
+export func paint_tap
+  param col
+  param row
+  push SELF  get col  get row  call paint_cell
+end
+
+// before each paint of a decoded window: the picture is already there
+export func paint_view
+  param name
+end
+
+// data picture
+//| ................................
+//| ................................
+//| ....33..........................
+//| ...3333.................66666...
+//| ....33.................6666666..
+//| .......................6666666..
+//| ..........111111........66666...
+//| .........11111111...............
+//| ........1111111111..............
+//| .........22222222...............
+//| .........22.22.22...............
+//| .........22222222.......5.......
+//| .........222..222......555......
+//| 44444444422244222444444445444444
+//| 44444444444444444444444444444444
+//| 44444444444444444444444444444444
+// end picture
+
+// data palette
+//| 30 30 40
+//| 220 60 60
+//| 230 130 50
+//| 230 220 80
+//| 80 200 100
+//| 80 200 220
+//| 80 110 230
+//| 200 80 200
+// end palette
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 420                               
+// h: 300                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: pixels picture                 
+// data: picture palette                
+// interval: 0                          
+// align: left                          
+// cursor: 0 0                          
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 1                              
+// pen: 0                               
+// color: 1                             
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

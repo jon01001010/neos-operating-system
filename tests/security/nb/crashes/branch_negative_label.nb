@@ -1,0 +1,6 @@
+func f -> i32
+  block
+    jump -1000
+  end
+  push 5
+end

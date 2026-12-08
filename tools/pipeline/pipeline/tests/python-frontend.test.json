@@ -1,0 +1,13 @@
+{
+  "name": "python-frontend-end-to-end",
+  "description": "Full Python frontend: prog.py → py2pars → parstype → pars2nb → nbasm → nbrun. Loads the module, calls sq(5), fact(6), sum_range(1,10), classify, gcd. Asserts each returns the right value. Catches regressions anywhere in the Python pipeline.",
+  "pipeline": [
+    "cp examples-py/prog.py $WORK/",
+    "node py2pars.js $WORK/prog.py > $WORK/prog.pars.json",
+    "node parstype.js $WORK/prog.pars.json > $WORK/prog.typed.json",
+    "node pars2nb.js $WORK/prog.typed.json --module=prog --description='Python test' > $WORK/prog.nb",
+    "node nbasm.js $WORK/prog.nb > $WORK/prog.json"
+  ],
+  "run": "node -e \"const { loadModule, runFunction } = require('./nbrun.js'); const registry = {}; const mod = loadModule('$WORK/prog.json', registry); const vm = { registry, modules: [mod], caller_memory: null }; const cases = [['sq', [5], 25], ['fact', [6], 720], ['sum_range', [1, 10], 55], ['classify', [-3], -1], ['classify', [0], 0], ['classify', [7], 1], ['gcd', [48, 18], 6]]; let fails = 0; for (const [fn, args, want] of cases) { const got = runFunction(vm, registry[fn], args); if (got !== want) { console.error('FAIL ' + fn + '(' + args.join(',') + ') = ' + got + ', want ' + want); fails++; } } if (fails > 0) process.exit(1); console.log('python-ok ' + cases.length + ' cases');\"",
+  "expect_stdout": "python-ok 7 cases"
+}

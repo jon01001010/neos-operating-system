@@ -1,0 +1,128 @@
+// cas9: 1
+// name: pic_grey2
+// version: 1
+// category: picture
+// description: test picture: 2-bit grey, one level transparent
+// format: png
+// decoder: png
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A picture. This file has no code: the data block `image` is a PNG
+// file (20x14, grey, 2 bits, 132 bytes) written as hexadecimal text, and
+// the header names the module that decodes and draws it. Made by
+// tools/png2nb.py.
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000000140000000e0200000000401f7b
+//| 8d0000000274524e5300010194fdae0000003d4944415478da63900601c6630c
+//| 40c0f41a049845ee0101cb7a9008c3311060dc0896dd0d02cc4f6f0001cb6ab0
+//| ec461060cc01cbae0701e69d61400000380d20bd773707920000000049454e44
+//| ae426082
+// end image
+
+// data expect
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff55555500
+//| aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff55555500
+//| aaaaaaffffffffff000000ff5555550055555500aaaaaaffffffffff000000ff
+//| 55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff
+//| 55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff55555500
+//| aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff55555500
+//| aaaaaaffffffffff000000ff5555550055555500aaaaaaffffffffff000000ff
+//| 55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff
+//| 55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff55555500
+//| aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff55555500
+//| aaaaaaffffffffff000000ff5555550055555500aaaaaaffffffffff000000ff
+//| 55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff
+//| 55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff000000ff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaffffffffff
+//| 000000ff55555500aaaaaaffffffffffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+//| ffffffff000000ff55555500aaaaaaffffffffff000000ff55555500aaaaaaff
+// end expect
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 204                               
+// h: 174                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: image expect                   
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

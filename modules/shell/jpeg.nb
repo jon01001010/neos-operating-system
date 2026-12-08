@@ -1,0 +1,2237 @@
+// cas9: 1
+// name: jpeg
+// version: 1
+// category: service
+// description: decodes and draws JPEG pictures (photos); the decoder of every module whose header says format: jpeg
+// format: nb
+// decoder: kernel
+// memory: 2
+// budget: 2000000000
+// init:
+// public: jpeg_paint jpeg_content_w jpeg_forget jpeg_stat jpeg_rows
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_time_ms()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_pixels(i32, i32, i32, i32, i32, i32)
+//
+// A PHOTO IS A MODULE, like a PNG picture. Its Cas9 header says
+//     // format: jpeg
+//     // decoder: jpeg
+// it has no code, and the bytes of the JPEG file are in its data block
+// `image`, written as hexadecimal text (any number of lines; anything
+// that is not a hex digit is passed over). tools/jpg2nb.py makes such a
+// file from a .jpg. A large block stays in the file on the card and is
+// read a piece at a time (host_data_read_at), so a photo of several MB
+// is never held whole: 4 KB of text, then the next.
+//
+// jpeg_paint(name, x, y, w, h) draws the photo of module `name` in the
+// middle of the rectangle and returns how tall it is on the screen;
+// jpeg_content_w() how wide (a window smaller than it scrolls).
+//
+// MADE SMALLER TO FIT. The photo is decoded at 1/1, 1/2, 1/4 or 1/8 of
+// its size: the largest that fits the rectangle (at 1/8 it may still not
+// fit; then the window scrolls). It also has to fit this module's footer
+// `max_pixels` (307200: 640 x 480) and be at most 1024 wide (as
+// shown); else the next smaller size, and at 1/8 "too big". At 1/8 each 8 x 8 block is
+// only its average (the DC coefficient: no inverse DCT at all), at 1/2
+// and 1/4 the full block is worked out and averaged.
+//
+// DECODED ONCE. The first paint decodes the photo into red, green, blue,
+// alpha bytes kept here; later paints only draw them. One photo is kept,
+// known by its module's name and the size chosen; another photo, or
+// the same at another size (the window resized), is decoded again.
+// jpeg_forget() drops it (after the photo module changed).
+//
+// MEMORY. At rest 2 pages (128 KB): the tables and a 4 KB piece of the
+// text. Decoding grows the memory (mem_grow) to hold a table of 128 KB
+// for reading the hex text two characters at a time, one row of 8 x 8
+// blocks of each colour (the MCU row) and the finished picture; nothing
+// of the whole file and no coefficients beyond one block: a photo shown
+// at 640 x 480 takes about 1.5 MB, at 410 x 300 about 0.7 MB. `park: 1` gives it all back when the
+// watch parks the module.
+//
+// WHAT IS UNDERSTOOD. Baseline and extended Huffman JPEG (SOF0, SOF1),
+// 8 bits, grey (1 component) or YCbCr (3: JFIF, as cameras and phones
+// write them), each component sampled 1 or 2 in each direction (4:4:4,
+// 4:2:2, 4:2:0, 4:4:0), restart markers, any size (part blocks at the
+// edges). Of EXIF only the orientation is read (below); other segments
+// are passed over. Not: progressive
+// (SOF2: refused with its own message), arithmetic coding, 12 bits,
+// lossless, CMYK, and a colour photo whose colours come in separate
+// scans. The colour is not smoothed between chroma samples (each is
+// used as it is for the pixels it covers).
+//
+// The steps are the usual ones (as in TJpgDec and stb_image): the
+// markers; the Huffman tables, each with a table of the next 9 bits that
+// also holds the whole coefficient when it is short; the blocks one MCU
+// at a time into a row of samples; then that row into colours.
+//
+// THE RIGHT WAY UP. Phones keep most photos sideways and say in their
+// EXIF (the APP1 segment "Exif", a TIFF header, the first list of tags)
+// how to turn them: tag 0x0112, 1 as stored, 2 mirrored left-right, 3
+// turned 180, 4 mirrored top-bottom, 5 mirrored along the diagonal, 6
+// turned 90 clockwise, 7 mirrored along the other diagonal, 8 turned 90
+// counter-clockwise. Both byte orders (II, MM); the first 4 KB of the
+// segment are read, and anything that does not make sense there is
+// taken as 1. The turn costs no memory and almost no time: each pixel is
+// written straight to its turned place as the rows come out (a start
+// and two steps, worked out once). The scale is chosen for the picture
+// as shown (5-8: width and height swapped). Footer `exif_turn` (1); 0
+// shows photos as they are stored.
+//
+//   jpeg_stat(i)  about the photo last painted:
+//     0 status  1 width  2 height  3 scale (1 2 4 8)  4 width shown
+//     5 height shown  6 milliseconds the decode took  7 decodes so far
+//     8 components  9 most horizontal sampling  10 most vertical
+//     11 restart interval  13 the EXIF orientation (0 none)
+//     14 the turn used (1-8)  19 the SOF marker  20 memory pages
+// Status: 1 decoded, 0 nothing yet, or
+//   -1 no `image` block   -3 not a JPEG   -4 progressive
+//   -5 a kind not understood   -6 too big   -7 damaged
+
+// ── State ────────────────────────────────────────────────────────────
+const S_STATUS 0
+const S_W 4
+const S_H 8
+const S_SCALE 12
+const S_OW 16
+const S_OH 20
+const S_MS 24
+const S_COUNT 28
+const S_NC 32
+const S_HMAX 36
+const S_VMAX 40
+const S_RI 44
+const S_MCUX 48
+const S_MCUY 52
+const S_B 56
+const S_OUT 60
+const S_SHOWNW 64
+const S_ROWS 68
+const S_MAXPIX 72
+const S_KIND 76
+const S_PAGES 80
+// the size decoded (as stored; S_OW, S_OH are the size shown), the EXIF
+// orientation, the turn used, and where a stored pixel goes: row y
+// starts at S_OUT + S_R0 + y S_RY, each pixel S_RX bytes after the last
+const S_DW 84
+const S_DH 88
+const S_EXIF 92
+const S_TURN 96
+const S_R0 100
+const S_RY 104
+const S_RX 108
+
+const NAMEB 256
+const KEYP 320
+const NAME_MAX 63
+// which Huffman tables were given (8 bytes), and the 16 counts of one
+const HDEF 400
+const COUNTS 416
+// the components, 64 bytes each: id, sampling h and v, quantizer table,
+// the DC and AC Huffman tables, the DC prediction, the samples of the
+// MCU row (address, bytes a line), whether h and v are half the most,
+// the quantizer's address
+const CT 640
+const C_ID 0
+const C_H 4
+const C_V 8
+const C_TQ 12
+const C_DC 16
+const C_AC 20
+const C_PRED 24
+const C_PLANE 28
+const C_STRIDE 32
+const C_SX 36
+const C_SY 40
+const C_QA 44
+const ZZ4 1024
+const ZZ4M 1020
+// the value of each character as a hex digit, 255 if it is not one
+const HEXV 1536
+// one block's coefficients, the columns' results, a block's samples
+const BLK 2048
+const BLK_END 2080
+const V 2304
+const V_END 2560
+const TMP 2560
+const TMP_END 2624
+// the block read instead of `image` while jpeg_rows asks (empty: image)
+const BLKB 2688
+// four quantizer tables, 80 words each (in zigzag order, 0 past 63)
+const QT 3072
+// 4 KB of the text, and the bytes it holds
+const TXT 4608
+const TXT_MAX 4096
+const STREAM 8704
+// eight Huffman tables (DC 0-3, AC 0-3): the next 9 bits -> the code's
+// length and symbol (or, for AC, the whole coefficient), then for longer
+// codes the largest code, first symbol and first code of each length
+const HT 12288
+const HT_SZ 2560
+const H_MAXC 2048
+const H_VALP 2128
+const H_MINC 2208
+const H_VALS 2288
+// above the first 2 pages, so nothing here moves when the memory grows:
+// the pair table (128 KB), then the samples of an MCU row and the picture
+const PT 131072
+const DYN 262144
+// the first 4 KB of an EXIF segment (free space in the first 2 pages)
+const EXB 32768
+const EXB_MAX 4096
+
+// the bit reader: up to 32 bits waiting, the first in the highest bit
+global G_BB 0
+global G_BN 0
+// a marker met in the data (from there on the reader gives zeros)
+global G_MARK 0
+global G_ERR 0
+// the bytes at STREAM, where the text goes on, a half byte left over
+global G_P 0
+global G_E 0
+global G_FOFF 0
+global G_HALF -1
+global G_RD 0
+global G_SCALE 1
+// whether PT is made
+global G_PT 0
+// 1 while the picture is shown turned a quarter (width and height swap)
+global G_SWAP 0
+
+string SELF "jpeg"
+string B_IMAGE "image"
+string K_MAXPIX "max_pixels"
+string K_TURN "exif_turn"
+string E_NONE "no picture in this module"
+string E_NOTJPEG "not a JPEG"
+string E_PROG "progressive JPEG: not supported yet"
+string E_KIND "this kind of JPEG is not supported"
+string E_BIG "too big"
+string E_DAMAGED "damaged JPEG"
+
+func scpy
+  param dst
+  param src
+  param max
+  local n
+  block loop
+    get n  get max  ge  branch 1
+    get src  get n  add  load8  eqz  branch 1
+    get dst  get n  add  get src  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+end
+
+func seq -> i32
+  param a
+  param b
+  local c
+  block loop
+    get a  load8  set c
+    get c  get b  load8  ne
+    if
+      push 0
+      return
+    end
+    get c  eqz  branch 1
+    get a  push 1  add  set a
+    get b  push 1  add  set b
+    jump 0
+  end end
+  push 1
+end
+
+// ── Reading the bytes ────────────────────────────────────────────────
+
+// the hex values, the zigzag order, the quantizers cleared
+func tables_init
+  local i
+  block loop
+    get i  push 256  ge  branch 1
+    push HEXV  get i  add  push 255  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 10  ge  branch 1
+    push HEXV  push 48  add  get i  add  get i  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 6  ge  branch 1
+    push HEXV  push 97  add  get i  add  get i  push 10  add  store8
+    push HEXV  push 65  add  get i  add  get i  push 10  add  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 1280  ge  branch 1
+    push QT  get i  add  push 0  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  call zz_init
+end
+
+// the pair table PT: for the two characters c0 c1 (load16 gives c0 +
+// 256 c1) the byte they write in hex, else 65535
+func pt_init
+  local i
+  local j
+  local a
+  push 0  set i
+  block loop
+    get i  push 131072  ge  branch 1
+    push PT  get i  add  push -1  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push 48  set i
+  block loop
+    get i  push 103  ge  branch 1
+    push HEXV  get i  add  load8  set a
+    get a  push 16  lt
+    if
+      push 48  set j
+      block loop
+        get j  push 103  ge  branch 1
+        push HEXV  get j  add  load8  push 16  lt
+        if
+          push PT  get j  push 8  shl  get i  or  push 1  shl  add
+          get a  push 4  shl  push HEXV  get j  add  load8  or  store16
+        end
+        get j  push 1  add  set j
+        jump 0
+      end end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1  global_set G_PT
+end
+
+// the next 4 KB of the block's text into bytes at STREAM. Returns how
+// many bytes, -1 at the end of the text. Two characters at a time are
+// looked up in PT (a 16-bit value for every pair: the byte, or 65535 if
+// they are not two hex digits); anything else one character at a time.
+func refill -> i32
+  local n
+  local i
+  local o
+  local h
+  local a
+  local last
+  push B_IMAGE  set n
+  push BLKB  load8
+  if
+    push BLKB  set n
+  end
+  push NAMEB  get n  global_get G_FOFF  push TXT  push TXT_MAX  call host_data_read_at  set n
+  get n  push 0  lt
+  if
+    push -1  global_set G_RD
+  end
+  get n  push 1  lt
+  if
+    push -1
+    return
+  end
+  push 1  global_set G_RD
+  global_get G_FOFF  get n  add  global_set G_FOFF
+  push STREAM  set o
+  global_get G_HALF  set h
+  push TXT  set i
+  push TXT  get n  add  set n
+  get n  push 1  sub  set last
+  block loop
+    get h  push 0  lt
+    if
+      block loop
+        get i  get last  ge  branch 1
+        get i  load16  push 1  shl  push PT  add  load16  set a
+        get a  push 256  ge  branch 1
+        get o  get a  store8
+        get o  push 1  add  set o
+        get i  push 2  add  set i
+        jump 0
+      end end
+    end
+    get i  get n  ge  branch 1
+    // one character: a digit on its own, or something to pass over
+    push HEXV  get i  load8  add  load8  set a
+    get i  push 1  add  set i
+    get a  push 16  lt
+    if
+      get h  push 0  lt
+      if
+        get a  set h
+      else
+        get o  get h  push 4  shl  get a  or  store8
+        get o  push 1  add  set o
+        push -1  set h
+      end
+    end
+    jump 0
+  end end
+  get h  global_set G_HALF
+  push STREAM  global_set G_P
+  get o  global_set G_E
+  get o  push STREAM  sub
+end
+
+// the next byte of the JPEG file, -1 at its end
+func gb -> i32
+  local n
+  global_get G_P  global_get G_E  lt
+  if
+    global_get G_P  load8
+    global_get G_P  push 1  add  global_set G_P
+    return
+  end
+  block loop
+    call refill  set n
+    get n  push 0  lt
+    if
+      push -1
+      return
+    end
+    get n  eqz  branch 0
+  end end
+  global_get G_P  load8
+  global_get G_P  push 1  add  global_set G_P
+end
+
+func be16 -> i32
+  call gb  push 8  shl  call gb  or
+end
+
+// pass over n bytes
+func skip
+  param n
+  local a
+  block loop
+    get n  push 1  lt  branch 1
+    global_get G_E  global_get G_P  sub  set a
+    get n  get a  le
+    if
+      global_get G_P  get n  add  global_set G_P
+      return
+    end
+    get n  get a  sub  set n
+    global_get G_E  global_set G_P
+    call refill  push 0  lt  branch 1
+    jump 0
+  end end
+end
+
+// ── Bits ─────────────────────────────────────────────────────────────
+
+// top the bit reader up to more than 24 bits. FF 00 in the data is FF;
+// FF and anything else is a marker: it stays unread and zeros follow.
+func fill
+  local b
+  local c
+  block loop
+    global_get G_BN  push 24  gt  branch 1
+    // two plain bytes at once when there is room for 16 bits
+    global_get G_BN  push 17  lt  global_get G_P  push 1  add  global_get G_E  lt  and
+    global_get G_MARK  eqz  and
+    if
+      global_get G_P  load8  set b
+      global_get G_P  load8 1  set c
+      get b  push 255  ne  get c  push 255  ne  and
+      if
+        global_get G_BB  get b  push 8  shl  get c  or  push 16  global_get G_BN  sub  shl  or  global_set G_BB
+        global_get G_BN  push 16  add  global_set G_BN
+        global_get G_P  push 2  add  global_set G_P
+        jump 2
+      end
+    end
+    global_get G_MARK
+    if
+      push 0  set b
+    else
+      global_get G_P  global_get G_E  lt
+      if
+        global_get G_P  load8  set b
+        global_get G_P  push 1  add  global_set G_P
+      else
+        call gb  set b
+      end
+      // 255 (and -1, the end) are not plain bytes
+      get b  push 255  lt_u  eqz
+      if
+        get b  push 255  eq
+        if
+          call gb  set c
+          block loop
+            get c  push 255  ne  branch 1
+            call gb  set c
+            jump 0
+          end end
+          get c
+          if
+            get c  push 0  lt
+            if
+              push 217  set c
+            end
+            get c  global_set G_MARK
+            push 0  set b
+          end
+        else
+          push 217  global_set G_MARK
+          push 0  set b
+        end
+      end
+    end
+    global_get G_BB  get b  push 24  global_get G_BN  sub  shl  or  global_set G_BB
+    global_get G_BN  push 8  add  global_set G_BN
+    jump 0
+  end end
+end
+
+// a Huffman code of more than 9 bits (the table of 9 did not have it);
+// returns its symbol. A code no table has: damaged, 0 (end of block).
+func hslow -> i32
+  param tab
+  local l
+  local code
+  push 10  set l
+  block loop
+    get l  push 16  gt  branch 1
+    global_get G_BB  push 32  get l  sub  shr_u  set code
+    get code  get tab  push H_MAXC  add  get l  push 2  shl  add  load  le
+    if
+      global_get G_BB  get l  shl  global_set G_BB
+      global_get G_BN  get l  sub  global_set G_BN
+      get tab  push H_VALS  add
+      get tab  push H_VALP  add  get l  push 2  shl  add  load  add
+      get code  add
+      get tab  push H_MINC  add  get l  push 2  shl  add  load  sub
+      load8
+      return
+    end
+    get l  push 1  add  set l
+    jump 0
+  end end
+  push 1  global_set G_ERR
+  push 0
+end
+
+// the difference of a block's DC coefficient from the one before
+func dc_diff -> i32
+  param tab
+  local c
+  local s
+  local v
+  global_get G_BN  push 16  lt
+  if
+    call fill
+  end
+  get tab  global_get G_BB  push 21  shr_u  push 2044  and  add  load  set c
+  get c
+  if
+    global_get G_BB  get c  push 31  and  shl  global_set G_BB
+    global_get G_BN  get c  push 31  and  sub  global_set G_BN
+    get c  push 8  shr_u  push 15  and  set s
+  else
+    get tab  call hslow  push 15  and  set s
+  end
+  get s  eqz
+  if
+    push 0
+    return
+  end
+  global_get G_BN  get s  lt
+  if
+    call fill
+  end
+  global_get G_BB  push 32  get s  sub  shr_u  set v
+  global_get G_BB  get s  shl  global_set G_BB
+  global_get G_BN  get s  sub  global_set G_BN
+  // s bits starting with 0 are a negative number
+  get v  push 1  get s  push 1  sub  shl  lt
+  if
+    get v  push -1  get s  shl  add  push 1  add  set v
+  end
+  get v
+end
+
+// the 63 AC coefficients of a block, multiplied by the quantizer, into
+// BLK in their places. k is 4 x the place of the next coefficient (so
+// the coefficient just read is at k - 4: ZZ4M and qt - 4). A shift
+// takes only the low 5 bits of its count, so an entry shifts as it is.
+// Returns 1 if there were any.
+func blk_ac -> i32
+  param tab
+  param qt
+  local k
+  local c
+  local s
+  local v
+  local any
+  get qt  push 4  sub  set qt
+  push 4  set k
+  block loop
+    global_get G_BN  push 16  lt
+    if
+      call fill
+    end
+    get tab  global_get G_BB  push 21  shr_u  push 2044  and  add  load  set c
+    get c  push 32  and
+    if
+      // the table had it all: zeros before it, its value, the bits used
+      get k  get c  push 24  shr_u  add  set k
+      push BLK  push ZZ4M  get k  add  load  add
+      get c  push 8  shl  push 16  shr  get qt  get k  add  load  mul  store
+      global_get G_BB  get c  shl  global_set G_BB
+      global_get G_BN  get c  push 31  and  sub  global_set G_BN
+      push 1  set any
+    else
+      get c
+      if
+        global_get G_BB  get c  shl  global_set G_BB
+        global_get G_BN  get c  push 31  and  sub  global_set G_BN
+        get c  push 8  shr_u  push 255  and  set c
+      else
+        get tab  call hslow  set c
+      end
+      // c: zeros before (high 4 bits) and the value's length in bits
+      get c  push 15  and  set s
+      get s  eqz
+      if
+        // 0: the rest of the block is zero; F0: sixteen zeros
+        get c  push 240  ne  branch 3
+        get k  push 64  add  set k
+      else
+        get k  get c  push 4  shr_u  push 2  shl  add  push 4  add  set k
+        global_get G_BN  get s  lt
+        if
+          call fill
+        end
+        global_get G_BB  push 32  get s  sub  shr_u  set v
+        global_get G_BB  get s  shl  global_set G_BB
+        global_get G_BN  get s  sub  global_set G_BN
+        get v  push 1  get s  push 1  sub  shl  lt
+        if
+          get v  push -1  get s  shl  add  push 1  add  set v
+        end
+        push BLK  push ZZ4M  get k  add  load  add
+        get v  get qt  get k  add  load  mul  store
+        push 1  set any
+      end
+    end
+    get k  push 256  lt  branch 0
+  end end
+  get any
+end
+
+// the AC coefficients of a block read and thrown away (at 1/8 only the
+// DC coefficient is used, but the others are in the way)
+func skip_ac
+  param tab
+  local k
+  local c
+  local s
+  push 4  set k
+  block loop
+    global_get G_BN  push 16  lt
+    if
+      call fill
+    end
+    get tab  global_get G_BB  push 21  shr_u  push 2044  and  add  load  set c
+    get c  push 32  and
+    if
+      get k  get c  push 24  shr_u  add  set k
+      global_get G_BB  get c  shl  global_set G_BB
+      global_get G_BN  get c  push 31  and  sub  global_set G_BN
+    else
+      get c
+      if
+        global_get G_BB  get c  shl  global_set G_BB
+        global_get G_BN  get c  push 31  and  sub  global_set G_BN
+        get c  push 8  shr_u  push 255  and  set c
+      else
+        get tab  call hslow  set c
+      end
+      get c  push 15  and  set s
+      get s  eqz
+      if
+        get c  push 240  ne  branch 3
+        get k  push 64  add  set k
+      else
+        get k  get c  push 4  shr_u  push 2  shl  add  push 4  add  set k
+        global_get G_BN  get s  lt
+        if
+          call fill
+        end
+        global_get G_BB  get s  shl  global_set G_BB
+        global_get G_BN  get s  sub  global_set G_BN
+      end
+    end
+    get k  push 256  lt  branch 0
+  end end
+end
+
+// the inverse DCT of the coefficients at BLK (natural order, already
+// multiplied by the quantizer): 64 samples, 8 bytes a line, the lines
+// `stride` apart from `out`. The integer method of stb_image (jidctint's
+// constants times 4096): the columns first into V, keeping 2 more bits,
+// then the lines. A column with only its first coefficient is a constant.
+// (Written out by hand would be the same: every step is spelled out so
+// the interpreter runs no loop for it.)
+func idct
+  param out
+  param stride
+  local d
+  local v
+  local q
+  local t0
+  local t1
+  local t2
+  local t3
+  local p1
+  local p2
+  local p3
+  local p4
+  local p5
+  local x0
+  local x1
+  local x2
+  local x3
+  push BLK  set d
+  push V  set v
+  block loop
+    get d  push BLK_END  ge  branch 1
+    get d  load 32  get d  load 64  or  get d  load 96  or  get d  load 128  or
+    get d  load 160  or  get d  load 192  or  get d  load 224  or  eqz
+    if
+      get d  load  push 2  shl  set q
+      get v  get q  store
+      get v  get q  store 32
+      get v  get q  store 64
+      get v  get q  store 96
+      get v  get q  store 128
+      get v  get q  store 160
+      get v  get q  store 192
+      get v  get q  store 224
+    else
+      get d  load 64  get d  load 192  add  push 2217  mul  set p1
+      get p1  get d  load 192  push -7567  mul  add  set t2
+      get p1  get d  load 64  push 3135  mul  add  set t3
+      get d  load  set p2
+      get d  load 128  set p3
+      get p2  get p3  add  push 12  shl  set t0
+      get p2  get p3  sub  push 12  shl  set t1
+      get t0  get t3  add  set x0
+      get t0  get t3  sub  set x3
+      get t1  get t2  add  set x1
+      get t1  get t2  sub  set x2
+      get d  load 224  set t0
+      get d  load 160  set t1
+      get d  load 96  set t2
+      get d  load 32  set t3
+      get t0  get t2  add  set p3
+      get t1  get t3  add  set p4
+      get t0  get t3  add  set p1
+      get t1  get t2  add  set p2
+      get p3  get p4  add  push 4816  mul  set p5
+      get t0  push 1223  mul  set t0
+      get t1  push 8410  mul  set t1
+      get t2  push 12586  mul  set t2
+      get t3  push 6149  mul  set t3
+      get p5  get p1  push -3685  mul  add  set p1
+      get p5  get p2  push -10497  mul  add  set p2
+      get p3  push -8034  mul  set p3
+      get p4  push -1597  mul  set p4
+      get t3  get p1  add  get p4  add  set t3
+      get t2  get p2  add  get p3  add  set t2
+      get t1  get p2  add  get p4  add  set t1
+      get t0  get p1  add  get p3  add  set t0
+      get x0  push 512  add  set x0
+      get x1  push 512  add  set x1
+      get x2  push 512  add  set x2
+      get x3  push 512  add  set x3
+      get v  get x0  get t3  add  push 10  shr  store
+      get v  get x0  get t3  sub  push 10  shr  store 224
+      get v  get x1  get t2  add  push 10  shr  store 32
+      get v  get x1  get t2  sub  push 10  shr  store 192
+      get v  get x2  get t1  add  push 10  shr  store 64
+      get v  get x2  get t1  sub  push 10  shr  store 160
+      get v  get x3  get t0  add  push 10  shr  store 96
+      get v  get x3  get t0  sub  push 10  shr  store 128
+    end
+    get d  push 4  add  set d
+    get v  push 4  add  set v
+    jump 0
+  end end
+  // the lines: the 12 bits of the constants, the 2 kept and 3 more of
+  // the two passes come off (17 bits), rounded, and 128 added
+  push V  set v
+  block loop
+    get v  push V_END  ge  branch 1
+    get v  load 8  get v  load 24  add  push 2217  mul  set p1
+    get p1  get v  load 24  push -7567  mul  add  set t2
+    get p1  get v  load 8  push 3135  mul  add  set t3
+    get v  load  set p2
+    get v  load 16  set p3
+    get p2  get p3  add  push 12  shl  set t0
+    get p2  get p3  sub  push 12  shl  set t1
+    get t0  get t3  add  set x0
+    get t0  get t3  sub  set x3
+    get t1  get t2  add  set x1
+    get t1  get t2  sub  set x2
+    get v  load 28  set t0
+    get v  load 20  set t1
+    get v  load 12  set t2
+    get v  load 4  set t3
+    get t0  get t2  add  set p3
+    get t1  get t3  add  set p4
+    get t0  get t3  add  set p1
+    get t1  get t2  add  set p2
+    get p3  get p4  add  push 4816  mul  set p5
+    get t0  push 1223  mul  set t0
+    get t1  push 8410  mul  set t1
+    get t2  push 12586  mul  set t2
+    get t3  push 6149  mul  set t3
+    get p5  get p1  push -3685  mul  add  set p1
+    get p5  get p2  push -10497  mul  add  set p2
+    get p3  push -8034  mul  set p3
+    get p4  push -1597  mul  set p4
+    get t3  get p1  add  get p4  add  set t3
+    get t2  get p2  add  get p3  add  set t2
+    get t1  get p2  add  get p4  add  set t1
+    get t0  get p1  add  get p3  add  set t0
+    get x0  push 16842752  add  set x0
+    get x1  push 16842752  add  set x1
+    get x2  push 16842752  add  set x2
+    get x3  push 16842752  add  set x3
+    get x0  get t3  add  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8
+    get x0  get t3  sub  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 7
+    get x1  get t2  add  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 1
+    get x1  get t2  sub  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 6
+    get x2  get t1  add  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 2
+    get x2  get t1  sub  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 5
+    get x3  get t0  add  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 3
+    get x3  get t0  sub  push 17  shr  set q
+    get q  push 255  gt_u
+    if
+      push 0  push 255  get q  push 0  lt  select  set q
+    end
+    get out  get q  store8 4
+    get v  push 32  add  set v
+    get out  get stride  add  set out
+    jump 0
+  end end
+end
+
+// the 64 samples at TMP, 2 x 2 at a time averaged: 4 x 4 at `out`
+func avg2
+  param out
+  param stride
+  local t
+  push TMP  set t
+  block loop
+    get t  push TMP_END  ge  branch 1
+    get out  get t  load8  get t  load8 1  add  get t  load8 8  add  get t  load8 9  add
+    push 2  add  push 2  shr_u  store8
+    get out  get t  load8 2  get t  load8 3  add  get t  load8 10  add  get t  load8 11  add
+    push 2  add  push 2  shr_u  store8 1
+    get out  get t  load8 4  get t  load8 5  add  get t  load8 12  add  get t  load8 13  add
+    push 2  add  push 2  shr_u  store8 2
+    get out  get t  load8 6  get t  load8 7  add  get t  load8 14  add  get t  load8 15  add
+    push 2  add  push 2  shr_u  store8 3
+    get t  push 16  add  set t
+    get out  get stride  add  set out
+    jump 0
+  end end
+end
+
+// the 64 samples at TMP, 4 x 4 at a time averaged: 2 x 2 at `out`
+func avg4
+  param out
+  param stride
+  get out
+  push TMP  load8
+  push TMP  load8 1  add  push TMP  load8 2  add  push TMP  load8 3  add  push TMP  load8 8  add  push TMP  load8 9  add
+  push TMP  load8 10  add  push TMP  load8 11  add  push TMP  load8 16  add  push TMP  load8 17  add  push TMP  load8 18  add
+  push TMP  load8 19  add  push TMP  load8 24  add  push TMP  load8 25  add  push TMP  load8 26  add  push TMP  load8 27  add
+  push 8  add  push 4  shr_u  store8
+  get out
+  push TMP  load8 4
+  push TMP  load8 5  add  push TMP  load8 6  add  push TMP  load8 7  add  push TMP  load8 12  add  push TMP  load8 13  add
+  push TMP  load8 14  add  push TMP  load8 15  add  push TMP  load8 20  add  push TMP  load8 21  add  push TMP  load8 22  add
+  push TMP  load8 23  add  push TMP  load8 28  add  push TMP  load8 29  add  push TMP  load8 30  add  push TMP  load8 31  add
+  push 8  add  push 4  shr_u  store8 1
+  get out  get stride  add
+  push TMP  load8 32
+  push TMP  load8 33  add  push TMP  load8 34  add  push TMP  load8 35  add  push TMP  load8 40  add  push TMP  load8 41  add
+  push TMP  load8 42  add  push TMP  load8 43  add  push TMP  load8 48  add  push TMP  load8 49  add  push TMP  load8 50  add
+  push TMP  load8 51  add  push TMP  load8 56  add  push TMP  load8 57  add  push TMP  load8 58  add  push TMP  load8 59  add
+  push 8  add  push 4  shr_u  store8
+  get out  get stride  add
+  push TMP  load8 36
+  push TMP  load8 37  add  push TMP  load8 38  add  push TMP  load8 39  add  push TMP  load8 44  add  push TMP  load8 45  add
+  push TMP  load8 46  add  push TMP  load8 47  add  push TMP  load8 52  add  push TMP  load8 53  add  push TMP  load8 54  add
+  push TMP  load8 55  add  push TMP  load8 60  add  push TMP  load8 61  add  push TMP  load8 62  add  push TMP  load8 63  add
+  push 8  add  push 4  shr_u  store8 1
+end
+
+// clear the coefficients at BLK for the next block
+func blk_zero
+  push BLK  push 0  store  push BLK  push 0  store 4  push BLK  push 0  store 8  push BLK  push 0  store 12
+  push BLK  push 0  store 16  push BLK  push 0  store 20  push BLK  push 0  store 24  push BLK  push 0  store 28
+  push BLK  push 0  store 32  push BLK  push 0  store 36  push BLK  push 0  store 40  push BLK  push 0  store 44
+  push BLK  push 0  store 48  push BLK  push 0  store 52  push BLK  push 0  store 56  push BLK  push 0  store 60
+  push BLK  push 0  store 64  push BLK  push 0  store 68  push BLK  push 0  store 72  push BLK  push 0  store 76
+  push BLK  push 0  store 80  push BLK  push 0  store 84  push BLK  push 0  store 88  push BLK  push 0  store 92
+  push BLK  push 0  store 96  push BLK  push 0  store 100  push BLK  push 0  store 104  push BLK  push 0  store 108
+  push BLK  push 0  store 112  push BLK  push 0  store 116  push BLK  push 0  store 120  push BLK  push 0  store 124
+  push BLK  push 0  store 128  push BLK  push 0  store 132  push BLK  push 0  store 136  push BLK  push 0  store 140
+  push BLK  push 0  store 144  push BLK  push 0  store 148  push BLK  push 0  store 152  push BLK  push 0  store 156
+  push BLK  push 0  store 160  push BLK  push 0  store 164  push BLK  push 0  store 168  push BLK  push 0  store 172
+  push BLK  push 0  store 176  push BLK  push 0  store 180  push BLK  push 0  store 184  push BLK  push 0  store 188
+  push BLK  push 0  store 192  push BLK  push 0  store 196  push BLK  push 0  store 200  push BLK  push 0  store 204
+  push BLK  push 0  store 208  push BLK  push 0  store 212  push BLK  push 0  store 216  push BLK  push 0  store 220
+  push BLK  push 0  store 224  push BLK  push 0  store 228  push BLK  push 0  store 232  push BLK  push 0  store 236
+  push BLK  push 0  store 240  push BLK  push 0  store 244  push BLK  push 0  store 248  push BLK  push 0  store 252
+end
+
+// the zigzag order: ZZ4 at 4k is where the k-th coefficient of a block
+// goes (its byte offset at BLK); past 63 (damaged data) the last place
+func zz_init
+  push ZZ4  push 0  store  push ZZ4  push 4  store 4  push ZZ4  push 32  store 8  push ZZ4  push 64  store 12
+  push ZZ4  push 36  store 16  push ZZ4  push 8  store 20  push ZZ4  push 12  store 24  push ZZ4  push 40  store 28
+  push ZZ4  push 68  store 32  push ZZ4  push 96  store 36  push ZZ4  push 128  store 40  push ZZ4  push 100  store 44
+  push ZZ4  push 72  store 48  push ZZ4  push 44  store 52  push ZZ4  push 16  store 56  push ZZ4  push 20  store 60
+  push ZZ4  push 48  store 64  push ZZ4  push 76  store 68  push ZZ4  push 104  store 72  push ZZ4  push 132  store 76
+  push ZZ4  push 160  store 80  push ZZ4  push 192  store 84  push ZZ4  push 164  store 88  push ZZ4  push 136  store 92
+  push ZZ4  push 108  store 96  push ZZ4  push 80  store 100  push ZZ4  push 52  store 104  push ZZ4  push 24  store 108
+  push ZZ4  push 28  store 112  push ZZ4  push 56  store 116  push ZZ4  push 84  store 120  push ZZ4  push 112  store 124
+  push ZZ4  push 140  store 128  push ZZ4  push 168  store 132  push ZZ4  push 196  store 136  push ZZ4  push 224  store 140
+  push ZZ4  push 228  store 144  push ZZ4  push 200  store 148  push ZZ4  push 172  store 152  push ZZ4  push 144  store 156
+  push ZZ4  push 116  store 160  push ZZ4  push 88  store 164  push ZZ4  push 60  store 168  push ZZ4  push 92  store 172
+  push ZZ4  push 120  store 176  push ZZ4  push 148  store 180  push ZZ4  push 176  store 184  push ZZ4  push 204  store 188
+  push ZZ4  push 232  store 192  push ZZ4  push 236  store 196  push ZZ4  push 208  store 200  push ZZ4  push 180  store 204
+  push ZZ4  push 152  store 208  push ZZ4  push 124  store 212  push ZZ4  push 156  store 216  push ZZ4  push 184  store 220
+  push ZZ4  push 212  store 224  push ZZ4  push 240  store 228  push ZZ4  push 244  store 232  push ZZ4  push 216  store 236
+  push ZZ4  push 188  store 240  push ZZ4  push 220  store 244  push ZZ4  push 248  store 248  push ZZ4  push 252  store 252
+  push ZZ4  push 252  store 256  push ZZ4  push 252  store 260  push ZZ4  push 252  store 264  push ZZ4  push 252  store 268
+  push ZZ4  push 252  store 272  push ZZ4  push 252  store 276  push ZZ4  push 252  store 280  push ZZ4  push 252  store 284
+  push ZZ4  push 252  store 288  push ZZ4  push 252  store 292  push ZZ4  push 252  store 296  push ZZ4  push 252  store 300
+  push ZZ4  push 252  store 304  push ZZ4  push 252  store 308  push ZZ4  push 252  store 312  push ZZ4  push 252  store 316
+end
+
+// ── Huffman tables ───────────────────────────────────────────────────
+
+// put a code of l <= 9 bits into the table of the next 9 bits: every
+// entry that starts with it. An entry is the length in bits (low 5) and
+// the symbol (bits 8-15); for an AC code whose value fits in the 9 bits
+// too, bit 5 is set and the entry holds the whole coefficient: the bits
+// used, the value (bits 8-23) and 4 x (the zeros before it + 1) (bits
+// 24-31): how far k moves.
+func fastfill
+  param tab
+  param code
+  param l
+  param sym
+  param isac
+  local n
+  local i
+  local idx
+  local e
+  local s
+  local vb
+  get code  push 1  get l  shl  ge
+  if
+    return
+  end
+  push 1  push 9  get l  sub  shl  set n
+  get code  push 9  get l  sub  shl  set idx
+  get sym  push 15  and  set s
+  block loop
+    get i  get n  ge  branch 1
+    get sym  push 8  shl  get l  or  set e
+    get isac  get s  push 0  ne  and  get l  get s  add  push 9  le  and
+    if
+      get idx  push 9  get l  sub  get s  sub  shr_u  push 1  get s  shl  push 1  sub  and  set vb
+      get vb  push 1  get s  push 1  sub  shl  lt
+      if
+        get vb  push -1  get s  shl  add  push 1  add  set vb
+      end
+      get sym  push 4  shr_u  push 1  add  push 26  shl
+      get vb  push 65535  and  push 8  shl  or
+      push 32  or  get l  get s  add  or  set e
+    end
+    get tab  get idx  push 2  shl  add  get e  store
+    get idx  push 1  add  set idx
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// make table `tab` from the counts at COUNTS and its symbols
+func build
+  param tab
+  param isac
+  local l
+  local code
+  local k
+  local cnt
+  local j
+  local i
+  block loop
+    get i  push 2048  ge  branch 1
+    get tab  get i  add  push 0  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push 1  set l
+  block loop
+    get l  push 16  gt  branch 1
+    push COUNTS  get l  add  push 1  sub  load8  set cnt
+    get tab  push H_VALP  add  get l  push 2  shl  add  get k  store
+    get tab  push H_MINC  add  get l  push 2  shl  add  get code  store
+    push 0  set j
+    block loop
+      get j  get cnt  ge  branch 1
+      get l  push 9  le
+      if
+        get tab  get code  get l  get tab  push H_VALS  add  get k  add  load8  get isac  call fastfill
+      end
+      get code  push 1  add  set code
+      get k  push 1  add  set k
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get tab  push H_MAXC  add  get l  push 2  shl  add
+    get code  push 1  sub  push -1  get cnt  select  store
+    get code  push 1  shl  set code
+    get l  push 1  add  set l
+    jump 0
+  end end
+end
+
+// ── The markers ──────────────────────────────────────────────────────
+
+// DHT: one or more Huffman tables
+func dht -> i32
+  param len
+  local i
+  local tc
+  local th
+  local tab
+  local n
+  local c
+  block loop
+    get len  push 17  lt  branch 1
+    call gb  set i
+    get i  push 4  shr_u  set tc
+    get i  push 15  and  set th
+    get tc  push 1  gt  get th  push 3  gt  or
+    if
+      push -7
+      return
+    end
+    push HT  get tc  push 4  mul  get th  add  push HT_SZ  mul  add  set tab
+    push 0  set n
+    push 0  set i
+    block loop
+      get i  push 16  ge  branch 1
+      call gb  push 255  and  set c
+      push COUNTS  get i  add  get c  store8
+      get n  get c  add  set n
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get n  push 256  gt
+    if
+      push -7
+      return
+    end
+    push 0  set i
+    block loop
+      get i  get n  ge  branch 1
+      get tab  push H_VALS  add  get i  add  call gb  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get tab  get tc  call build
+    push HDEF  get tc  push 4  mul  add  get th  add  push 1  store8
+    get len  push 17  sub  get n  sub  set len
+    jump 0
+  end end
+  get len  call skip
+  push 0
+end
+
+// DQT: one or more quantizer tables, of 8 or 16 bits a value
+func dqt -> i32
+  param len
+  local b
+  local p
+  local q
+  local k
+  local v
+  block loop
+    get len  push 65  lt  branch 1
+    call gb  set b
+    get b  push 4  shr_u  set p
+    push QT  get b  push 3  and  push 320  mul  add  set q
+    push 0  set k
+    block loop
+      get k  push 64  ge  branch 1
+      get p
+      if
+        call be16  set v
+      else
+        call gb  set v
+      end
+      get q  get k  push 2  shl  add  get v  store
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get len  push 65  sub  get p  push 64  mul  sub  set len
+    jump 0
+  end end
+  get len  call skip
+  push 0
+end
+
+// SOF0, SOF1: the size and the components
+func sof -> i32
+  param len
+  local n
+  local i
+  local c
+  local b
+  local hm
+  local vm
+  call gb  push 8  ne
+  if
+    push -5
+    return
+  end
+  push S_H  call be16  store
+  push S_W  call be16  store
+  call gb  set n
+  push S_NC  get n  store
+  get n  push 1  ne  get n  push 3  ne  and
+  if
+    push -5
+    return
+  end
+  // the height given later (DNL): not understood
+  push S_H  load  eqz
+  if
+    push -5
+    return
+  end
+  push S_W  load  eqz  get len  push 6  get n  push 3  mul  add  lt  or
+  if
+    push -7
+    return
+  end
+  push 1  set hm
+  push 1  set vm
+  block loop
+    get i  get n  ge  branch 1
+    push CT  get i  push 64  mul  add  set c
+    get c  call gb  store
+    call gb  set b
+    get c  get b  push 4  shr_u  store 4
+    get c  get b  push 15  and  store 8
+    call gb  push 3  and  set b
+    get c  get b  store 12
+    get c  push QT  get b  push 320  mul  add  store 44
+    get n  push 1  eq
+    if
+      get c  push 1  store 4
+      get c  push 1  store 8
+    end
+    get c  load 4  push 1  lt  get c  load 4  push 2  gt  or
+    get c  load 8  push 1  lt  or  get c  load 8  push 2  gt  or
+    if
+      push -5
+      return
+    end
+    get c  load 4  get hm  gt
+    if
+      get c  load 4  set hm
+    end
+    get c  load 8  get vm  gt
+    if
+      get c  load 8  set vm
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_HMAX  get hm  store
+  push S_VMAX  get vm  store
+  get len  push 6  sub  get n  push 3  mul  sub  call skip
+  push 0
+end
+
+// SOS: which tables each component uses; the data follows
+func sos -> i32
+  param len
+  local n
+  local i
+  local c
+  local b
+  push S_NC  load  eqz
+  if
+    push -7
+    return
+  end
+  call gb  set n
+  // one component at a time in a colour photo: not understood
+  get n  push S_NC  load  ne
+  if
+    push -5
+    return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push CT  get i  push 64  mul  add  set c
+    call gb  drop
+    call gb  set b
+    get c  push HT  get b  push 4  shr_u  push 3  and  push HT_SZ  mul  add  store 16
+    get c  push HT  get b  push 3  and  push 4  add  push HT_SZ  mul  add  store 20
+    get c  push 0  store 24
+    push HDEF  get b  push 4  shr_u  push 3  and  add  load8
+    push HDEF  get b  push 3  and  push 4  add  add  load8  and  eqz
+    if
+      push -7
+      return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get len  push 1  sub  get n  push 2  mul  sub  call skip
+  push 0
+end
+
+// ── EXIF: which way up ───────────────────────────────────────────────
+
+// a 16-bit or 32-bit number at p, low byte first if le
+func ex16 -> i32
+  param p
+  param le
+  get le
+  if
+    get p  load8  get p  load8 1  push 8  shl  or
+    return
+  end
+  get p  load8  push 8  shl  get p  load8 1  or
+end
+
+func ex32 -> i32
+  param p
+  param le
+  get le
+  if
+    get p  get le  call ex16  get p  push 2  add  get le  call ex16  push 16  shl  or
+    return
+  end
+  get p  get le  call ex16  push 16  shl  get p  push 2  add  get le  call ex16  or
+end
+
+// an APP1 segment of len bytes: all of it is read (the first 4 KB kept
+// at EXB). If it is EXIF and its first list of tags has the orientation
+// (1-8), that goes to S_EXIF; anything else leaves it as it was.
+func exif -> i32
+  param len
+  local n
+  local i
+  local b
+  local t
+  local tn
+  local le
+  local o
+  local cnt
+  local e
+  local v
+  get len  set n
+  get n  push EXB_MAX  gt
+  if
+    push EXB_MAX  set n
+  end
+  block loop
+    get i  get n  ge  branch 1
+    call gb  set b
+    get b  push 0  lt
+    if
+      push 0
+      return
+    end
+    push EXB  get i  add  get b  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get len  get n  sub  call skip
+  // the first EXIF only; "Exif" 0 0, then the TIFF header (8 bytes)
+  block
+    push S_EXIF  load  branch 0
+    get n  push 16  lt  branch 0
+    push EXB  load  push 1718188101  ne  branch 0
+    push EXB  load16 4  branch 0
+    push EXB  push 6  add  set t
+    get n  push 6  sub  set tn
+    get t  load16  set b
+    get b  push 18761  eq  set le
+    get le  eqz  get b  push 19789  ne  and  branch 0
+    get t  push 2  add  get le  call ex16  push 42  ne  branch 0
+    // the first list: its count, then 12 bytes a tag
+    get t  push 4  add  get le  call ex32  set o
+    get o  get tn  push 2  sub  gt_u  branch 0
+    get t  get o  add  get le  call ex16  set cnt
+    get o  push 2  add  set e
+    block loop
+      get cnt  eqz  branch 1
+      get e  push 12  add  get tn  gt  branch 1
+      get t  get e  add  get le  call ex16  push 274  eq
+      if
+        // a SHORT (type 3), its value in the first two bytes of the four
+        get t  get e  add  push 2  add  get le  call ex16  push 3  eq
+        if
+          get t  get e  add  push 8  add  get le  call ex16  set v
+          get v  push 1  ge  get v  push 8  le  and
+          if
+            push S_EXIF  get v  store
+          end
+        end
+        jump 2
+      end
+      get e  push 12  add  set e
+      get cnt  push 1  sub  set cnt
+      jump 0
+    end end
+  end
+  push 0
+end
+
+// the turn to use for the photo whose EXIF was read: S_EXIF, unless the
+// footer says exif_turn 0 (or there was none): 1
+func turn_now -> i32
+  push SELF  push K_TURN  push 1  call host_cas10_get  eqz
+  push S_EXIF  load  eqz  or
+  if
+    push 1
+    return
+  end
+  push S_EXIF  load
+end
+
+// where each stored pixel goes for turn t, the size decoded being
+// S_DW x S_DH: along a stored row the shown picture is walked by 4
+// bytes (turns 1-4) or a shown row (5-8), backwards for 2 3 7 8; from
+// row to row by a shown row (1-4) or 4 bytes (5-8), backwards for 3 4 6 7
+func turn_setup
+  param t
+  local w
+  local h
+  local ux
+  local uy
+  local r0
+  push S_DW  load  set w
+  push S_DH  load  set h
+  push S_TURN  get t  store
+  get t  push 5  ge
+  if
+    push S_OW  get h  store
+    push S_OH  get w  store
+    get h  push 2  shl  set ux
+    push 4  set uy
+  else
+    push S_OW  get w  store
+    push S_OH  get h  store
+    push 4  set ux
+    get w  push 2  shl  set uy
+  end
+  push 396  get t  shr_u  push 1  and
+  if
+    get w  push 1  sub  get ux  mul  set r0
+    push 0  get ux  sub  set ux
+  end
+  push 216  get t  shr_u  push 1  and
+  if
+    get r0  get h  push 1  sub  get uy  mul  add  set r0
+    push 0  get uy  sub  set uy
+  end
+  push S_R0  get r0  store
+  push S_RX  get ux  store
+  push S_RY  get uy  store
+end
+
+// the markers up to the start of the data; 0 or a status
+func headers -> i32
+  local b
+  local m
+  local len
+  local r
+  call gb  set b
+  get b  push 0  lt
+  if
+    global_get G_RD  push 0  lt
+    if
+      push -1
+      return
+    end
+    push -3
+    return
+  end
+  get b  push 255  ne  call gb  push 216  ne  or
+  if
+    push -3
+    return
+  end
+  block loop
+    call gb  set b
+    get b  push 0  lt
+    if
+      push -7
+      return
+    end
+    get b  push 255  ne  branch 0
+    call gb  set m
+    block loop
+      get m  push 255  ne  branch 1
+      call gb  set m
+      jump 0
+    end end
+    get m  push 0  lt  get m  push 217  eq  or
+    if
+      push -7
+      return
+    end
+    // markers that stand alone
+    get m  eqz  get m  push 1  eq  or  get m  push 208  ge  get m  push 216  le  and  or  branch 0
+    call be16  push 2  sub  set len
+    get len  push 0  lt
+    if
+      push -7
+      return
+    end
+    push 1  set r
+    get m  push 192  ge  get m  push 207  le  and  get m  push 196  ne  and
+    get m  push 200  ne  and  get m  push 204  ne  and
+    if
+      push S_KIND  get m  store
+      get m  push 194  eq  get m  push 198  eq  or  get m  push 202  eq  or  get m  push 206  eq  or
+      if
+        push -4
+        return
+      end
+      get m  push 193  gt
+      if
+        push -5
+        return
+      end
+      get len  call sof  set r
+    end
+    get m  push 196  eq
+    if
+      get len  call dht  set r
+    end
+    get m  push 219  eq
+    if
+      get len  call dqt  set r
+    end
+    get m  push 221  eq
+    if
+      push S_RI  call be16  store
+      get len  push 2  sub  call skip
+      push 0  set r
+    end
+    get m  push 225  eq
+    if
+      get len  call exif  set r
+    end
+    get m  push 218  eq
+    if
+      get len  call sos
+      return
+    end
+    get r  push 1  eq
+    if
+      get len  call skip
+      push 0  set r
+    end
+    get r  push 0  lt
+    if
+      get r
+      return
+    end
+    jump 0
+  end end
+  push -7
+end
+
+// ── The data ─────────────────────────────────────────────────────────
+
+// fill a block of samples with one value (a block with no AC)
+func dcfill
+  param o
+  param stride
+  param v
+  local n
+  global_get G_SCALE  push 8  eq
+  if
+    get o  get v  store8
+    return
+  end
+  get v  push 16843009  mul  set v
+  global_get G_SCALE  push 4  eq
+  if
+    get o  get v  store16
+    get o  get stride  add  get v  store16
+    return
+  end
+  push 8  global_get G_SCALE  div  set n
+  block loop
+    get n  eqz  branch 1
+    get o  get v  store
+    global_get G_SCALE  push 1  eq
+    if
+      get o  get v  store 4
+    end
+    get o  get stride  add  set o
+    get n  push 1  sub  set n
+    jump 0
+  end end
+end
+
+// one block of component `comp` into its samples at dst
+func block
+  param comp
+  param dst
+  local v
+  local dq
+  get comp  load 24  get comp  load 16  call dc_diff  add  set v
+  get comp  get v  store 24
+  get v  get comp  load 44  load  mul  set dq
+  global_get G_SCALE  push 8  eq
+  if
+    get comp  load 20  call skip_ac
+  else
+    get comp  load 20  get comp  load 44  call blk_ac
+    if
+      push BLK  get dq  store
+      global_get G_SCALE  push 1  eq
+      if
+        get dst  get comp  load 32  call idct
+      else
+        push TMP  push 8  call idct
+        global_get G_SCALE  push 2  eq
+        if
+          get dst  get comp  load 32  call avg2
+        else
+          get dst  get comp  load 32  call avg4
+        end
+      end
+      call blk_zero
+      return
+    end
+  end
+  // only the DC: the block's average is (DC + 4) / 8 + 128
+  get dq  push 4  add  push 3  shr  push 128  add  set v
+  get v  push 255  gt_u
+  if
+    push 0  push 255  get v  push 0  lt  select  set v
+  end
+  get dst  get comp  load 32  get v  call dcfill
+end
+
+// a restart marker: the bits left are padding, the DC starts again
+func restart
+  local b
+  push 0  global_set G_BB
+  push 0  global_set G_BN
+  global_get G_MARK  eqz
+  if
+    block loop
+      call gb  set b
+      get b  push 0  lt  branch 1
+      get b  push 255  eq
+      if
+        block loop
+          call gb  set b
+          get b  push 255  eq  branch 0
+        end end
+        get b  push 0  ne  branch 2
+      end
+      jump 0
+    end end
+    get b  push 0  lt
+    if
+      push 217  set b
+    end
+    get b  global_set G_MARK
+  end
+  global_get G_MARK  push 208  ge  global_get G_MARK  push 215  le  and
+  if
+    push 0  global_set G_MARK
+  end
+  push CT  push 0  store 24
+  push CT  push 0  store 88
+  push CT  push 0  store 152
+end
+
+// the samples of MCU row `my` into colours at their lines of the picture
+func colour
+  param my
+  local oy
+  local rows
+  local ow
+  local dst
+  local end
+  local src
+  local ry
+  local rb
+  local rr
+  local sx0
+  local sx1
+  local sx2
+  local yv
+  local cb
+  local cr
+  local r
+  local g
+  local bl
+  local ly
+  local c
+  local rx
+  push S_VMAX  load  push S_B  load  mul  set rows
+  get my  get rows  mul  set oy
+  push S_DH  load  get oy  sub  set c
+  get c  get rows  lt
+  if
+    get c  set rows
+  end
+  push S_RX  load  set rx
+  push S_DW  load  get rx  mul  set ow
+  block loop
+    get ly  get rows  ge  branch 1
+    // the row's first pixel and one past its last, in their turned places
+    push S_OUT  load  push S_R0  load  add  get oy  get ly  add  push S_RY  load  mul  add  set dst
+    get dst  get ow  add  set end
+    push S_NC  load  push 1  eq
+    if
+      // grey
+      push CT  load 28  get ly  push CT  load 32  mul  add  set src
+      block loop
+        get dst  get end  eq  branch 1
+        get dst  get src  load8  push 65793  mul  push -16777216  or  store
+        get src  push 1  add  set src
+        get dst  get rx  add  set dst
+        jump 0
+      end end
+    else
+      // Y, Cb, Cr (a half-size Cb or Cr sample serves two pixels)
+      push CT  load 28  get ly  push CT  load 40  shr_u  push CT  load 32  mul  add  set ry
+      push CT  load 92  get ly  push CT  load 104  shr_u  push CT  load 96  mul  add  set rb
+      push CT  load 156  get ly  push CT  load 168  shr_u  push CT  load 160  mul  add  set rr
+      push CT  load 36  set sx0
+      push CT  load 100  set sx1
+      push CT  load 164  set sx2
+      push 0  set c
+      block loop
+        get dst  get end  eq  branch 1
+        get ry  get c  get sx0  shr_u  add  load8  set yv
+        get rb  get c  get sx1  shr_u  add  load8  push 128  sub  set cb
+        get rr  get c  get sx2  shr_u  add  load8  push 128  sub  set cr
+        // R = Y + 1.402 Cr, G = Y - 0.34414 Cb - 0.71414 Cr, B = Y + 1.772 Cb
+        get yv  get cr  push 91881  mul  push 32768  add  push 16  shr  add  set r
+        get yv  get cb  push -22554  mul  get cr  push -46802  mul  add  push 32768  add  push 16  shr  add  set g
+        get yv  get cb  push 116130  mul  push 32768  add  push 16  shr  add  set bl
+        get r  push 255  gt_u
+        if
+          push 0  push 255  get r  push 0  lt  select  set r
+        end
+        get g  push 255  gt_u
+        if
+          push 0  push 255  get g  push 0  lt  select  set g
+        end
+        get bl  push 255  gt_u
+        if
+          push 0  push 255  get bl  push 0  lt  select  set bl
+        end
+        get dst  get r  get g  push 8  shl  or  get bl  push 16  shl  or  push -16777216  or  store
+        get dst  get rx  add  set dst
+        get c  push 1  add  set c
+        jump 0
+      end end
+    end
+    get ly  push 1  add  set ly
+    jump 0
+  end end
+  push S_ROWS  get oy  get rows  add  store
+end
+
+// all the MCUs, row by row
+func scan
+  local my
+  local mx
+  local ci
+  local comp
+  local by
+  local bx
+  local h
+  local v
+  local b
+  local plane
+  local stride
+  local todo
+  local nc
+  push S_B  load  set b
+  push S_NC  load  set nc
+  push S_RI  load  set todo
+  block loop
+    get my  push S_MCUY  load  ge  branch 1
+    push 0  set mx
+    block loop
+      get mx  push S_MCUX  load  ge  branch 1
+      push 0  set ci
+      block loop
+        get ci  get nc  ge  branch 1
+        push CT  get ci  push 64  mul  add  set comp
+        get comp  load 4  set h
+        get comp  load 8  set v
+        get comp  load 28  set plane
+        get comp  load 32  set stride
+        push 0  set by
+        block loop
+          get by  get v  ge  branch 1
+          push 0  set bx
+          block loop
+            get bx  get h  ge  branch 1
+            get comp
+            get plane  get by  get b  mul  get stride  mul  add
+            get mx  get h  mul  get bx  add  get b  mul  add
+            call block
+            get bx  push 1  add  set bx
+            jump 0
+          end end
+          get by  push 1  add  set by
+          jump 0
+        end end
+        get ci  push 1  add  set ci
+        jump 0
+      end end
+      push S_RI  load
+      if
+        get todo  push 1  sub  set todo
+        get todo  eqz
+        if
+          call restart
+          push S_RI  load  set todo
+        end
+      end
+      global_get G_ERR  branch 3
+      get mx  push 1  add  set mx
+      jump 0
+    end end
+    get my  call colour
+    get my  push 1  add  set my
+    jump 0
+  end end
+end
+
+// the scale for a rectangle w x h: 1, 2, 4 or 8, or -6 (too big)
+// (the size as shown: turned a quarter, width and height swap)
+func pick_scale -> i32
+  param w
+  param h
+  local s
+  local ow
+  local oh
+  global_get G_SWAP
+  if
+    get w  set s
+    get h  set w
+    get s  set h
+  end
+  push 1  set s
+  block loop
+    push S_W  load  get s  add  push 1  sub  get s  div  set ow
+    push S_H  load  get s  add  push 1  sub  get s  div  set oh
+    get s  push 8  eq  branch 1
+    get ow  get w  le  get oh  get h  le  and  branch 1
+    get s  push 1  shl  set s
+    jump 0
+  end end
+  block loop
+    push S_W  load  get s  add  push 1  sub  get s  div  set ow
+    push S_H  load  get s  add  push 1  sub  get s  div  set oh
+    global_get G_SWAP
+    if
+      get ow  get oh  set ow  set oh
+    end
+    get ow  push 1024  le  get oh  push 4096  le  and  get ow  get oh  mul  push S_MAXPIX  load  le  and  branch 1
+    get s  push 8  eq
+    if
+      push -6
+      return
+    end
+    get s  push 1  shl  set s
+    jump 0
+  end end
+  get s
+end
+
+// where the samples of an MCU row and the picture go; grows the memory
+func layout -> i32
+  local b
+  local i
+  local c
+  local p
+  local hm
+  local vm
+  local need
+  push 8  global_get G_SCALE  div  set b
+  push S_B  get b  store
+  push S_HMAX  load  set hm
+  push S_VMAX  load  set vm
+  push S_MCUX  push S_W  load  push 8  get hm  mul  add  push 1  sub  push 8  get hm  mul  div  store
+  push S_MCUY  push S_H  load  push 8  get vm  mul  add  push 1  sub  push 8  get vm  mul  div  store
+  push DYN  set p
+  block loop
+    get i  push S_NC  load  ge  branch 1
+    push CT  get i  push 64  mul  add  set c
+    get c  push S_MCUX  load  get c  load 4  mul  get b  mul  store 32
+    get c  get p  store 28
+    get p  get c  load 32  get c  load 8  mul  get b  mul  add  set p
+    get c  get hm  get c  load 4  gt  store 36
+    get c  get vm  get c  load 8  gt  store 40
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get p  push 3  add  push -4  and  set p
+  push S_OUT  get p  store
+  get p  push S_DW  load  push S_DH  load  mul  push 2  shl  add  set p
+  // and the top 16 KB stays free (callers' strings are put there)
+  get p  push 16384  add  push 65535  add  push 16  shr_u  set need
+  get need  mem_size  gt
+  if
+    get need  mem_size  sub  mem_grow  push 0  lt
+    if
+      push -6
+      return
+    end
+  end
+  push S_PAGES  mem_size  store
+  push 0
+end
+
+// the lines the data did not reach are left clear (in their turned
+// places)
+func finish
+  local y
+  local p
+  local e
+  local rx
+  push S_RX  load  set rx
+  push S_ROWS  load  set y
+  block loop
+    get y  push S_DH  load  ge  branch 1
+    push S_OUT  load  push S_R0  load  add  get y  push S_RY  load  mul  add  set p
+    get p  push S_DW  load  get rx  mul  add  set e
+    block loop
+      get p  get e  eq  branch 1
+      get p  push 0  store
+      get p  get rx  add  set p
+      jump 0
+    end end
+    get y  push 1  add  set y
+    jump 0
+  end end
+end
+
+// decode the photo of module NAMEB for a rectangle w x h; its status
+func decode -> i32
+  param w
+  param h
+  local t
+  local r
+  local s
+  local ms
+  call host_time_ms  set ms
+  push S_COUNT  push S_COUNT  load  push 1  add  store
+  push S_W  push 0  store
+  push S_H  push 0  store
+  push S_NC  push 0  store
+  push S_RI  push 0  store
+  push S_OW  push 0  store
+  push S_OH  push 0  store
+  push S_ROWS  push 0  store
+  push S_KIND  push 0  store
+  push S_SCALE  push 0  store
+  push S_EXIF  push 0  store
+  push HDEF  push 0  store
+  push HDEF  push 0  store 4
+  call tables_init
+  push 0  global_set G_BB
+  push 0  global_set G_BN
+  push 0  global_set G_MARK
+  push 0  global_set G_ERR
+  push 0  global_set G_FOFF
+  push 0  global_set G_RD
+  push -1  global_set G_HALF
+  push STREAM  global_set G_P
+  push STREAM  global_set G_E
+  push S_MAXPIX  push SELF  push K_MAXPIX  push 307200  call host_cas10_get  store
+  // room for the pair table, made once
+  push DYN  push 16384  add  push 16  shr_u  mem_size  gt
+  if
+    push DYN  push 16384  add  push 16  shr_u  mem_size  sub  mem_grow  push 0  lt
+    if
+      push S_STATUS  push -6  store
+      push -6
+      return
+    end
+  end
+  global_get G_PT  eqz
+  if
+    call pt_init
+  end
+  call headers  set r
+  get r  eqz
+  if
+    call turn_now  set t
+    get t  push 5  ge  global_set G_SWAP
+    get w  get h  call pick_scale  set s
+    get s  push 0  lt
+    if
+      get s  set r
+    else
+      push S_SCALE  get s  store
+      get s  global_set G_SCALE
+      push S_DW  push S_W  load  get s  add  push 1  sub  get s  div  store
+      push S_DH  push S_H  load  get s  add  push 1  sub  get s  div  store
+      get t  call turn_setup
+      call layout  set r
+      get r  eqz
+      if
+        call scan
+        call finish
+        push 1  set r
+      end
+    end
+  end
+  push S_STATUS  get r  store
+  push S_MS  call host_time_ms  get ms  sub  store
+  get r
+end
+
+// the photo of module NAMEB at the size for w x h: kept, or decoded
+func want -> i32
+  param w
+  param h
+  push NAMEB  push KEYP  call seq  push S_STATUS  load  push 0  ne  and
+  if
+    push S_STATUS  load  push 1  ne
+    if
+      push S_STATUS  load
+      return
+    end
+    // the same turn (exif_turn may have changed) and the same scale
+    call turn_now  push S_TURN  load  eq
+    if
+      push S_TURN  load  push 5  ge  global_set G_SWAP
+      get w  get h  call pick_scale  push S_SCALE  load  eq
+      if
+        push 1
+        return
+      end
+    end
+  end
+  push KEYP  push NAMEB  push NAME_MAX  call scpy
+  get w  get h  call decode
+end
+
+export func jpeg_paint -> i32
+  param name
+  param x
+  param y
+  param w
+  param h
+  local st
+  local s
+  local k
+  local pw
+  local ph
+  push NAMEB  get name  push NAME_MAX  call scpy
+  get w  get h  call want  set st
+  get st  push 1  ne
+  if
+    push 220  push 120  push 110  call host_draw_fill
+    push E_DAMAGED  set s
+    get st  push -1  eq
+    if
+      push E_NONE  set s
+    end
+    get st  push -3  eq
+    if
+      push E_NOTJPEG  set s
+    end
+    get st  push -4  eq
+    if
+      push E_PROG  set s
+    end
+    get st  push -5  eq
+    if
+      push E_KIND  set s
+    end
+    get st  push -6  eq
+    if
+      push E_BIG  set s
+    end
+    get x  push 8  add  get y  push 8  add  get s  call host_draw_str
+    push S_SHOWNW  push 0  store
+    push 32
+    return
+  end
+  push S_OW  load  set pw
+  push S_OH  load  set ph
+  // in the middle; a picture larger than the rectangle starts at its corner
+  get w  get pw  sub  set k
+  get k  push 0  gt
+  if
+    get x  get k  push 2  div  add  set x
+  end
+  get h  get ph  sub  set k
+  get k  push 0  gt
+  if
+    get y  get k  push 2  div  add  set y
+  end
+  push S_OUT  load  get pw  get ph  get x  get y  push 1  call host_draw_pixels
+  push S_SHOWNW  get pw  store
+  get ph
+end
+
+// THE PIXELS TO ANOTHER MODULE (2026-12-08, the browser's pictures in
+// the page): jpeg_rows(name, block, w, h, y, out, max) decodes the photo
+// in block `block` of module `name` (a working block ~... is fine) to fit
+// w x h as a paint would, and kept as a paint keeps it. y < 0: decoded
+// afresh, the answer is its width * 65536 + its height; y >= 0: row y
+// into out as red, green, blue, alpha bytes (at most max), the answer
+// its width, -1 past the last row. A photo that cannot be shown: < 0.
+export func jpeg_rows -> i32
+  param name
+  param blk
+  param w
+  param h
+  param y
+  param out
+  param max
+  local st
+  local n
+  push NAMEB  get name  push NAME_MAX  call scpy
+  push BLKB  get blk  push 31  call scpy
+  get y  push 0  lt
+  if
+    call jpeg_forget
+  end
+  get w  get h  call want  set st
+  push BLKB  push 0  store8
+  get st  push 1  ne
+  if
+    push -1  return
+  end
+  get y  push 0  lt
+  if
+    push S_OW  load  push 65536  mul  push S_OH  load  add  return
+  end
+  get y  push S_OH  load  ge
+  if
+    push -1  return
+  end
+  push S_OW  load  push 4  mul  set n
+  get n  get max  gt
+  if
+    get max  set n
+  end
+  push S_OUT  load  get y  push S_OW  load  mul  push 4  mul  add  set st
+  block loop
+    get n  push 4  lt  branch 1
+    get out  get st  load  store
+    get out  push 4  add  set out
+    get st  push 4  add  set st
+    get n  push 4  sub  set n
+    jump 0
+  end end
+  push S_OW  load
+end
+
+// how wide the photo last painted is on the screen, in pixels
+export func jpeg_content_w -> i32
+  push S_SHOWNW  load
+end
+
+// drop the photo kept: the next paint decodes afresh
+export func jpeg_forget
+  push S_STATUS  push 0  store
+  push KEYP  push 0  store8
+  push S_SHOWNW  push 0  store
+end
+
+export func jpeg_stat -> i32
+  param i
+  get i  push 0  lt  get i  push 20  gt  or
+  if
+    push 0
+    return
+  end
+  get i  push 9  eq
+  if
+    push S_HMAX  load
+    return
+  end
+  get i  push 10  eq
+  if
+    push S_VMAX  load
+    return
+  end
+  get i  push 11  eq
+  if
+    push S_RI  load
+    return
+  end
+  get i  push 13  eq
+  if
+    push S_EXIF  load
+    return
+  end
+  get i  push 14  eq
+  if
+    push S_TURN  load
+    return
+  end
+  get i  push 19  eq
+  if
+    push S_KIND  load
+    return
+  end
+  get i  push 20  eq
+  if
+    push S_PAGES  load
+    return
+  end
+  get i  push 4  mul  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: faster: keep the picture drawn after a decode; at 1/8 skip the IDCT
+// max_pixels: 307200                   
+// exif_turn: 1                         
+// park: 1                              

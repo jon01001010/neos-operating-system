@@ -1,0 +1,111 @@
+// cas9: 1
+// name: qrcode
+// version: 0
+// category: stub
+// description: reading QR codes in NEos (and showing them)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| QR codes (the person, 2026-12-02: "on todo. qr codes reader for
+//| neos").
+//|
+//| WHERE THE PICTURE COMES FROM: neither device has a camera today
+//| (the Pi 3B+ takes the Pi camera module on its CSI port; the watch
+//| has none). So first: a QR code in a picture that is already a
+//| module (EVERY FILE A MODULE: a photo or screenshot dropped in DROP
+//| becomes a jpeg/png module), read by asking the picture's decoder
+//| for its pixels. A camera later is a driver (Pi camera via the
+//| firmware's MMAL/V4L2 path: big), then the same reader.
+//|
+//| PUT EXISTING PARTS TOGETHER: quirc (ISC licence, C, small: finds and
+//| decodes QR codes in a greyscale image, used widely) through the
+//| pipeline unchanged into qrcode.nb, as cJSON was (part 7): readable,
+//| its C carried. Calls: qr_read(picture module) -> the text, or why
+//| not (no code found, damaged).
+//|
+//| THE OTHER WAY, likely more use on the watch: SHOWING a QR code.
+//| paste.nb's address (http://WATCH/CODE) as a QR code on the watch
+//| screen: the phone scans it instead of typing it. Nayuki's QR Code
+//| generator (MIT, C) through the pipeline the same way; qr_make(text)
+//| -> a picture view any window can show.
+//|
+//| ONE PLACE PER BEHAVIOUR: one qrcode module for both, used by paste,
+//| receive (the pairing code), send, wifi (join by QR).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: QR codes: read from pictures (quirc), show them (paste's address)

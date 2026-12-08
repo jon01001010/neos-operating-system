@@ -1,0 +1,939 @@
+// cas9: 1
+// name: agentdo
+// version: 1
+// category: service
+// description: the agent's hands where there is no terminal (the watch): list, read, set parameters, write or edit a module, undo, call any function
+// format: nb
+// decoder: kernel
+// memory: 5
+// init:
+// public: agent_run
+// host:
+// extern i32 api_tool_line(i32, out, i32)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_mod_lines(i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_mod_text(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_replace_source(i32, i32)
+// extern i32 host_load_last(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_call_ok()
+// extern i32 host_providers(i32)
+// extern i32 host_restart_note(i32, i32)
+//
+// (The person, 2026-12-01: "make it possible for api agent to manipulate
+// what is on the watch".) On the Pi the agent's one tool is the
+// terminal (term_run). The watch has no terminal, so claudeapi gives the
+// agent the same tool, `terminal`, run here (agent_run) with these lines:
+//   help                      these lines
+//   modules                   the modules here, by name
+//   read NAME [FROM]          NAME's whole file (header, code, footer,
+//                             blocks) with line numbers, from line FROM
+//   get NAME KEY              a footer parameter's value
+//   set NAME KEY VALUE        set a footer parameter (look, size, colour)
+//   write NAME                NAME's whole new text on the lines after
+//                             (a new module, or one replaced)
+//   edit NAME                 the old text on the lines after, then a
+//                             line ===== then the new text: the old text
+//                             must be in NAME exactly once
+//   undo NAME                 NAME as it was before the last write/edit
+//   call FN ARGS              call any module's function FN (the kernel
+//                             finds it), numbers or "text" (63 at most)
+//                             as arguments, up to 8: = the answer
+//   restart                   why the watch last restarted: a crash's
+//                             reason, the NEos calls it was in, the code
+//                             addresses (host_restart_note, the port's)
+// help, modules, read, get and restart only read; set, write, edit, undo
+// and call run at once, or wait for the person when claudeapi's footer
+// says ask_first: 1 ([ Yes ] / [ No ] in chat). A changed module is checked and loaded as the forge loads
+// one, and may replace one of the system's (host_replace_source; never
+// one that says unload: no); its old text is kept here (blocks undo1,
+// undo2: 64 KB) for undo, also after a restart.
+//
+// The line can be long (a whole module): it is pulled from claudeapi in
+// pieces (api_tool_line), since what passes between modules in one call
+// is at most 4 KB (the bridge, BRIDGE_MAX in shell_host.c).
+
+const S_OP 8
+const S_ON 12
+const S_OMAX 16
+const S_LN 20
+const S_CURN 24
+const NAMEB 64
+const KEYB 160
+const VALB 256
+const UNAME 512
+const LINE 4096
+const LINE_MAX 65000
+const CUR 69632
+const CUR_MAX 65500
+const NEWT 135168
+const NEWT_MAX 65500
+const PIECE 4000
+const UNDO_HALF 32000
+const ARGS 576
+const STRA 640
+
+string SELF "agentdo"
+string B_U1 "undo1"
+string B_U2 "undo2"
+string B_UN "undo_name"
+string W_NAME "name"
+string W_HELP "help"
+string W_MODULES "modules"
+string W_READ "read"
+string W_GET "get"
+string W_SET "set"
+string W_WRITE "write"
+string W_EDIT "edit"
+string W_UNDO "undo"
+string W_CALL "call"
+string W_RESTART "restart"
+string F_RN "host_restart_note"
+string T_NORN "this device keeps no restart note"
+string T_EQ "= "
+string T_NOFN "no such function here"
+string T_STOPPED "the call stopped (a fault, or out of its instruction budget)"
+string SEP "====="
+string T_HELP "Lines this tool takes (the watch has no terminal):\nhelp | modules | read NAME [FROM] | get NAME KEY\nset NAME KEY VALUE (a footer parameter)\nwrite NAME + the whole new text on the next lines\nedit NAME + old text, a line =====, new text (old must occur once)\nundo NAME (before the last write/edit)\nrestart (why the device last restarted: after a crash, the calls it was in)\ncall FN ARGS (any module's function; numbers or \"text\" arguments, up to 8)\nA module is NB text: read one first and follow its form; keep its footer."
+string T_UNKNOWN "unknown line; help lists what this tool takes"
+string T_NONAME "which module? (a name after the word)"
+string T_NOMOD "no module of that name here"
+string T_LINES "["
+string T_OF " lines; read "
+string T_MORE " for more]"
+string T_END " lines, all shown]"
+string T_SETOK "set: "
+string T_NOVAL "no such parameter in its footer (none set)"
+string T_NOBODY "the text goes on the lines after the first"
+string T_NOSEP "edit: no line ===== between the old and the new text"
+string T_NOTFOUND "edit: the old text is not in the module (read it again: it must match exactly, spaces too)"
+string T_TWICE "edit: the old text is in the module more than once; give more of it"
+string T_BIG "the text is too long (64 KB at most)"
+string T_LOADED "done: "
+string T_FAILED "not loaded, nothing changed: "
+string T_NOUNDO "nothing to undo for that module"
+string T_UNDONE "undone: "
+string T_NOUNDOKEPT " (its old text was too long to keep for undo)"
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// 1 if n bytes at a and b are the same
+func same -> i32
+  param a
+  param b
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get a  get i  add  load8  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// ── what goes back (into the caller's out) ──
+func o_c
+  param c
+  push S_ON  load  push S_OMAX  load  push 1  sub  ge
+  if
+    return
+  end
+  push S_OP  load  push S_ON  load  add  get c  store8
+  push S_ON  push S_ON  load  push 1  add  store
+end
+
+func o_n
+  param p
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  call o_c
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func o_s
+  param s
+  get s  get s  call slen  call o_n
+end
+
+func o_num
+  param v
+  get v  push 0  lt
+  if
+    push 45  call o_c
+    push 0  get v  sub  set v
+  end
+  get v  push 10  ge
+  if
+    get v  push 10  div  call o_num
+  end
+  get v  push 10  rem_u  push 48  add  call o_c
+end
+
+func room -> i32
+  push S_OMAX  load  push S_ON  load  sub
+end
+
+// ── the line ──
+// the next word from p (the line ends at the first newline): copied to
+// d (0 at the end, at most max-1), its end returned
+func word -> i32
+  param p
+  param d
+  param max
+  local n
+  block loop
+    get p  push LINE  push S_LN  load  add  ge  branch 1
+    get p  load8  push 32  ne  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  block loop
+    get p  push LINE  push S_LN  load  add  ge  branch 1
+    get p  load8  push 32  eq  branch 1
+    get p  load8  push 10  eq  branch 1
+    get p  load8  push 13  eq  branch 1
+    get n  get max  push 1  sub  ge  branch 1
+    get d  get n  add  get p  load8  store8
+    get n  push 1  add  set n
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get d  get n  add  push 0  store8
+  get p
+end
+
+// 1 if the C string at d is the C string s
+func is -> i32
+  param d
+  param s
+  get d  call slen  get s  call slen  ne
+  if
+    push 0  return
+  end
+  get d  get s  get s  call slen  call same
+end
+
+// where the text after the first line starts, 0 if none
+func body -> i32
+  local p
+  push LINE  set p
+  block loop
+    get p  push LINE  push S_LN  load  add  ge  branch 1
+    get p  load8  push 10  eq
+    if
+      get p  push 1  add  return
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// the module NAMEB's whole text into CUR: its length, -1 if none
+func load_cur -> i32
+  local n
+  local k
+  push NAMEB  call host_mod_lines  push 0  lt
+  if
+    push -1  return
+  end
+  block loop
+    get n  push CUR_MAX  ge  branch 1
+    push NAMEB  get n  push CUR  get n  add  push CUR_MAX  get n  sub  call host_mod_text  set k
+    get k  push 0  le  branch 1
+    get n  get k  add  set n
+    jump 0
+  end end
+  push S_CURN  get n  store
+  get n
+end
+
+// ── the commands ──
+func c_modules
+  local i
+  local n
+  local k
+  call host_kmod_count  set n
+  block loop
+    get i  get n  ge  branch 1
+    call room  push 70  lt  branch 1
+    get i  push NAMEB  push 63  call host_kmod_name  set k
+    // a module with text (not a service written in C): one the shell
+    // knows by name, awake or parked (a parked one holds only its
+    // header: asking for its whole text would read every file).
+    // host_kmod_name writes no 0 after the name: put here (a shorter
+    // name left the end of the one before: "chat" read "chatdeapi")
+    get k  push 0  gt
+    if
+      push NAMEB  get k  add  push 0  store8
+      push NAMEB  push W_NAME  push VALB  push 64  call host_cas9_get  push 0  ge
+      if
+        push NAMEB  call o_s
+        push 32  call o_c
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// read NAME [FROM]: numbered lines from FROM (1 the first) while they fit
+func c_read
+  param p
+  local from
+  local ln
+  local q
+  local e
+  local last
+  local total
+  get p  push VALB  push 16  call word  drop
+  push VALB  load8  push 48  ge  push VALB  load8  push 57  le  and
+  if
+    push 0  set q
+    block loop
+      push VALB  get q  add  load8  push 48  lt  branch 1
+      push VALB  get q  add  load8  push 57  gt  branch 1
+      get from  push 10  mul  push VALB  get q  add  load8  push 48  sub  add  set from
+      get q  push 1  add  set q
+      jump 0
+    end end
+  end
+  get from  push 1  lt
+  if
+    push 1  set from
+  end
+  call load_cur  push 0  lt
+  if
+    push T_NOMOD  call o_s
+    return
+  end
+  // count the lines
+  push 0  set q
+  block loop
+    get q  push S_CURN  load  ge  branch 1
+    push CUR  get q  add  load8  push 10  eq
+    if
+      get total  push 1  add  set total
+    end
+    get q  push 1  add  set q
+    jump 0
+  end end
+  push S_CURN  load  push 0  gt
+  if
+    push CUR  push S_CURN  load  add  push 1  sub  load8  push 10  ne
+    if
+      get total  push 1  add  set total
+    end
+  end
+  push 1  set ln
+  push 0  set q
+  push 0  set last
+  block loop
+    get q  push S_CURN  load  ge  branch 1
+    // the end of this line
+    get q  set e
+    block loop
+      get e  push S_CURN  load  ge  branch 1
+      push CUR  get e  add  load8  push 10  eq  branch 1
+      get e  push 1  add  set e
+      jump 0
+    end end
+    get ln  get from  ge
+    if
+      // room for it and the closing note
+      get e  get q  sub  push 60  add  call room  gt  branch 2
+      get ln  call o_num  push 124  call o_c  push 32  call o_c
+      push CUR  get q  add  get e  get q  sub  call o_n
+      push 10  call o_c
+      get ln  set last
+    end
+    get e  push 1  add  set q
+    get ln  push 1  add  set ln
+    jump 0
+  end end
+  push T_LINES  call o_s
+  get last  get total  lt
+  if
+    get from  call o_num  push 45  call o_c  get last  call o_num  push 47  call o_c  get total
+    call o_num  push T_OF  call o_s  push NAMEB  call o_s  push 32  call o_c  get last  push 1  add  call o_num
+    push T_MORE  call o_s
+  else
+    get total  call o_num  push T_END  call o_s
+  end
+end
+
+func c_get
+  param p
+  local n
+  get p  push KEYB  push 24  call word  drop
+  push NAMEB  push KEYB  push VALB  push 240  call host_cas10_str  set n
+  get n  push 0  lt
+  if
+    push T_NOVAL  call o_s
+    return
+  end
+  push VALB  get n  call o_n
+end
+
+func c_set
+  param p
+  local n
+  get p  push KEYB  push 24  call word  set p
+  // the value: the rest of the first line
+  block loop
+    get p  push LINE  push S_LN  load  add  ge  branch 1
+    get p  load8  push 32  ne  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  block loop
+    get p  push LINE  push S_LN  load  add  ge  branch 1
+    get p  load8  push 10  eq  branch 1
+    get p  load8  push 13  eq  branch 1
+    get n  push 200  ge  branch 1
+    push VALB  get n  add  get p  load8  store8
+    get n  push 1  add  set n
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push VALB  get n  add  push 0  store8
+  push NAMEB  push KEYB  push VALB  call host_cas10_put
+  push T_SETOK  call o_s  push NAMEB  call o_s  push 32  call o_c  push KEYB  call o_s
+  push 32  call o_c  push VALB  call o_s
+end
+
+// keep NAMEB's text in CUR (S_CURN) for undo: blocks undo1, undo2
+func keep_undo -> i32
+  local n
+  push S_CURN  load  set n
+  get n  push UNDO_HALF  push 2  mul  gt
+  if
+    push 0  return
+  end
+  get n  push UNDO_HALF  gt
+  if
+    push SELF  push B_U1  push CUR  push UNDO_HALF  call host_data_write  drop
+    push SELF  push B_U2  push CUR  push UNDO_HALF  add  get n  push UNDO_HALF  sub  call host_data_write  drop
+  else
+    push SELF  push B_U1  push CUR  get n  call host_data_write  drop
+    push SELF  push B_U2  push CUR  push 0  call host_data_write  drop
+  end
+  push SELF  push B_UN  push NAMEB  push NAMEB  call slen  call host_data_write  drop
+  push 1
+end
+
+// load the text at t (n bytes): what the loader said goes back
+func put_text
+  param t
+  param n
+  param undo_kept
+  local r
+  local k
+  get n  push LINE_MAX  gt
+  if
+    push T_BIG  call o_s
+    return
+  end
+  get t  get n  call host_replace_source  set r
+  push 1  push VALB  push 240  call host_load_last  set k
+  get r  push 0  lt
+  if
+    push T_FAILED  call o_s
+  else
+    push T_LOADED  call o_s
+  end
+  get k  push 0  gt
+  if
+    push VALB  get k  call o_n
+  end
+  get r  push 0  ge  get undo_kept  eqz  and
+  if
+    push T_NOUNDOKEPT  call o_s
+  end
+end
+
+func c_write
+  param p
+  local b
+  local kept
+  call body  set b
+  get b  eqz
+  if
+    push T_NOBODY  call o_s
+    return
+  end
+  push 1  set kept
+  call load_cur  push 0  ge
+  if
+    call keep_undo  set kept
+  end
+  get b  push LINE  push S_LN  load  add  get b  sub  get kept  call put_text
+end
+
+// edit: old text, a line =====, new text
+func c_edit
+  local b
+  local s
+  local e
+  local on
+  local nb
+  local nn
+  local i
+  local at
+  local hits
+  local n
+  call body  set b
+  get b  eqz
+  if
+    push T_NOBODY  call o_s
+    return
+  end
+  // the separator: a line that is exactly =====
+  push 0  set s
+  get b  set i
+  block loop
+    get s  branch 1
+    get i  push 5  add  push LINE  push S_LN  load  add  gt  branch 1
+    get i  get b  eq  get i  push 1  sub  load8  push 10  eq  or
+    if
+      get i  push SEP  push 5  call same
+      if
+        get i  push 5  add  push LINE  push S_LN  load  add  eq
+        get i  push 5  add  load8  push 10  eq  or
+        get i  push 5  add  load8  push 13  eq  or
+        if
+          get i  set s
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get s  eqz
+  if
+    push T_NOSEP  call o_s
+    return
+  end
+  // the old text: [b, s) without its last newline
+  get s  get b  sub  set on
+  get on  push 0  gt
+  if
+    get b  get on  add  push 1  sub  load8  push 10  eq
+    if
+      get on  push 1  sub  set on
+    end
+  end
+  get on  push 0  gt
+  if
+    get b  get on  add  push 1  sub  load8  push 13  eq
+    if
+      get on  push 1  sub  set on
+    end
+  end
+  // the new text: after the separator's line, to the end, without a
+  // last newline
+  get s  push 5  add  set nb
+  get nb  push LINE  push S_LN  load  add  lt
+  if
+    get nb  load8  push 13  eq
+    if
+      get nb  push 1  add  set nb
+    end
+  end
+  get nb  push LINE  push S_LN  load  add  lt
+  if
+    get nb  load8  push 10  eq
+    if
+      get nb  push 1  add  set nb
+    end
+  end
+  push LINE  push S_LN  load  add  get nb  sub  set nn
+  get nn  push 0  gt
+  if
+    get nb  get nn  add  push 1  sub  load8  push 10  eq
+    if
+      get nn  push 1  sub  set nn
+    end
+  end
+  get on  push 0  le
+  if
+    push T_NOTFOUND  call o_s
+    return
+  end
+  call load_cur  push 0  lt
+  if
+    push T_NOMOD  call o_s
+    return
+  end
+  // where the old text is, and that it is there once
+  push -1  set at
+  push 0  set i
+  block loop
+    get i  get on  add  push S_CURN  load  gt  branch 1
+    push CUR  get i  add  load8  get b  load8  eq
+    if
+      push CUR  get i  add  get b  get on  call same
+      if
+        get hits  push 1  add  set hits
+        get at  push 0  lt
+        if
+          get i  set at
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get hits  eqz
+  if
+    push T_NOTFOUND  call o_s
+    return
+  end
+  get hits  push 1  gt
+  if
+    push T_TWICE  call o_s
+    return
+  end
+  get at  get nn  add  push S_CURN  load  get at  sub  get on  sub  add  set n
+  get n  push NEWT_MAX  gt
+  if
+    push T_BIG  call o_s
+    return
+  end
+  push NEWT  push CUR  get at  call mcopy
+  push NEWT  get at  add  get nb  get nn  call mcopy
+  push NEWT  get at  add  get nn  add  push CUR  get at  add  get on  add  push S_CURN  load  get at  sub  get on  sub  call mcopy
+  push NEWT  get n  call keep_undo  call put_text
+end
+
+func c_undo
+  local k
+  local n
+  push UNAME  push 0  store8
+  push SELF  push B_UN  push UNAME  push 63  call host_data_read  set k
+  get k  push 0  le
+  if
+    push T_NOUNDO  call o_s
+    return
+  end
+  push UNAME  get k  add  push 0  store8
+  push UNAME  push NAMEB  call is  eqz
+  if
+    push T_NOUNDO  call o_s
+    return
+  end
+  push SELF  push B_U1  push NEWT  push UNDO_HALF  call host_data_read  set n
+  get n  push 0  le
+  if
+    push T_NOUNDO  call o_s
+    return
+  end
+  get n  push UNDO_HALF  eq
+  if
+    push SELF  push B_U2  push NEWT  push UNDO_HALF  add  push UNDO_HALF  call host_data_read  set k
+    get k  push 0  gt
+    if
+      get n  get k  add  set n
+    end
+  end
+  push T_UNDONE  call o_s
+  // the undo is used once: what it replaced becomes the next undo
+  call load_cur  drop
+  call keep_undo  drop
+  push NEWT  get n  push 1  call put_text
+end
+
+// call FN ARGS: FN's name is in NAMEB already, p after it. Numbers or
+// "text" (at most 63 characters each, copied into the callee), up to 8.
+func c_call
+  param p
+  local argc
+  local mask
+  local v
+  local neg
+  local c
+  local dst
+  local n
+  local ret
+  block loop
+    get argc  push 8  ge  branch 1
+    block loop
+      get p  push LINE  push S_LN  load  add  ge  branch 1
+      get p  load8  push 32  ne  branch 1
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get p  push LINE  push S_LN  load  add  ge  branch 1
+    get p  load8  set c
+    get c  push 10  eq  branch 1
+    get c  push 13  eq  branch 1
+    get c  push 34  eq
+    if
+      push STRA  get argc  push 64  mul  add  set dst
+      push 0  set n
+      get p  push 1  add  set p
+      block loop
+        get p  push LINE  push S_LN  load  add  ge  branch 1
+        get p  load8  set c
+        get c  push 10  eq  branch 1
+        get p  push 1  add  set p
+        get c  push 34  eq  branch 1
+        get n  push 63  lt
+        if
+          get dst  get n  add  get c  store8
+          get n  push 1  add  set n
+        end
+        jump 0
+      end end
+      get dst  get n  add  push 0  store8
+      push ARGS  get argc  push 4  mul  add  get dst  store
+      get mask  push 1  get argc  shl  or  set mask
+    else
+      push 0  set v
+      push 0  set neg
+      get c  push 45  eq
+      if
+        push 1  set neg
+        get p  push 1  add  set p
+      end
+      block loop
+        get p  push LINE  push S_LN  load  add  ge  branch 1
+        get p  load8  set c
+        get c  push 48  lt  branch 1
+        get c  push 57  gt  branch 1
+        get v  push 10  mul  get c  push 48  sub  add  set v
+        get p  push 1  add  set p
+        jump 0
+      end end
+      // anything else in the word is skipped
+      block loop
+        get p  push LINE  push S_LN  load  add  ge  branch 1
+        get p  load8  push 32  eq  branch 1
+        get p  load8  push 10  eq  branch 1
+        get p  push 1  add  set p
+        jump 0
+      end end
+      get neg
+      if
+        push 0  get v  sub  set v
+      end
+      push ARGS  get argc  push 4  mul  add  get v  store
+    end
+    get argc  push 1  add  set argc
+    jump 0
+  end end
+  push NAMEB  push ARGS  get argc  get mask  call host_call  set ret
+  call host_call_ok  eqz
+  if
+    push NAMEB  call host_providers  push 0  gt
+    if
+      push T_STOPPED  call o_s
+      return
+    end
+    push T_NOFN  call o_s
+    return
+  end
+  push T_EQ  call o_s
+  get ret  call o_num
+end
+
+// the tool: the line (n bytes, pulled from claudeapi), what it printed
+// into out (at most max): its length
+export func agent_run -> i32
+  param n
+  param out
+  param max
+  local off
+  local k
+  local p
+  local want
+  push S_OP  get out  store
+  push S_ON  push 0  store
+  push S_OMAX  get max  store
+  get n  push LINE_MAX  gt
+  if
+    push LINE_MAX  set n
+  end
+  block loop
+    get off  get n  ge  branch 1
+    get n  get off  sub  set want
+    get want  push PIECE  gt
+    if
+      push PIECE  set want
+    end
+    get off  push LINE  get off  add  get want  call api_tool_line  set k
+    get k  push 0  le  branch 1
+    get off  get k  add  set off
+    jump 0
+  end end
+  push S_LN  get off  store
+  push LINE  push KEYB  push 24  call word  set p
+  get p  push NAMEB  push 64  call word  set k
+  push KEYB  push W_HELP  call is
+  if
+    push T_HELP  call o_s
+    push S_ON  load  return
+  end
+  push KEYB  push W_RESTART  call is
+  if
+    push F_RN  call host_providers  push 0  gt
+    if
+      push NEWT  push 1000  call host_restart_note  push 0  gt
+      if
+        push NEWT  call o_s
+        push S_ON  load  return
+      end
+    end
+    push T_NORN  call o_s
+    push S_ON  load  return
+  end
+  push KEYB  push W_MODULES  call is
+  if
+    call c_modules
+    push S_ON  load  return
+  end
+  push KEYB  push W_READ  call is  push KEYB  push W_GET  call is  or  push KEYB  push W_SET  call is  or
+  push KEYB  push W_WRITE  call is  or  push KEYB  push W_EDIT  call is  or  push KEYB  push W_UNDO  call is  or  push KEYB  push W_CALL  call is  or
+  eqz
+  if
+    push T_UNKNOWN  call o_s
+    push S_ON  load  return
+  end
+  push NAMEB  load8  eqz
+  if
+    push T_NONAME  call o_s
+    push S_ON  load  return
+  end
+  push KEYB  push W_READ  call is
+  if
+    get k  call c_read
+  end
+  push KEYB  push W_GET  call is
+  if
+    get k  call c_get
+  end
+  push KEYB  push W_SET  call is
+  if
+    get k  call c_set
+  end
+  push KEYB  push W_WRITE  call is
+  if
+    get k  call c_write
+  end
+  push KEYB  push W_EDIT  call is
+  if
+    call c_edit
+  end
+  push KEYB  push W_UNDO  call is
+  if
+    call c_undo
+  end
+  push KEYB  push W_CALL  call is
+  if
+    get k  call c_call
+  end
+  push S_ON  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

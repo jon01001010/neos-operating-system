@@ -1,0 +1,1149 @@
+// cas9: 1
+// name: wifi
+// version: 2
+// category: device
+// description: wifi: the window that finds networks and joins one (click it, type the password), the task bar icon, and the terminal commands
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: wifi_init
+// tick: wifi_tick
+// key: wifi_key
+// click: wifi_click
+// public: wifi_tick wifi_key wifi_click wifi_say wifi_probe wifi_load wifi_scan wifi_join wifi_init wifi_background wifi_forget
+// host:
+// extern i32 button_touch()
+// extern void host_print_str(i32)
+// extern void term_print(buf, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 wl_probe()
+// extern i32 wl_start()
+// extern i32 wl_scan()
+// extern i32 wl_net_count()
+// extern i32 wl_net_name(i32, out, i32)
+// extern i32 wl_net_rssi(i32)
+// extern i32 wl_net_chan(i32)
+// extern i32 wl_join(str, str)
+// extern i32 wl_state()
+// extern i32 desktop_again()
+// extern i32 host_providers(i32)
+// extern i32 host_pointer(i32)
+// extern i32 ip_start()
+// extern i32 ip_state()
+// extern i32 ip_text(out, i32)
+// extern i32 crypto_pmk(buf, i32, buf, i32, out, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern void field_put(out, i32, str, i32, i32)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 list_tap(i32, i32, i32)
+// extern i32 confirm_line(out, i32)
+// extern i32 confirm_key(i32)
+// extern i32 confirm_tap(i32)
+//
+// WIFI IN THREE MODULES:
+//   sdio.nb    the bus (the EMMC controller, CMD52, CMD53)
+//   cyw43.nb   the chip (power, firmware, scan, join): the wl_* functions
+//   wifi.nb    this one: what people use. It knows no chip; another
+//              chip's module with the same wl_* functions would do.
+//
+// THE WINDOW starts by itself: opened (from the task bar's wifi icon, or
+// the desktop), it starts the chip if that is not done (about 10
+// seconds), looks for networks and lists them, strongest first. Click a
+// network (or Up/Down and Enter), type its password (shown as *), press
+// Enter: it joins. Esc goes back to the list; r, or a click on the
+// "Networks" line, looks again. Each long step is shown first and done
+// on the next paint (desktop_again), so the window says what it is
+// doing while the screen waits.
+//
+// IN THE TERMINAL (each step printed there and on serial):
+//   call wifi_load                     power, the bus, the firmware
+//   call wifi_scan                     the networks around
+//   call wifi_join "name" "password"   WPA2 (the password is not logged)
+//   call wifi_probe                    only power and the chip's ID
+//   call cyw43_fw_info                 the firmware blocks on the card
+//
+// sdio and cyw43 print through wifi_say(buf, n): each line goes to the
+// terminal, to serial and to this module's `log` block (kept on the
+// card, the last run's lines). The footer's `state` is the task bar
+// icon: 0 off, 1 the chip answers, 2 firmware running, 3 connected.
+
+const LINE 256
+const LINE_MAX 200
+const NUMB 512
+const LOGN 1016
+const LL 1020
+const LOGB 2048
+const LOG_MAX 6000
+// the window's text
+const OUT 8192
+const OUT_END 12200
+// the network chosen, its password, the network joined
+const SSIDB 12288
+// the password is a field (field.nb edits it and shows it as stars):
+// 16 bytes before its text at PASSB: the length (S_PL), the cursor, the
+// most characters, flags (1 hidden)
+const FLD 14336
+const PASSB 14352
+const FLD_N 81
+const CONNB 12432
+// the address (ip_text), shown after "connected to"
+const IPB 12480
+// the networks, as cyw43 listed them: name 0-33, signal 36, channel 40
+const NETW 12544
+const NW_SZ 44
+const NET_MAX 24
+
+// state (one word each)
+const S_PH 960
+const S_SHOWN 964
+const S_SEL 968
+const S_NN 972
+const S_PL 14336
+const S_MSG 980
+const S_ERR 984
+const S_ERRK 988
+const S_P 992
+// 1 while joining the saved network after boot (wifi_background)
+const S_AUTO 996
+// 1 while it asks whether to forget the saved network (confirm.nb)
+const S_FASK 1000
+// the saved network: its name, its key (64 hex digits), the key's bytes
+const SAVB 14000
+const KEYH 14048
+const PMKB 14144
+
+// what the window is doing; 1-3 are long steps
+const PH_START 1
+const PH_SCAN 2
+const PH_JOIN 3
+const PH_LIST 4
+const PH_PASS 5
+const PH_ERR 6
+
+string SELF "wifi"
+string K_STATE "state"
+string K_KBD "keyboard"
+string K_SSID "saved_ssid"
+string K_SKEY "saved_key"
+string K_AUTO "auto"
+string K_BG "background"
+string F_PMK "crypto_pmk"
+string T_FORGET "[ Forget saved: "
+string T_FORGETQ "Forget "
+string T_FORGETQ2 "? It is not joined by itself after that."
+string T_END " ]"
+string M_AUTOGONE "The saved network is not in range."
+string M_AUTONO "The saved network refused its key: tap it to type the password."
+string B_LOG "log"
+string BLOCK "~screen"
+
+string T_TITLE "Wifi: "
+string M_STARTING "starting the chip (about 10 seconds)..."
+string M_SCANNING "looking for networks..."
+string M_JOINING "joining "
+string M_DOTS "..."
+string M_CONN "connected to "
+string M_ADDR ",  address "
+string F_IPSTART "ip_start"
+string F_TERM "term_print"
+string M_ON "on, networks: "
+string M_ERRSTART "the chip did not start, step "
+string M_ERRSCAN "the scan failed, code "
+string H_WAIT "The screen waits until this step is done."
+string H_LIST "Tap a network to join it."
+string H_PASS "Password for "
+string H_COLON ":"
+string H_ERR "Click here or press r to try again."
+string H_ERR2 "(What happened: call wifi_load in the terminal.)"
+string H_KEYS "      Enter joins, Esc goes back"
+string EMPTY ""
+string H_DHCP "Next step for NEos: an address (DHCP), not done yet."
+string H_NETS "[ Look again ]"
+string H_NETS0 "Looking for networks..."
+string H_NONE "  (none found)"
+string H_HIDDEN "(hidden)"
+string H_DBM " dBm   channel "
+string H_HERE "   <- connected"
+string M_NOJOIN "Not joined: wrong password, or the network refused. Try again:"
+string M_JOINERR "Not joined: the chip is not ready (the terminal says why). Press Esc, then r."
+string T_KEYJ "wifi window: Enter (key "
+string T_KEYN "), password characters: "
+string T_KEYO "wifi window: control key ignored: "
+string M_SHORT "A WPA2 password has 8 to 63 characters."
+string M_HIDDENNET "A hidden network: join it with wifi_join in the terminal."
+
+// ── printing (for this module, sdio and cyw43) ───────────────────────
+func ladd
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    push LL  load  push LINE_MAX  ge  branch 1
+    push LINE  push LL  load  add  get c  store8
+    push LL  push LL  load  push 1  add  store
+    get s  push 1  add  set s
+    jump 0
+  end end
+  push LINE  push LL  load  add  push 0  store8
+end
+
+func ldec
+  param v
+  local n
+  get v  push 0  lt
+  if
+    push NUMB  push 45  store8
+    push NUMB  push 1  add  push 0  store8
+    push NUMB  call ladd
+    push 0  get v  sub  set v
+  end
+  push NUMB  push 20  add  set n
+  get n  push 0  store8
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get n  call ladd
+end
+
+// the line so far to the log, the terminal and serial; a new one begun
+func lend
+  local i
+  block loop
+    get i  push LL  load  ge  branch 1
+    push LOGN  load  push LOG_MAX  ge  branch 1
+    push LOGB  push LOGN  load  add  push LINE  get i  add  load8  store8
+    push LOGN  push LOGN  load  push 1  add  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LOGN  load  push LOG_MAX  lt
+  if
+    push LOGB  push LOGN  load  add  push 10  store8
+    push LOGN  push LOGN  load  push 1  add  store
+  end
+  // the terminal, where there is one (the watch has none)
+  push F_TERM  call host_providers
+  if
+    push LINE  push LL  load  call term_print
+  end
+  push LINE  call host_print_str
+  push LL  push 0  store
+  push LINE  push 0  store8
+end
+
+// wifi_say(buf, n): one line from sdio or cyw43 (n bytes, no newline)
+export func wifi_say -> i32
+  param buf
+  param n
+  local i
+  get n  push LINE_MAX  gt
+  if
+    push LINE_MAX  set n
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push LINE  get i  add  get buf  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  push LL  get n  store
+  push LINE  get n  add  push 0  store8
+  call lend
+  push 0
+end
+
+// after a step: the icon's state, and the step's lines kept in `log`
+func keep
+  push SELF  push K_STATE  call wl_state  call host_cas10_set
+  push LOGN  load  push 0  gt
+  if
+    push SELF  push B_LOG  push LOGB  push LOGN  load  push 1  sub  call host_data_write  drop
+  end
+end
+
+// ── small helpers ───────────────────────────────────────────────────
+// copy the string at s to d, at most max bytes and a NUL; its length
+func scopy -> i32
+  param d
+  param s
+  param max
+  local i
+  local c
+  block loop
+    get i  get max  ge  branch 1
+    get s  get i  add  load8  set c
+    get c  eqz  branch 1
+    get d  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get d  get i  add  push 0  store8
+  get i
+end
+
+// 1 if the strings are the same
+func seq -> i32
+  param a
+  param b
+  local i
+  local c
+  block loop
+    get a  get i  add  load8  set c
+    get c  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// the password emptied (all of the field written: nothing typed is left)
+func pw_clear
+  push FLD  push FLD_N  push EMPTY  push 63  push 1  call field_put
+end
+
+// the window's next phase; a long step is shown before it is done
+func go
+  param ph
+  // the password takes typed text: the footer's `keyboard` says so while
+  // it is asked for (a touch screen's desktop brings the keyboard up)
+  get ph  push PH_PASS  eq  push S_PH  load  push PH_PASS  eq  ne
+  if
+    push SELF  push K_KBD  get ph  push PH_PASS  eq  call host_cas10_set
+  end
+  push S_PH  get ph  store
+  push S_SHOWN  push 0  store
+end
+
+func busy -> i32
+  push S_PH  load  push PH_START  ge  push S_PH  load  push PH_JOIN  le  and
+end
+
+// look again: the chip started first if it is not running
+func again
+  push S_MSG  push 0  store
+  call wl_state  push 2  lt
+  if
+    push PH_START  call go
+  else
+    push PH_SCAN  call go
+  end
+end
+
+// the networks copied from cyw43's table
+func fetch
+  local i
+  local n
+  local e
+  call wl_net_count  set n
+  get n  push NET_MAX  gt
+  if
+    push NET_MAX  set n
+  end
+  get n  push 0  lt
+  if
+    push 0  set n
+  end
+  block loop
+    get i  get n  ge  branch 1
+    push NETW  get i  push NW_SZ  mul  add  set e
+    get i  get e  push 34  call wl_net_name  push 0  lt
+    if
+      get e  push 0  store8
+    end
+    get e  push 36  add  get i  call wl_net_rssi  store
+    get e  push 40  add  get i  call wl_net_chan  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_NN  get n  store
+  push S_SEL  load  get n  ge
+  if
+    push S_SEL  push 0  store
+  end
+end
+
+// network i chosen: its password asked for
+func choose
+  param i
+  get i  push 0  lt  get i  push S_NN  load  ge  or
+  if
+    return
+  end
+  push S_SEL  get i  store
+  push SSIDB  push NETW  get i  push NW_SZ  mul  add  push 32  call scopy  drop
+  push SSIDB  load8  eqz
+  if
+    push S_MSG  push M_HIDDENNET  store
+    push PH_LIST  call go
+    return
+  end
+  call pw_clear
+  push S_MSG  push 0  store
+  push PH_PASS  call go
+end
+
+// ── the long steps ──────────────────────────────────────────────────
+func step
+  local r
+  push LOGN  push 0  store
+  push S_PH  load  push PH_START  eq
+  if
+    call wl_start  set r
+    call keep
+    get r  push 1  eq
+    if
+      push PH_SCAN  call go
+    else
+      push S_ERRK  push 1  store
+      push S_ERR  get r  store
+      push PH_ERR  call go
+    end
+    return
+  end
+  push S_PH  load  push PH_SCAN  eq
+  if
+    call wl_scan  set r
+    call keep
+    get r  push 0  lt
+    if
+      push S_ERRK  push 2  store
+      push S_ERR  get r  store
+      push PH_ERR  call go
+      return
+    end
+    call fetch
+    push PH_LIST  call go
+    return
+  end
+  push S_PH  load  push PH_JOIN  eq
+  if
+    push SSIDB  push PASSB  call wl_join  set r
+    get r  push 1  eq
+    if
+      call save_net
+    end
+    call pw_clear
+    call keep
+    get r  push 1  eq
+    if
+      push CONNB  push SSIDB  push 32  call scopy  drop
+      push S_MSG  push 0  store
+      call ip_after_join
+      push PH_LIST  call go
+    else
+      push CONNB  push 0  store8
+      push S_MSG  push M_NOJOIN  store
+      get r  push 0  lt
+      if
+        push S_MSG  push M_JOINERR  store
+      end
+      push PH_PASS  call go
+    end
+  end
+end
+
+// ── the window ──────────────────────────────────────────────────────
+func putc
+  param c
+  push S_P  load  push OUT_END  ge
+  if
+    return
+  end
+  push S_P  load  get c  store8
+  push S_P  push S_P  load  push 1  add  store
+end
+
+// the string s appended; how many characters
+func put -> i32
+  param s
+  local n
+  local c
+  block loop
+    get s  get n  add  load8  set c
+    get c  eqz  branch 1
+    get c  call putc
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func putn
+  param v
+  local p
+  get v  push 0  lt
+  if
+    push 45  call putc
+    push 0  get v  sub  set v
+  end
+  push NUMB  push 20  add  set p
+  get p  push 0  store8
+  block loop
+    get p  push 1  sub  set p
+    get p  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get p  call put  drop
+end
+
+func render
+  local ph
+  local i
+  local e
+  local k
+  push S_P  push OUT  store
+  push S_PH  load  set ph
+  // asking for a password: only the prompt and the stars, so they fit
+  // above a touch screen's keyboard; a real keyboard's hint without touch
+  get ph  push PH_PASS  eq
+  if
+    push H_PASS  call put  drop  push SSIDB  call put  drop  push H_COLON  call put  drop
+    push 10  call putc
+    push FLD  push FLD_N  push S_P  load  push OUT_END  push S_P  load  sub  push 0  call field_show  set i
+    get i  push 0  gt
+    if
+      push S_P  push S_P  load  get i  add  store
+    end
+    call button_touch  eqz
+    if
+      push 10  call putc
+      push H_KEYS  call put  drop
+    end
+    push SELF  push BLOCK  push OUT  push S_P  load  push OUT  sub  call host_data_write  drop
+    return
+  end
+  // 0 what it is doing
+  push T_TITLE  call put  drop
+  get ph  push PH_START  eq
+  if
+    push M_STARTING  call put  drop
+  end
+  get ph  push PH_SCAN  eq
+  if
+    push M_SCANNING  call put  drop
+  end
+  get ph  push PH_JOIN  eq
+  if
+    push M_JOINING  call put  drop  push SSIDB  call put  drop  push M_DOTS  call put  drop
+  end
+  get ph  push PH_ERR  eq
+  if
+    push S_ERRK  load  push 1  eq
+    if
+      push M_ERRSTART  call put  drop
+    else
+      push M_ERRSCAN  call put  drop
+    end
+    push S_ERR  load  call putn
+  end
+  get ph  push PH_LIST  eq  get ph  push PH_PASS  eq  or
+  if
+    push CONNB  load8
+    if
+      push M_CONN  call put  drop  push CONNB  call put  drop
+      push F_IPSTART  call host_providers
+      if
+        call ip_state
+        if
+          push IPB  push 0  store8
+          push IPB  push 40  call ip_text  push IPB  add  push 0  store8
+          push M_ADDR  call put  drop  push IPB  call put  drop
+        end
+      end
+    else
+      push M_ON  call put  drop  push S_NN  load  call putn
+    end
+  end
+  push 10  call putc
+  // 1 a message, or what to do
+  push S_MSG  load
+  if
+    push S_MSG  load  call put  drop
+  else
+    call busy
+    if
+      push H_WAIT  call put  drop
+    end
+    get ph  push PH_LIST  eq
+    if
+      push H_LIST  call put  drop
+    end
+    get ph  push PH_PASS  eq
+    if
+      push H_PASS  call put  drop  push SSIDB  call put  drop  push H_COLON  call put  drop
+    end
+    get ph  push PH_ERR  eq
+    if
+      push H_ERR  call put  drop
+    end
+  end
+  push 10  call putc
+  // 2 what comes next
+  get ph  push PH_LIST  eq  push CONNB  load8  push 0  ne  and
+  if
+    push H_DHCP  call put  drop
+  end
+  get ph  push PH_ERR  eq
+  if
+    push H_ERR2  call put  drop
+  end
+  push 10  call putc
+  push 10  call putc
+  // 4 the list's heading (a click there looks again)
+  call busy
+  if
+    push H_NETS0  call put  drop
+  else
+    push H_NETS  call put  drop
+  end
+  push 10  call putc
+  // 5 on: one network a line, strongest first, each a button (winedit
+  // draws a line starting with [ as buttons): `[ name  -48 ]`, the chosen
+  // one `[> ...]`, the one joined marked `*`; a name cut at 15 letters
+  push 0  set i
+  block loop
+    get i  push S_NN  load  ge  branch 1
+    push NETW  get i  push NW_SZ  mul  add  set e
+    push 91  call putc
+    get i  push S_SEL  load  eq  get ph  push PH_LIST  eq  get ph  push PH_PASS  eq  or  and
+    if
+      push 62  call putc
+    end
+    push 32  call putc
+    get e  load8
+    if
+      push 0  set k
+      block loop
+        get k  push 15  ge  branch 1
+        get e  get k  add  load8  eqz  branch 1
+        get e  get k  add  load8  call putc
+        get k  push 1  add  set k
+        jump 0
+      end end
+    else
+      push H_HIDDEN  call put  drop
+    end
+    push 32  call putc  push 32  call putc
+    get e  push 36  add  load  call putn
+    push CONNB  load8
+    if
+      get e  push CONNB  call seq
+      if
+        push 32  call putc  push 42  call putc
+      end
+    end
+    push 32  call putc  push 93  call putc
+    push 10  call putc
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // the saved network (joined again after each start): a button forgets it
+  call busy  eqz  call saved  and
+  if
+    push S_FASK  load
+    if
+      // asked first: the question, then the answer row (the confirm
+      // module's, as every question)
+      push T_FORGETQ  call put  drop  push SAVB  call put  drop  push T_FORGETQ2  call put  drop
+      push 10  call putc
+      push S_P  load  push OUT_END  push S_P  load  sub  call confirm_line  set k
+      get k  push 0  gt
+      if
+        push S_P  push S_P  load  get k  add  store
+      end
+    else
+      push T_FORGET  call put  drop  push SAVB  call put  drop  push T_END  call put  drop
+    end
+    push 10  call putc
+  end
+  push S_NN  load  eqz  call busy  eqz  and  get ph  push PH_ERR  ne  and
+  if
+    push H_NONE  call put  drop
+    push 10  call putc
+  end
+  push SELF  push BLOCK  push OUT  push S_P  load  push OUT  sub  call host_data_write  drop
+end
+
+// Before each paint. Opened the first time: the chip started (if it is
+// not running) and the networks looked for. A long step is shown first
+// (desktop_again asks for one more paint) and done on a later paint
+// pass, so "starting..." is on the screen while it runs.
+export func wifi_tick
+  local p
+  push S_PH  load  eqz
+  if
+    call wl_state  push 2  lt
+    if
+      push PH_START  call go
+    else
+      push S_NN  load
+      if
+        push PH_LIST  call go
+      else
+        push PH_SCAN  call go
+      end
+    end
+  end
+  call busy
+  if
+    push S_SHOWN  load
+    if
+      call desktop_again  set p
+      get p  push S_SHOWN  load  ne
+      if
+        push S_SHOWN  push 0  store
+        call step
+      end
+    end
+  end
+  call busy
+  if
+    push S_SHOWN  load  eqz
+    if
+      call desktop_again  set p
+      push S_SHOWN  get p  push 1  or  store
+    end
+  end
+  call render
+end
+
+// Keys. Typing a password: characters, Backspace, Enter joins, Esc
+// goes back, Up/Down choose another network. In the list: Up/Down,
+// Enter chooses, r looks again.
+export func wifi_key -> i32
+  param ch
+  local ph
+  local r
+  push S_PH  load  set ph
+  call busy
+  if
+    push 1  return
+  end
+  // asking whether to forget: y / n, Enter / Esc (the confirm module's)
+  push S_FASK  load
+  if
+    get ch  call confirm_key  call forget_answer
+    push 1  return
+  end
+  get ph  push PH_PASS  eq
+  if
+    // the typing is the field module's (Backspace, Delete, Left/Right,
+    // Home/End, paste); Enter joins, Esc goes back
+    push FLD  push 12  add  push 1  store
+    push FLD  push FLD_N  push FLD  push FLD_N  get ch  call field_key  set r
+    get r  push 3  eq
+    if
+      call pw_clear
+      push S_MSG  push 0  store
+      push PH_LIST  call go
+      push 1  return
+    end
+    get r  push 2  eq
+    if
+      // which key started it (only control keys are ever logged,
+      // never the password's characters)
+      push T_KEYJ  call ladd  get ch  call ldec  push T_KEYN  call ladd  push S_PL  load  call ldec  call lend
+      push S_PL  load  push 8  lt
+      if
+        push S_MSG  push M_SHORT  store
+      else
+        push S_MSG  push 0  store
+        push PH_JOIN  call go
+      end
+      push 1  return
+    end
+    get r
+    if
+      push S_MSG  push 0  store
+      push 1  return
+    end
+    // Up/Down (the list module's keys) choose another network
+    push S_SEL  load  push S_NN  load  get ch  call list_key  set r
+    get r  push 0  ge
+    if
+      get r  push S_SEL  load  ne
+      if
+        get r  call choose
+      end
+      push 1  return
+    end
+    push T_KEYO  call ladd  get ch  call ldec  call lend
+    push 1  return
+  end
+  // the list's keys are the list module's: Up/Down, Home/End, pages;
+  // Enter chooses
+  push S_SEL  load  push S_NN  load  get ch  call list_key  set r
+  get r  push 0  ge
+  if
+    push S_SEL  get r  store
+  end
+  get r  push -2  eq  get ph  push PH_LIST  eq  and
+  if
+    push S_SEL  load  call choose
+  end
+  get ch  push 114  eq
+  if
+    call again
+  end
+  push 1
+end
+
+// A click on a line of the window (row 0 is the first): a network
+// chooses it, the "Networks" line looks again, line 1 after an error
+// tries again.
+export func wifi_click
+  param col
+  param row
+  local r
+  call busy
+  if
+    return
+  end
+  get row  push 5  push S_NN  load  add  eq  call saved  and  push S_FASK  load  eqz  and
+  if
+    push S_FASK  push 1  store
+    return
+  end
+  get row  push 6  push S_NN  load  add  eq  push S_FASK  load  and
+  if
+    get col  call confirm_tap  call forget_answer
+    return
+  end
+  get row  push 5  push S_NN  load  call list_tap  set r
+  get r  push 0  ge
+  if
+    get r  call choose
+    return
+  end
+  get row  push 4  eq
+  if
+    call again
+    return
+  end
+  get row  push 1  eq  push S_PH  load  push PH_ERR  eq  and
+  if
+    call again
+  end
+end
+
+// ── the saved network (the person, 2026-12-01: wifi that remembers) ──
+// After a join that ends linked, the network's name and its key are
+// kept in this footer (saved_ssid, saved_key: the key, 64 hex digits,
+// never the password; WPA2 joins with it as well, and no PBKDF2 at the
+// next join). The footer is in MODULES on the card: anyone holding the
+// card can read the key (sealed secrets are a later step). After each
+// start (`auto: 1`) the desktop's background job joins it again
+// (wifi_background), if it is in range. [ Forget saved: NAME ] or
+// `call wifi_forget` removes it.
+
+// 1 if a network is saved (its name read into SAVB)
+func saved -> i32
+  push SAVB  push 0  store8
+  push SELF  push K_SSID  push SAVB  push 33  call host_cas10_str  push 0  gt
+end
+
+func hexc -> i32
+  param v
+  get v  push 10  lt
+  if
+    get v  push 48  add  return
+  end
+  get v  push 87  add
+end
+
+// the network just joined (SSIDB, PASSB, S_PL) kept in the footer
+func save_net
+  local i
+  local n
+  push S_PL  load  push 64  eq
+  if
+    push KEYH  push PASSB  push 64  call scopy  drop
+  else
+    push F_PMK  call host_providers  eqz
+    if
+      return
+    end
+    push 0  set n
+    block loop
+      push SSIDB  get n  add  load8  eqz  branch 1
+      get n  push 1  add  set n
+      jump 0
+    end end
+    push PASSB  push S_PL  load  push SSIDB  get n  push PMKB  push 32  call crypto_pmk  drop
+    block loop
+      get i  push 32  ge  branch 1
+      push KEYH  get i  push 2  mul  add  push PMKB  get i  add  load8  push 4  shr_u  call hexc  store8
+      push KEYH  get i  push 2  mul  add  push 1  add  push PMKB  get i  add  load8  push 15  and  call hexc  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push KEYH  push 64  add  push 0  store8
+  end
+  push SELF  push K_SSID  push SSIDB  call host_cas10_put
+  push SELF  push K_SKEY  push KEYH  call host_cas10_put
+end
+
+// the answer to "Forget NAME?": 1 forgets it, 0 not, -1 no answer yet
+func forget_answer
+  param a
+  get a  push 0  lt
+  if
+    return
+  end
+  push S_FASK  push 0  store
+  get a
+  if
+    call wifi_forget  drop
+  end
+end
+
+export func wifi_forget -> i32
+  push SELF  push K_SSID  push NUMB  push 0  store8  push NUMB  call host_cas10_put
+  push SELF  push K_SKEY  push NUMB  call host_cas10_put
+  push 0
+end
+
+// at start: a saved network and `auto: 1` -> the background job joins it
+export func wifi_init
+  push S_AUTO  push 0  store
+  push SELF  push K_AUTO  push 1  call host_cas10_get  eqz
+  if
+    return
+  end
+  call saved  eqz
+  if
+    return
+  end
+  push S_AUTO  push 1  store
+  push SELF  push K_BG  push 500  call host_cas10_set
+end
+
+func auto_done
+  push S_AUTO  push 0  store
+  push SELF  push K_BG  push 0  call host_cas10_set
+end
+
+// one step of joining the saved network: start, look, join
+export func wifi_background
+  local before
+  local i
+  local e
+  push S_AUTO  load  eqz
+  if
+    call auto_done  return
+  end
+  push S_PH  load  eqz
+  if
+    call wl_state  push 2  lt
+    if
+      push PH_START  call go
+    else
+      push PH_SCAN  call go
+    end
+  end
+  push S_PH  load  set before
+  call busy
+  if
+    call step
+  end
+  push S_PH  load  push PH_ERR  eq
+  if
+    call auto_done  return
+  end
+  // joined (or refused): done
+  get before  push PH_JOIN  eq
+  if
+    push S_PH  load  push PH_PASS  eq
+    if
+      push S_MSG  push M_AUTONO  store
+      push PH_LIST  call go
+    end
+    call auto_done  return
+  end
+  // looked: the saved network in the list?
+  get before  push PH_SCAN  eq  push S_PH  load  push PH_LIST  eq  and
+  if
+    call saved  eqz
+    if
+      call auto_done  return
+    end
+    block loop
+      get i  push S_NN  load  ge  branch 1
+      push NETW  get i  push NW_SZ  mul  add  set e
+      get e  push SAVB  call seq
+      if
+        push SSIDB  push SAVB  push 32  call scopy  drop
+        push SELF  push K_SKEY  push PASSB  push 70  call host_cas10_str  set e
+        push S_PL  get e  store
+        push PH_JOIN  call go
+        return
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push S_MSG  push M_AUTOGONE  store
+    call auto_done
+  end
+end
+
+// ── in the terminal ─────────────────────────────────────────────────
+export func wifi_probe -> i32
+  local r
+  push LOGN  push 0  store
+  call wl_probe  set r
+  call keep
+  push S_PH  push 0  store
+  get r
+end
+
+export func wifi_load -> i32
+  local r
+  push LOGN  push 0  store
+  call wl_start  set r
+  call keep
+  push S_NN  push 0  store
+  push S_PH  push 0  store
+  get r
+end
+
+export func wifi_scan -> i32
+  local r
+  push LOGN  push 0  store
+  call wl_scan  set r
+  call keep
+  get r  push 0  ge
+  if
+    call fetch
+    push PH_LIST  call go
+  end
+  get r
+end
+
+export func wifi_join -> i32
+  param ssid
+  param pass
+  local r
+  push LOGN  push 0  store
+  push SSIDB  get ssid  push 32  call scopy  drop
+  push PASSB  get pass  push 63  call scopy  set r
+  push S_PL  get r  store
+  push SSIDB  push PASSB  call wl_join  set r
+  get r  push 1  eq
+  if
+    call save_net
+  end
+  call pw_clear
+  call keep
+  get r  push 1  eq
+  if
+    push CONNB  push SSIDB  push 32  call scopy  drop
+    call ip_after_join
+  else
+    push CONNB  push 0  store8
+  end
+  get r
+end
+
+// once connected, an address (DHCP) by itself, if the ip module is there
+func ip_after_join
+  push F_IPSTART  call host_providers
+  if
+    call ip_start  drop
+  end
+end
+
+// data log
+//| nothing yet: open the wifi window, or call wifi_load in the terminal
+// end log
+
+// cas10: 1
+// open: 0                              
+// x: 160                               
+// y: 60                                
+// w: 600                               
+// h: 440                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data: log                            
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 0                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// state: 0                             
+// keyboard: 0                          
+// saved_ssid:                          
+// saved_key:                           
+// auto: 1                              
+// background: 0                        

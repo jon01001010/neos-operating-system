@@ -1,0 +1,395 @@
+// name: flow_ops
+// version: 4
+// category: flow
+// description: dataflow op dispatcher — DIVMOD + REG (clocked feedback)
+// public: flow_op_fire flow_op_arity flow_op_outs flow_op_is_reg
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose Round 7/8 op dispatcher: 21 ops including SELECT, DIVMOD, REG
+//
+// extern i32  flow_get_op(i32)
+// extern i32  flow_get_in0(i32)
+// extern i32  flow_get_in1(i32)
+// extern i32  flow_get_in2(i32)
+// extern void flow_set_out(i32, i32)
+// extern void flow_set_out1(i32, i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_ops v4 — adds OP_REG for clocked feedback (cycles, recurrence)
+// ══════════════════════════════════════════════════════════════════════
+//
+// v3 added DIVMOD (multi-output). v4 adds:
+//   20 REG — clocked register. 1 input (next state), 1 output (current state).
+//
+// REG is the primitive that breaks combinational loops. Its out0 is its
+// CURRENT state (visible to downstream this tick). Its in0 is sampled
+// into next-state at tick end (committed before next tick begins).
+//
+// REG's out0 doubles as state storage: it's initialized at node-add time
+// (the const_val passed to flow_add_node becomes initial state) and
+// persists across ticks. The engine's flow_engine_tick() does the sample.
+//
+// flow_op_fire on a REG is a no-op (its out0 is already its state).
+// flow_op_is_reg(op) returns 1 for REG, 0 otherwise — used by the engine
+// to identify nodes that need clock-edge sampling.
+
+const OP_CONST   0
+const OP_ADD     1
+const OP_SUB     2
+const OP_MUL     3
+const OP_PRINT   4
+const OP_DIV     5
+const OP_MOD     6
+const OP_AND     7
+const OP_OR      8
+const OP_XOR     9
+const OP_SHL    10
+const OP_SHR    11
+const OP_EQ     12
+const OP_NE     13
+const OP_LT     14
+const OP_GT     15
+const OP_LE     16
+const OP_GE     17
+const OP_SELECT 18
+const OP_DIVMOD 19
+const OP_REG    20
+
+export func flow_op_arity -> i32
+  param op
+  get op
+  eqz
+  if
+    push 0
+    return
+  end
+  get op
+  push OP_PRINT
+  eq
+  if
+    push 1
+    return
+  end
+  get op
+  push OP_SELECT
+  eq
+  if
+    push 3
+    return
+  end
+  // REG: arity 0 from the engine's perspective — its out0 is its current
+  // state (initialized at construction), so it's always "ready to read."
+  // The engine handles its tick-end input sampling separately.
+  get op
+  push OP_REG
+  eq
+  if
+    push 0
+    return
+  end
+  // All other ops are binary
+  push 2
+end
+
+// How many outputs this op produces (1 or 2).
+export func flow_op_outs -> i32
+  param op
+  get op
+  push OP_DIVMOD
+  eq
+  if
+    push 2
+    return
+  end
+  push 1
+end
+
+// Identifies clocked nodes that participate in tick-end sampling.
+// Only OP_REG today; future clocked ops (latches, FIFOs) would join.
+export func flow_op_is_reg -> i32
+  param op
+  get op
+  push OP_REG
+  eq
+end
+
+export func flow_op_fire
+  param id
+  local op
+  local a
+  local b
+  local c
+  get id
+  call flow_get_op
+  set op
+  get id
+  call flow_get_in0
+  set a
+  get id
+  call flow_get_in1
+  set b
+  get id
+  call flow_get_in2
+  set c
+
+  // CONST
+  get op
+  push OP_CONST
+  eq
+  if
+    get id
+    get a
+    call flow_set_out
+    return
+  end
+
+  // PRINT
+  get op
+  push OP_PRINT
+  eq
+  if
+    get a
+    call host_print
+    get id
+    get a
+    call flow_set_out
+    return
+  end
+
+  // Arithmetic
+  get op
+  push OP_ADD
+  eq
+  if
+    get id
+    get a
+    get b
+    add
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_SUB
+  eq
+  if
+    get id
+    get a
+    get b
+    sub
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_MUL
+  eq
+  if
+    get id
+    get a
+    get b
+    mul
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_DIV
+  eq
+  if
+    get id
+    get a
+    get b
+    div
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_MOD
+  eq
+  if
+    get id
+    get a
+    get b
+    mod
+    call flow_set_out
+    return
+  end
+
+  // ─── DIVMOD — multi-output: out0=quotient, out1=remainder ─────────
+  get op
+  push OP_DIVMOD
+  eq
+  if
+    get id
+    get a
+    get b
+    div
+    call flow_set_out
+    get id
+    get a
+    get b
+    mod
+    call flow_set_out1
+    return
+  end
+
+  // Bitwise
+  get op
+  push OP_AND
+  eq
+  if
+    get id
+    get a
+    get b
+    and
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_OR
+  eq
+  if
+    get id
+    get a
+    get b
+    or
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_XOR
+  eq
+  if
+    get id
+    get a
+    get b
+    xor
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_SHL
+  eq
+  if
+    get id
+    get a
+    get b
+    shl
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_SHR
+  eq
+  if
+    get id
+    get a
+    get b
+    shr
+    call flow_set_out
+    return
+  end
+
+  // Comparisons
+  get op
+  push OP_EQ
+  eq
+  if
+    get id
+    get a
+    get b
+    eq
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_NE
+  eq
+  if
+    get id
+    get a
+    get b
+    ne
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_LT
+  eq
+  if
+    get id
+    get a
+    get b
+    lt
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_GT
+  eq
+  if
+    get id
+    get a
+    get b
+    gt
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_LE
+  eq
+  if
+    get id
+    get a
+    get b
+    le
+    call flow_set_out
+    return
+  end
+  get op
+  push OP_GE
+  eq
+  if
+    get id
+    get a
+    get b
+    ge
+    call flow_set_out
+    return
+  end
+
+  // SELECT
+  get op
+  push OP_SELECT
+  eq
+  if
+    get a
+    eqz
+    if
+      get id
+      get c
+      call flow_set_out
+    else
+      get id
+      get b
+      call flow_set_out
+    end
+    return
+  end
+
+  // REG — fire is a no-op. The output is already the current state,
+  // which was set at node construction (initial value) or by the
+  // engine's tick-end sampling. The engine calls flow_op_fire on REGs
+  // for uniformity, but REG's out0 isn't recomputed; it just persists.
+  get op
+  push OP_REG
+  eq
+  if
+    return
+  end
+end

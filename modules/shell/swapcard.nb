@@ -1,0 +1,164 @@
+// cas9: 1
+// name: swapcard
+// version: 0
+// category: stub
+// description: use every resource there is to run: when memory runs low, the card stands in for RAM until memory is free again
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Use all the resources there are (the person, 2026-12-01: "for the
+//| future. Be able to use all available resources to run. Low mem:
+//| switch to ram disk until mem available.")
+//|
+//| THE IDEA: nothing refuses to run for want of RAM. While memory is
+//| short, the card (the SD on the Pi, the TF card or flash on the watch)
+//| holds what does not fit; when memory is free again, it comes back
+//| into RAM. Every resource is used: RAM first, then the card; all cores
+//| when there is work for them (the Pi's four: kernel8-4core.img).
+//|
+//| WHAT IS THERE ALREADY:
+//|   lazy blocks    a large data block stays in its file on the card and
+//|                  is read in pieces (host_data_read_at): pictures today
+//|   parking        park: 1 modules give up their memory when unused and
+//|                  are built again from their text (ramload)
+//|
+//| STEPS, smallest first:
+//|   1 the loader reads a big module file in pieces, leaving its large
+//|     blocks on the card (today it reads the whole file into RAM first:
+//|     a photo module of several MB does not fit on the watch)
+//|   2 memory pressure known: a free-RAM figure every part can ask, and
+//|     a "memory low" event (a general mechanism, once)
+//|   3 when low: park the least recently used modules first (as today,
+//|     but driven by free memory, not a count)
+//|   4 then card-backed module memory: every NB load and store is
+//|     already bounds-checked (interpreter and native code), so that
+//|     check can become a page lookup: a module's 64 KB pages above what
+//|     fits live in a file on the card, brought in when touched, written
+//|     back when space is needed, all back in RAM when memory is free
+//|     (a kernel/runtime change, a general mechanism; per module or for
+//|     all when low)
+//|   5 all cores used when there is work (four cores again once USB is
+//|     settled: the freeze notes)
+//|
+//| BUILT (2026-12-05, the person: "Ram disk?" ... "Go"):
+//|   1 DONE  big files read lean: card_read_lean (shell_host.c) reads a
+//|           module a piece at a time; a block data_load would leave in
+//|           the file is not copied ("//@lazy FOFF FSPAN LW LAST LINES"
+//|           stands in). The room check counts what was read. Saving
+//|           goes around those blocks (save_lean): same length (footer
+//|           values padded) -> only the parts between written in place
+//|           (fat_write_at, new: unchanged sectors skipped); else built
+//|           in SAVE.TMP piece by piece and copied back. Watch QEMU: a
+//|           4.7 MB photo module (was "no room": 29 MB asked) loads with
+//|           4 KB read, opens, draws; closing saved 1 of 7 sectors.
+//|   2,3     (were there: the watch's free figure, idle parking first)
+//|   4 DONE  SET ASIDE, not pages: measured first, a module's memory is
+//|           small (the desktop 364 KB, every other under 40 KB); what a
+//|           module takes is its built program. So short of room (growth
+//|           past ramload's `keep`), the least recently used idle module
+//|           not called for `aside_after` s (30) has its state (globals
+//|           + memory: nb_program_state_save) written to SWAP/Snnnn.MEM
+//|           and is parked; its next call builds it again and reads the
+//|           state back (nb_program_state_load) instead of running init.
+//|           No memory to read it back: the file stays, it stays parked.
+//|           SWAP emptied at boot. ramload footer swap 1, keep 256,
+//|           aside_after 30. test_memlazy (state out and back, grown
+//|           pages, joined or two pieces, three rounds, refused when not
+//|           its own). Watch QEMU with keep 3600: clock, claudeapi,
+//|           screenfit, wifi, wrap, battery set aside and back, states
+//|           read back every time.
+//| TO DO (2026-12-05, the person: "Todo it"): a big module's CODE left
+//|   on the card when saving. Today save_lean skips only large data
+//|   blocks; a module whose text is large (css.nb 524 KB, translated
+//|   programs) has all of it read back into RAM and the whole file
+//|   written again when only its footer changed (open, a setting). Do:
+//|   text not changed (src_dirty 0) -> the code is a hole like a lazy
+//|   block, only the footer written in place (a few KB of RAM, a sector
+//|   or two); the watch could then save such a module at all.
+//| LEFT: one module larger than RAM (its pages on the card: the bounds
+//|   check as a page lookup); all four cores (5).
+//|
+//| COSTS to weigh when built: the card is ~100-1000x slower than RAM
+//| (the watch's card: 1 bit at 20 MHz, ~2.5 MB/s, ~25 ms a 64 KB page),
+//| fine for data read once, slow for memory a program keeps changing;
+//| writes wear the card (pages written back only when changed, and only
+//| while memory is short). The Pi (1 GB, NEos ~45 MB) rarely needs it;
+//| small boards and big programs (a JS engine, large pages) do.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: left: save big code around it, a module bigger than RAM, 4 cores

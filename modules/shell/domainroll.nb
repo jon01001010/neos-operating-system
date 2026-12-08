@@ -1,0 +1,111 @@
+// cas9: 1
+// name: domainroll
+// version: 0
+// category: stub
+// description: domain lifetimes: a fresh number for every new domain, never reused, wiped everywhere when it leaves
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Domain lifetimes
+//| Reworked 2026-11-27 (was: change the system number every so
+//| often). Still to decide.
+//|
+//| Changing the system number itself adds nothing: no module ever
+//| holds it, the kernel decides who is system from its own memory.
+//| What must change is every other domain, each time one is made:
+//| with temporary modules (conntemp) domains come and go all the
+//| time, and NEos is meant to run for months.
+//|
+//| Found in kernel/kernel.c:
+//| - pick_domain only avoids numbers a loaded module uses now: a
+//|   number whose module left can be picked again
+//| - nothing wipes a domain from the share lists when it leaves:
+//|   a number that comes back inherits the old one's shares
+//| - a function is shared with at most 8 domains (K_SHARE_MAX):
+//|   the lists fill with dead domains and sharing then fails
+//|
+//| 1 a new domain number is never one used before in this run: a
+//|   counter mixed in (still not guessable), not random-and-check
+//| 2 when a domain's last module leaves, the kernel wipes that
+//|   number from every share list; it never comes back
+//| 3 the system number stays as it is (made at boot)
+//| 4 test in make check: make and drop many domains; no number
+//|   repeats, share lists stay empty, a new one gets nothing old
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Domain lifetimes: fresh numbers, never reused, wiped when they leave

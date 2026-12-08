@@ -1,0 +1,689 @@
+// cas9: 1
+// name: hash
+// version: 1
+// category: data
+// description: FNV-1a string hash and hash map
+// format: nb
+// decoder: kernel
+// public: hash_str hash_i32 map_new map_set map_get map_has map_del map_count map_clear
+// memory: 2
+// init: hash_init
+// host:
+
+const MAP_TBL 64
+const MAP_ENTRY 16
+const MAP_DATA 4096
+const BUCKET 12
+const MAX_MAP 32
+
+export func hash_init
+  push 0
+  push 0
+  store
+  push 4
+  push MAP_DATA
+  store
+end
+
+// FNV-1a hash of null-terminated string
+export func hash_str -> i32
+  param addr
+  local h
+  local ch
+  push 2166136261
+  set h
+  block
+  loop
+    get addr
+    load8
+    set ch
+    get ch
+    eqz
+    branch 1
+    get h
+    get ch
+    xor
+    set h
+    get h
+    push 16777619
+    mul
+    set h
+    get addr
+    push 1
+    add
+    set addr
+    jump 0
+  end
+  end
+  get h
+  push 2147483647
+  and
+end
+
+// Hash an i32 key
+export func hash_i32 -> i32
+  param key
+  local h
+  get key
+  set h
+  get h
+  push 2654435769
+  add
+  set h
+  get h
+  get h
+  push 16
+  shr_u
+  xor
+  set h
+  get h
+  push 2246822507
+  mul
+  set h
+  get h
+  get h
+  push 13
+  shr_u
+  xor
+  set h
+  get h
+  push 3266489909
+  mul
+  set h
+  get h
+  get h
+  push 16
+  shr_u
+  xor
+  set h
+  get h
+  push 2147483647
+  and
+end
+
+func _mentry -> i32
+  param id
+  push MAP_TBL
+  get id
+  push MAP_ENTRY
+  mul
+  add
+end
+
+func _bucket -> i32
+  param data_off
+  param slot
+  get data_off
+  get slot
+  push BUCKET
+  mul
+  add
+end
+
+export func map_new -> i32
+  param cap
+  local id
+  local entry
+  local doff
+  local i
+  push 0
+  load
+  set id
+  get id
+  push MAX_MAP
+  ge
+  if
+    push -1
+    return
+  end
+  get id
+  call _mentry
+  set entry
+  push 4
+  load
+  set doff
+  get entry
+  get doff
+  store
+  get entry
+  push 4
+  add
+  get cap
+  store
+  get entry
+  push 8
+  add
+  push 0
+  store
+  push 0
+  set i
+  block
+  loop
+    get i
+    get cap
+    ge
+    branch 1
+    get doff
+    get i
+    push BUCKET
+    mul
+    add
+    push 8
+    add
+    push 0
+    store
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  push 4
+  get doff
+  get cap
+  push BUCKET
+  mul
+  add
+  store
+  push 0
+  get id
+  push 1
+  add
+  store
+  get id
+end
+
+// map_set: open addressing linear probe
+export func map_set
+  param id
+  param key
+  param val
+  local entry
+  local doff
+  local cap
+  local slot
+  local baddr
+  local probes
+  local done
+  get id
+  call _mentry
+  set entry
+  get entry
+  load
+  set doff
+  get entry
+  push 4
+  add
+  load
+  set cap
+  get key
+  push 2147483647
+  and
+  get cap
+  mod
+  set slot
+  push 0
+  set probes
+  push 0
+  set done
+  block
+  loop
+    get probes
+    get cap
+    ge
+    branch 1
+    get done
+    branch 1
+    get doff
+    get slot
+    call _bucket
+    set baddr
+    get baddr
+    push 8
+    add
+    load
+    eqz
+    if
+      get baddr
+      get key
+      store
+      get baddr
+      push 4
+      add
+      get val
+      store
+      get baddr
+      push 8
+      add
+      push 1
+      store
+      get entry
+      push 8
+      add
+      get entry
+      push 8
+      add
+      load
+      push 1
+      add
+      store
+      push 1
+      set done
+    else
+      get baddr
+      load
+      get key
+      eq
+      if
+        get baddr
+        push 4
+        add
+        get val
+        store
+        push 1
+        set done
+      else
+        get slot
+        push 1
+        add
+        get cap
+        mod
+        set slot
+        get probes
+        push 1
+        add
+        set probes
+      end
+    end
+    jump 0
+  end
+  end
+end
+
+// map_get: returns value or 0
+export func map_get -> i32
+  param id
+  param key
+  local entry
+  local doff
+  local cap
+  local slot
+  local baddr
+  local probes
+  local result
+  local done
+  push 0
+  set result
+  push 0
+  set done
+  get id
+  call _mentry
+  set entry
+  get entry
+  load
+  set doff
+  get entry
+  push 4
+  add
+  load
+  set cap
+  get key
+  push 2147483647
+  and
+  get cap
+  mod
+  set slot
+  push 0
+  set probes
+  block
+  loop
+    get probes
+    get cap
+    ge
+    branch 1
+    get done
+    branch 1
+    get doff
+    get slot
+    call _bucket
+    set baddr
+    get baddr
+    push 8
+    add
+    load
+    eqz
+    if
+      push 1
+      set done
+    else
+      get baddr
+      load
+      get key
+      eq
+      if
+        get baddr
+        push 4
+        add
+        load
+        set result
+        push 1
+        set done
+      else
+        get slot
+        push 1
+        add
+        get cap
+        mod
+        set slot
+        get probes
+        push 1
+        add
+        set probes
+      end
+    end
+    jump 0
+  end
+  end
+  get result
+end
+
+// map_has: returns 1 or 0
+export func map_has -> i32
+  param id
+  param key
+  local entry
+  local doff
+  local cap
+  local slot
+  local baddr
+  local probes
+  local result
+  local done
+  push 0
+  set result
+  push 0
+  set done
+  get id
+  call _mentry
+  set entry
+  get entry
+  load
+  set doff
+  get entry
+  push 4
+  add
+  load
+  set cap
+  get key
+  push 2147483647
+  and
+  get cap
+  mod
+  set slot
+  push 0
+  set probes
+  block
+  loop
+    get probes
+    get cap
+    ge
+    branch 1
+    get done
+    branch 1
+    get doff
+    get slot
+    call _bucket
+    set baddr
+    get baddr
+    push 8
+    add
+    load
+    eqz
+    if
+      push 1
+      set done
+    else
+      get baddr
+      load
+      get key
+      eq
+      if
+        push 1
+        set result
+        push 1
+        set done
+      else
+        get slot
+        push 1
+        add
+        get cap
+        mod
+        set slot
+        get probes
+        push 1
+        add
+        set probes
+      end
+    end
+    jump 0
+  end
+  end
+  get result
+end
+
+// map_del: mark bucket empty
+export func map_del
+  param id
+  param key
+  local entry
+  local doff
+  local cap
+  local slot
+  local baddr
+  local probes
+  local done
+  push 0
+  set done
+  get id
+  call _mentry
+  set entry
+  get entry
+  load
+  set doff
+  get entry
+  push 4
+  add
+  load
+  set cap
+  get key
+  push 2147483647
+  and
+  get cap
+  mod
+  set slot
+  push 0
+  set probes
+  block
+  loop
+    get probes
+    get cap
+    ge
+    branch 1
+    get done
+    branch 1
+    get doff
+    get slot
+    call _bucket
+    set baddr
+    get baddr
+    push 8
+    add
+    load
+    eqz
+    if
+      push 1
+      set done
+    else
+      get baddr
+      load
+      get key
+      eq
+      if
+        get baddr
+        push 8
+        add
+        push 0
+        store
+        get entry
+        push 8
+        add
+        get entry
+        push 8
+        add
+        load
+        push 1
+        sub
+        store
+        push 1
+        set done
+      else
+        get slot
+        push 1
+        add
+        get cap
+        mod
+        set slot
+        get probes
+        push 1
+        add
+        set probes
+      end
+    end
+    jump 0
+  end
+  end
+end
+
+export func map_count -> i32
+  param id
+  get id
+  call _mentry
+  push 8
+  add
+  load
+end
+
+export func map_clear
+  param id
+  local entry
+  local doff
+  local cap
+  local i
+  get id
+  call _mentry
+  set entry
+  get entry
+  load
+  set doff
+  get entry
+  push 4
+  add
+  load
+  set cap
+  push 0
+  set i
+  block
+  loop
+    get i
+    get cap
+    ge
+    branch 1
+    get doff
+    get i
+    push BUCKET
+    mul
+    add
+    push 8
+    add
+    push 0
+    store
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get entry
+  push 8
+  add
+  push 0
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

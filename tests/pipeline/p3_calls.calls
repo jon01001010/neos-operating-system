@@ -1,0 +1,8 @@
+i sumsq 3 4
+i fact 1
+i fact 5
+i fact 10
+i udiv -1 3
+i udiv 100 0
+i gcd 1071 462
+i gcd 17 5

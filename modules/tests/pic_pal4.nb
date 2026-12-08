@@ -1,0 +1,130 @@
+// cas9: 1
+// name: pic_pal4
+// version: 1
+// category: picture
+// description: test picture: 4-bit palette with transparency
+// format: png
+// decoder: png
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A picture. This file has no code: the data block `image` is a PNG
+// file (20x14, palette, 4 bits, 216 bytes) written as hexadecimal text, and
+// the header names the module that decodes and draws it. Made by
+// tools/png2nb.py.
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000000140000000e0403000000ddea21
+//| c300000030504c544500ff0011ee3522dd6a33cc9f44bbd455aa0966993e7788
+//| 738877a89966ddaa5512bb4447cc337cdd22b1ee11e6ff001b85a437c2000000
+//| 0474524e53003c78b4b508fe05000000534944415478da636010543276094d2b
+//| ef98c9c82008034cc670c02cc509032cc670050c200dab769fb9fbee3fe34c88
+//| 1023501b031c303728292909cd9a05245910a20cffe1d631fe6784dba68cb04d
+//| 106e1b00e59718cee6d034bc0000000049454e44ae426082
+// end image
+
+// data expect
+//| 00ff000000ff000011ee353c11ee353c22dd6a7822dd6a7833cc9fb433cc9fb4
+//| 44bbd4ff44bbd4ff55aa09ff55aa09ff66993eff66993eff778873ff778873ff
+//| 8877a8ff8877a8ff9966ddff9966ddff00ff000000ff000011ee353c11ee353c
+//| 22dd6a7822dd6a7833cc9fb433cc9fb444bbd4ff44bbd4ff55aa09ff55aa09ff
+//| 66993eff66993eff778873ff778873ff8877a8ff8877a8ff9966ddff9966ddff
+//| 33cc9fb433cc9fb444bbd4ff44bbd4ff55aa09ff55aa09ff66993eff66993eff
+//| 778873ff778873ff8877a8ff8877a8ff9966ddff9966ddffaa5512ffaa5512ff
+//| bb4447ffbb4447ffcc337cffcc337cff33cc9fb433cc9fb444bbd4ff44bbd4ff
+//| 55aa09ff55aa09ff66993eff66993eff778873ff778873ff8877a8ff8877a8ff
+//| 9966ddff9966ddffaa5512ffaa5512ffbb4447ffbb4447ffcc337cffcc337cff
+//| 66993eff66993eff778873ff778873ff8877a8ff8877a8ff9966ddff9966ddff
+//| aa5512ffaa5512ffbb4447ffbb4447ffcc337cffcc337cffdd22b1ffdd22b1ff
+//| ee11e6ffee11e6ffff001bffff001bff66993eff66993eff778873ff778873ff
+//| 8877a8ff8877a8ff9966ddff9966ddffaa5512ffaa5512ffbb4447ffbb4447ff
+//| cc337cffcc337cffdd22b1ffdd22b1ffee11e6ffee11e6ffff001bffff001bff
+//| 9966ddff9966ddffaa5512ffaa5512ffbb4447ffbb4447ffcc337cffcc337cff
+//| dd22b1ffdd22b1ffee11e6ffee11e6ffff001bffff001bff00ff000000ff0000
+//| 11ee353c11ee353c22dd6a7822dd6a789966ddff9966ddffaa5512ffaa5512ff
+//| bb4447ffbb4447ffcc337cffcc337cffdd22b1ffdd22b1ffee11e6ffee11e6ff
+//| ff001bffff001bff00ff000000ff000011ee353c11ee353c22dd6a7822dd6a78
+//| cc337cffcc337cffdd22b1ffdd22b1ffee11e6ffee11e6ffff001bffff001bff
+//| 00ff000000ff000011ee353c11ee353c22dd6a7822dd6a7833cc9fb433cc9fb4
+//| 44bbd4ff44bbd4ff55aa09ff55aa09ffcc337cffcc337cffdd22b1ffdd22b1ff
+//| ee11e6ffee11e6ffff001bffff001bff00ff000000ff000011ee353c11ee353c
+//| 22dd6a7822dd6a7833cc9fb433cc9fb444bbd4ff44bbd4ff55aa09ff55aa09ff
+//| ff001bffff001bff00ff000000ff000011ee353c11ee353c22dd6a7822dd6a78
+//| 33cc9fb433cc9fb444bbd4ff44bbd4ff55aa09ff55aa09ff66993eff66993eff
+//| 778873ff778873ff8877a8ff8877a8ffff001bffff001bff00ff000000ff0000
+//| 11ee353c11ee353c22dd6a7822dd6a7833cc9fb433cc9fb444bbd4ff44bbd4ff
+//| 55aa09ff55aa09ff66993eff66993eff778873ff778873ff8877a8ff8877a8ff
+//| 22dd6a7822dd6a7833cc9fb433cc9fb444bbd4ff44bbd4ff55aa09ff55aa09ff
+//| 66993eff66993eff778873ff778873ff8877a8ff8877a8ff9966ddff9966ddff
+//| aa5512ffaa5512ffbb4447ffbb4447ff22dd6a7822dd6a7833cc9fb433cc9fb4
+//| 44bbd4ff44bbd4ff55aa09ff55aa09ff66993eff66993eff778873ff778873ff
+//| 8877a8ff8877a8ff9966ddff9966ddffaa5512ffaa5512ffbb4447ffbb4447ff
+// end expect
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 204                               
+// h: 174                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: image expect                   
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

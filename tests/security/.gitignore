@@ -1,0 +1,5 @@
+# built by the harness scripts, and what fuzz campaigns dump: not kept
+*/bin/
+*/build/
+nb/found/
+nb/crashes/crash_seed*.nb

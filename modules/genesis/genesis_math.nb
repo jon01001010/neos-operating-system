@@ -1,0 +1,346 @@
+// cas9: 1
+// name: math
+// version: 2
+// category: math
+// description: trig sqrt abs clamp lerp
+// format: nb
+// decoder: kernel
+// public: sin_f cos_f sqrt_f abs_i clamp_i lerp_f
+// memory: 1
+// init:
+// host:
+
+// sin with range reduction to [-pi,pi]
+export func sin_f -> f32
+  param x f32
+  local x2 f32
+  local x3 f32
+  local x5 f32
+  local x7 f32
+  local x9 f32
+  // GUARD #3: NaN/huge-input check. NaN fails BOTH fge and fle, which
+  //          would cause the range-reduction loops below to never exit.
+  //          Also bound |x| <= 1e6 so range reduction terminates quickly.
+  get x
+  pushf -1000000.0
+  fge
+  get x
+  pushf 1000000.0
+  fle
+  and
+  eqz
+  if
+    pushf 0.0
+    return
+  end
+  // range reduce: while x > pi, x -= 2pi; while x < -pi, x += 2pi
+  block
+  loop
+    get x
+    pushf 3.14159265
+    fle
+    branch 1
+    get x
+    pushf 6.28318530
+    fsub
+    set x
+    jump 0
+  end
+  end
+  block
+  loop
+    get x
+    pushf -3.14159265
+    fge
+    branch 1
+    get x
+    pushf 6.28318530
+    fadd
+    set x
+    jump 0
+  end
+  end
+  // Taylor: x - x^3/6 + x^5/120 - x^7/5040 + x^9/362880
+  get x
+  get x
+  fmul
+  set x2
+  get x
+  get x2
+  fmul
+  set x3
+  get x3
+  get x2
+  fmul
+  set x5
+  get x5
+  get x2
+  fmul
+  set x7
+  get x7
+  get x2
+  fmul
+  set x9
+  get x
+  get x3
+  pushf 6.0
+  fdiv
+  fsub
+  get x5
+  pushf 120.0
+  fdiv
+  fadd
+  get x7
+  pushf 5040.0
+  fdiv
+  fsub
+  get x9
+  pushf 362880.0
+  fdiv
+  fadd
+end
+
+// cos with range reduction
+export func cos_f -> f32
+  param x f32
+  local x2 f32
+  local x4 f32
+  local x6 f32
+  local x8 f32
+  // GUARD #3: NaN/huge-input check. See sin_f for rationale.
+  get x
+  pushf -1000000.0
+  fge
+  get x
+  pushf 1000000.0
+  fle
+  and
+  eqz
+  if
+    pushf 1.0
+    return
+  end
+  // range reduce
+  block
+  loop
+    get x
+    pushf 3.14159265
+    fle
+    branch 1
+    get x
+    pushf 6.28318530
+    fsub
+    set x
+    jump 0
+  end
+  end
+  block
+  loop
+    get x
+    pushf -3.14159265
+    fge
+    branch 1
+    get x
+    pushf 6.28318530
+    fadd
+    set x
+    jump 0
+  end
+  end
+  // Taylor: 1 - x^2/2 + x^4/24 - x^6/720 + x^8/40320
+  get x
+  get x
+  fmul
+  set x2
+  get x2
+  get x2
+  fmul
+  set x4
+  get x4
+  get x2
+  fmul
+  set x6
+  get x6
+  get x2
+  fmul
+  set x8
+  pushf 1.0
+  get x2
+  pushf 2.0
+  fdiv
+  fsub
+  get x4
+  pushf 24.0
+  fdiv
+  fadd
+  get x6
+  pushf 720.0
+  fdiv
+  fsub
+  get x8
+  pushf 40320.0
+  fdiv
+  fadd
+end
+
+export func sqrt_f -> f32
+  param x f32
+  local g f32
+  local i
+  get x
+  pushf 0.0
+  fle
+  if
+    pushf 0.0
+    return
+  end
+  get x
+  pushf 2.0
+  fdiv
+  set g
+  get g
+  pushf 0.5
+  flt
+  if
+    pushf 1.0
+    set g
+  end
+  push 0
+  set i
+  block
+  loop
+    get i
+    push 10
+    ge
+    branch 1
+    get g
+    get x
+    get g
+    fdiv
+    fadd
+    pushf 2.0
+    fdiv
+    set g
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  get g
+end
+
+export func abs_i -> i32
+  param x
+  get x
+  push 0
+  lt
+  if
+    push 0
+    get x
+    sub
+    return
+  end
+  get x
+end
+
+export func clamp_i -> i32
+  param x
+  param lo
+  param hi
+  get x
+  get lo
+  lt
+  if
+    get lo
+    return
+  end
+  get x
+  get hi
+  gt
+  if
+    get hi
+    return
+  end
+  get x
+end
+
+export func lerp_f -> f32
+  param a f32
+  param b f32
+  param t f32
+  get b
+  get a
+  fsub
+  get t
+  fmul
+  get a
+  fadd
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

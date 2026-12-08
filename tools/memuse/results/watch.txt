@@ -1,0 +1,226 @@
+[mem] before the shell: free internal 250 KB, PSRAM 7304 KB, largest PSRAM block 7296 KB
+[mem] the shell made: free internal 250 KB, PSRAM 6358 KB, largest PSRAM block 6272 KB
+[native] desktop: interpreted (no native compiler for this chip)
+[native] taskbar: interpreted (no native compiler for this chip)
+[native] wallpaper: interpreted (no native compiler for this chip)
+[native] icon: interpreted (no native compiler for this chip)
+[native] frame: interpreted (no native compiler for this chip)
+[native] scroller: interpreted (no native compiler for this chip)
+[native] folder: interpreted (no native compiler for this chip)
+[native] launcher: interpreted (no native compiler for this chip)
+[native] winedit: interpreted (no native compiler for this chip)
+[native] screenfit: interpreted (no native compiler for this chip)
+[native] keyboard: interpreted (no native compiler for this chip)
+[native] button: interpreted (no native compiler for this chip)
+[native] field: interpreted (no native compiler for this chip)
+[native] list: interpreted (no native compiler for this chip)
+[native] confirm: interpreted (no native compiler for this chip)
+[native] battery: interpreted (no native compiler for this chip)
+[native] power: interpreted (no native compiler for this chip)
+[native] timer: interpreted (no native compiler for this chip)
+[native] cas10: interpreted (no native compiler for this chip)
+[native] opcode: interpreted (no native compiler for this chip)
+[native] crypto: interpreted (no native compiler for this chip)
+[native] filetypes: interpreted (no native compiler for this chip)
+[native] wrap: interpreted (no native compiler for this chip)
+[native] jpeg: interpreted (no native compiler for this chip)
+[native] png: interpreted (no native compiler for this chip)
+[native] http: interpreted (no native compiler for this chip)
+[native] claudeapi: interpreted (no native compiler for this chip)
+[native] agentdo: interpreted (no native compiler for this chip)
+[native] notes: interpreted (no native compiler for this chip)
+[native] bargraph: interpreted (no native compiler for this chip)
+[native] clock: interpreted (no native compiler for this chip)
+[native] calc: interpreted (no native compiler for this chip)
+[native] paint: interpreted (no native compiler for this chip)
+[native] chat: interpreted (no native compiler for this chip)
+[native] sysinfo: interpreted (no native compiler for this chip)
+[native] paste: interpreted (no native compiler for this chip)
+[native] face_rings: interpreted (no native compiler for this chip)
+[native] sdinspect: interpreted (no native compiler for this chip)
+[native] face_analog: interpreted (no native compiler for this chip)
+[native] face_digital: interpreted (no native compiler for this chip)
+[native] receive: interpreted (no native compiler for this chip)
+[native] settings: interpreted (no native compiler for this chip)
+[native] wifi: interpreted (no native compiler for this chip)
+[native] ide: interpreted (no native compiler for this chip)
+[native] example_bouncing: interpreted (no native compiler for this chip)
+[native] example_matrix_rain: interpreted (no native compiler for this chip)
+[native] example_starfield: interpreted (no native compiler for this chip)
+[native] example_analog_clock: interpreted (no native compiler for this chip)
+[native] example_fireworks: interpreted (no native compiler for this chip)
+[native] example_game_of_life: interpreted (no native compiler for this chip)
+[native] example_snake: interpreted (no native compiler for this chip)
+[native] example_lava_lamp: interpreted (no native compiler for this chip)
+[native] agentinfo: interpreted (no native compiler for this chip)
+[modules] 53 loaded, 0 not (the SD inspector lists why); [mem] they took 4038 KB (free internal 245 KB, PSRAM 2314 KB)
+[mem] modules loaded: free internal 245 KB, PSRAM 2314 KB, largest PSRAM block 2048 KB
+[mem] ready: free internal 245 KB, PSRAM 2294 KB, largest PSRAM block 2048 KB
+[native] faces: interpreted (no native compiler for this chip)
+[native] examples: interpreted (no native compiler for this chip)
+[mt] begin boot (entry 11456 bytes, 55 modules)
+[mt] desktop service 6 6 6 348168 7 1 0 0 151364 0 113 0 0
+[mt] taskbar service 1 1 1 417 1 1 1 0 34268 0 124 0 0
+[mt] wallpaper service 1 1 1 517 1 1 0 0 7732 0 57 0 0
+[mt] icon service 1 1 1 0 0 1 0 0 17527 0 110 0 0
+[mt] frame service 1 1 1 34657 1 1 1 0 37784 0 107 0 0
+[mt] scroller service 1 1 1 1141 1 1 1 0 33791 0 449 0 0
+[mt] folder service 1 1 1 8445 2 1 0 0 21276 0 156 0 0
+[mt] launcher service 1 1 1 0 0 1 0 0 15008 0 125 0 0
+[mt] winedit service 2 2 2 0 0 1 0 0 117439 0 107 0 0
+[mt] screenfit service 1 1 1 6446 2 1 0 0 16965 4815 61 0 0
+[mt] keyboard service 1 1 1 0 0 1 0 0 13665 0 55 0 0
+[mt] button service 1 1 1 0 0 1 1 0 8534 0 65 0 0
+[mt] field service 1 0 1 0 0 1 0 0 2999 0 43 1 0
+[mt] list service 1 0 1 0 0 1 0 0 1820 0 26 1 0
+[mt] confirm service 1 0 1 0 0 1 0 0 1982 0 66 1 0
+[mt] battery service 1 1 1 0 0 1 0 0 6329 0 36 0 0
+[mt] power service 1 1 1 67 1 1 0 0 6238 0 46 0 0
+[mt] timer library 1 0 1 0 0 0 0 0 379 0 57 1 0
+[mt] cas10 service 1 1 1 0 0 1 0 0 13866 868 89 0 0
+[mt] opcode library 4 0 4 0 0 1 0 0 7302 0 108 1 0
+[mt] crypto service 1 0 1 0 0 1 0 0 1459 0 109 1 0
+[mt] filetypes service 1 0 1 0 0 1 0 0 1121 0 21 1 0
+[mt] wrap service 1 1 1 0 0 1 0 0 16082 0 42 0 0
+[mt] jpeg service 2 0 2 0 0 1 0 0 5174 0 64 1 0
+[mt] png service 1 0 1 0 0 1 0 0 5934 0 87 1 0
+[mt] http service 1 0 1 0 0 1 0 0 4475 0 252 1 0
+[mt] claudeapi service 3 3 3 0 0 1 0 0 66391 6472 194 0 0
+[mt] agentdo service 5 0 5 0 0 1 0 0 2511 0 14 1 0
+[mt] notes app 1 0 1 0 0 0 0 0 3166 59 0 1 0
+[mt] bargraph app 1 0 1 0 0 1 0 0 574 0 12 1 0
+[mt] clock system 1 1 1 0 0 1 0 0 7972 0 80 0 0
+[mt] calc app 1 0 1 0 0 1 0 0 818 0 41 1 0
+[mt] paint app 1 0 1 0 0 1 0 0 1204 0 30 1 0
+[mt] chat app 1 0 1 0 0 1 0 0 2066 0 58 1 0
+[mt] sysinfo system 1 0 1 0 0 1 0 0 1805 0 17 1 0
+[mt] paste app 1 0 1 0 0 1 0 0 2399 0 60 1 0
+[mt] face_rings face 2 0 2 0 0 0 0 0 1807 0 138 1 0
+[mt] sdinspect app 1 0 1 0 0 1 0 0 2710 0 57 1 0
+[mt] face_analog face 2 0 2 0 0 0 0 0 1722 0 165 1 0
+[mt] face_digital face 2 2 2 6979 2 1 0 0 16289 4982 238 0 1
+[mt] receive app 2 0 2 0 0 1 0 0 4023 0 51 1 0
+[mt] settings system 1 0 1 0 0 1 0 0 2933 0 54 1 0
+[mt] wifi device 1 1 1 0 0 1 0 0 31138 69 162 0 0
+[mt] ide system 2 0 2 0 0 1 0 0 3394 0 298 1 0
+[mt] example_bouncing example 2 0 2 0 0 0 0 0 1242 0 117 1 0
+[mt] example_matrix_rain example 2 0 2 0 0 0 0 0 1314 0 129 1 0
+[mt] example_starfield example 2 0 2 0 0 0 0 0 1399 0 153 1 0
+[mt] example_analog_clock example 2 0 2 0 0 0 0 0 1371 0 167 1 0
+[mt] example_fireworks example 2 0 2 0 0 0 0 0 1363 0 176 1 0
+[mt] example_game_of_life example 2 0 2 0 0 0 0 0 1345 0 200 1 0
+[mt] example_snake example 2 0 2 0 0 0 0 0 1310 0 134 1 0
+[mt] example_lava_lamp example 2 0 2 0 0 0 0 0 1406 0 121 1 0
+[mt] agentinfo data 1 0 1 0 0 0 0 0 101800 92969 0 1 0
+[mt] faces folder 1 0 1 0 0 0 0 0 248 0 0 1 0
+[mt] examples folder 1 0 1 0 0 0 0 0 254 0 0 1 0
+[mt] end boot
+[mt] open notes -> 28
+[mt] close notes -> 1
+[mt] open bargraph -> 29
+[mt] close bargraph -> 1
+[mt] open clock -> 30
+[mt] close clock -> 1
+[mt] open calc -> 31
+[mt] close calc -> 1
+[mt] open paint -> 32
+[mt] close paint -> 1
+[mt] open chat -> 33
+[mt] close chat -> 1
+[mt] open sysinfo -> 34
+[mt] close sysinfo -> 1
+[mt] open paste -> 35
+[mt] close paste -> 1
+[mt] open face_rings -> 36
+[mt] close face_rings -> 1
+[mt] open sdinspect -> 37
+[mt] close sdinspect -> 1
+[mt] open face_analog -> 38
+[mt] close face_analog -> 1
+[mt] open face_digital -> 39
+[mt] close face_digital -> 1
+[mt] open receive -> 40
+[mt] close receive -> 1
+[mt] open settings -> 41
+[mt] close settings -> 1
+[mt] open wifi -> 42
+[mt] close wifi -> 1
+[mt] open ide -> 43
+[mt] close ide -> 1
+[mt] open example_bouncing -> 44
+[mt] close example_bouncing -> 1
+[mt] open example_matrix_rain -> 45
+[mt] close example_matrix_rain -> 1
+[mt] open example_starfield -> 46
+[mt] close example_starfield -> 1
+[mt] open example_analog_clock -> 47
+[mt] close example_analog_clock -> 1
+[mt] open example_fireworks -> 48
+[mt] close example_fireworks -> 1
+[mt] open example_game_of_life -> 49
+[mt] close example_game_of_life -> 1
+[mt] open example_snake -> 50
+[mt] close example_snake -> 1
+[mt] open example_lava_lamp -> 51
+[mt] close example_lava_lamp -> 1
+[mt] open faces -> 53
+[mt] close faces -> 1
+[mt] open examples -> 54
+[mt] close examples -> 1
+[mt] begin tour (entry 11456 bytes, 55 modules)
+[mt] desktop service 6 6 6 348168 9 1 1 0 151364 0 113 0 0
+[mt] taskbar service 1 1 1 417 1 1 1 0 34268 0 124 0 0
+[mt] wallpaper service 1 1 1 517 1 1 0 0 7732 0 57 0 0
+[mt] icon service 1 1 1 193 1 1 1 0 17527 0 110 0 0
+[mt] frame service 1 1 1 36129 1 1 2 0 37784 0 107 0 0
+[mt] scroller service 1 1 1 3697 1 1 1 0 33791 0 449 0 0
+[mt] folder service 1 1 1 8445 2 1 1 0 21276 0 156 0 0
+[mt] launcher service 1 1 1 0 0 1 0 0 15008 0 125 0 0
+[mt] winedit service 2 2 2 50560 6 2 1 0 117439 0 107 0 0
+[mt] screenfit service 1 1 1 6446 2 1 0 0 16965 4815 61 0 0
+[mt] keyboard service 1 1 1 0 0 1 0 0 13665 0 55 0 0
+[mt] button service 1 1 1 0 0 1 1 0 8534 0 65 0 0
+[mt] field service 1 1 1 0 0 1 3 0 9768 0 43 0 1
+[mt] list service 1 1 1 0 0 1 0 0 3427 0 26 0 1
+[mt] confirm service 1 0 1 0 0 1 0 0 1982 0 66 1 0
+[mt] battery service 1 1 1 0 0 1 0 0 6329 0 36 0 0
+[mt] power service 1 1 1 67 1 1 0 0 6238 0 46 0 0
+[mt] timer library 1 0 1 0 0 0 0 0 379 0 57 1 0
+[mt] cas10 service 1 1 1 0 0 1 0 0 13866 868 89 0 0
+[mt] opcode library 4 0 4 0 0 1 0 0 7302 0 108 1 0
+[mt] crypto service 1 0 1 0 0 1 0 0 1459 0 109 1 0
+[mt] filetypes service 1 0 1 0 0 1 0 0 1121 0 21 1 0
+[mt] wrap service 1 1 1 0 0 1 0 0 16082 0 42 0 0
+[mt] jpeg service 2 0 2 0 0 1 0 0 5174 0 64 1 0
+[mt] png service 1 0 1 0 0 1 0 0 5934 0 87 1 0
+[mt] http service 1 0 1 0 0 1 0 0 4475 0 252 1 0
+[mt] claudeapi service 3 3 3 0 0 1 0 0 66391 6472 194 0 0
+[mt] agentdo service 5 0 5 0 0 1 0 0 2511 0 14 1 0
+[mt] notes app 1 0 1 0 0 0 0 0 3166 60 0 1 0
+[mt] bargraph app 1 0 1 1067 1 1 0 0 574 42 12 1 1
+[mt] clock system 1 1 1 1032 1 1 0 0 7972 9 80 0 0
+[mt] calc app 1 0 1 2085 1 1 0 0 818 38 41 1 1
+[mt] paint app 1 0 1 1551 1 1 0 0 1204 0 30 1 1
+[mt] chat app 1 1 1 20511 2 1 0 0 10819 32 58 0 1
+[mt] sysinfo system 1 0 1 4292 2 1 0 0 1805 197 17 1 1
+[mt] paste app 1 1 1 16544 2 1 0 0 14663 146 60 0 1
+[mt] face_rings face 2 0 2 5139 2 0 0 0 1807 0 138 1 1
+[mt] sdinspect app 1 0 1 13418 2 1 0 0 2710 107 57 1 1
+[mt] face_analog face 2 0 2 4174 2 0 0 0 1722 0 165 1 1
+[mt] face_digital face 2 0 2 6979 2 1 0 0 1626 0 238 1 1
+[mt] receive app 2 0 2 8538 2 1 0 0 4023 91 51 1 1
+[mt] settings system 1 0 1 4376 2 1 0 0 2933 695 54 1 1
+[mt] wifi device 1 1 1 12673 3 1 0 0 31138 189 162 0 0
+[mt] ide system 2 0 2 60265 4 1 0 0 3394 2531 298 1 1
+[mt] example_bouncing example 2 0 2 5315 2 0 0 0 1242 0 117 1 1
+[mt] example_matrix_rain example 2 0 2 4709 2 0 0 0 1314 0 129 1 1
+[mt] example_starfield example 2 0 2 5910 2 0 0 0 1399 0 153 1 1
+[mt] example_analog_clock example 2 0 2 4115 1 0 0 0 1371 0 167 1 1
+[mt] example_fireworks example 2 0 2 12110 3 0 0 0 1363 0 176 1 1
+[mt] example_game_of_life example 2 0 2 25335 4 0 0 0 1345 0 200 1 1
+[mt] example_snake example 2 0 2 7395 2 0 0 0 1310 0 134 1 1
+[mt] example_lava_lamp example 2 0 2 4519 2 0 0 0 1406 0 121 1 1
+[mt] agentinfo data 1 0 1 0 0 0 0 0 101800 92969 0 1 0
+[mt] faces folder 1 0 1 0 0 0 0 0 248 0 0 1 0
+[mt] examples folder 1 0 1 0 0 0 0 0 254 0 0 1 0
+[mt] end tour

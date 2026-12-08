@@ -1,0 +1,37 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (l 64-bit, i 32-bit)
+l tick li 1
+l tick li 5
+l tick li -3
+l add_total ll 10
+l add_total ll 9223372036854775807
+l add_total ll -4294967296
+l sum_squares li 16
+l sum_squares li 5
+l sum_to ll 100000
+l sum_to ll 0
+l rec_mix lil 3 123456789012345
+l rec_mix lil -7 -1
+l widen li 0
+l widen li 1
+l widen li 2
+l widen li 3
+l split ll 81985529216486895
+l split ll -1
+l split ll 0
+i pairs 3 4
+i pairs -100 7
+l pick lill 1 -9223372036854775808 5
+l pick lill 0 -9223372036854775808 5
+l via_ptr ll 4611686018427387904
+l via_ptr ll -3
+l narrow il 81985529216486895
+l narrow il -1
+l narrowu il 81985529216486895
+l widen_s li -2147483648
+l widen_s li 5
+l widen_u li 4294967295
+l sx8 ll 384
+l sx8 ll 127
+l sx16 ll 98304
+l sx32 ll 6442450943
+l sx32 ll 2147483648

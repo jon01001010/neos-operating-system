@@ -1,0 +1,17 @@
+i word_len 0
+i word_len 4
+i word_len 11
+i word_cmp 0 1
+i word_cmp 2 2
+i word_cmp 5 3
+i reversed_first 1
+i reversed_first 4
+i number 0
+i number 1
+i number 2
+i number 3
+i number 4
+i number 5
+i itoa_len 0
+i itoa_len -2147483648
+i itoa_len 123456

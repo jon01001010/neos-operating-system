@@ -1,0 +1,2763 @@
+// cas9: 1
+// name: png
+// version: 3
+// category: service
+// description: decodes and draws PNG pictures; the decoder of every module whose header says format: png
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 2000000000
+// init:
+// public: png_paint png_paint_blend png_open png_stat png_pixel png_forget png_content_w png_rows
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+// extern i32 host_mem_copy(i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_time_ms()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_pixels(i32, i32, i32, i32, i32, i32)
+// extern void host_draw_rects(i32, i32)
+//
+// A PICTURE IS A MODULE. Its Cas9 header says
+//     // format: png
+//     // decoder: png
+// it has no code, and the bytes of the PNG file are in its data block
+// `image`, written as hexadecimal text so the file stays readable (any
+// number of lines; anything that is not a hex digit is passed over).
+// wrap.nb makes such a module from any .png dropped on the desktop, and
+// tools/png2nb.py from a .png on a computer. Older picture modules go
+// on in the blocks image2 ... image8; those are read too.
+//
+// When the desktop opens a window for a module whose decoder is not the
+// kernel, it calls <decoder>_paint(name, x, y, w, h) through the kernel.
+// For pictures that is png_paint here: it draws the picture of module
+// `name` in the middle of the rectangle, inside whatever clip is set,
+// and returns how tall it is on the screen; png_content_w() how wide (a
+// window smaller than the picture scrolls).
+//
+// READ AS IT COMES. A large block stays in the picture module's file on
+// the card and is read 4 KB of text at a time (host_data_read_at). The
+// chunks are read as they come, the IDAT data is unpacked as it comes
+// (the DEFLATE decoder is here: the zlib, deflate, huffman and bitstream
+// modules hold the whole stream and all it unpacks to, 64 KB and 224 KB
+// at most, so they cannot take a large picture), and each line is
+// unfiltered and coloured as soon as it is complete. Only the last 32 KB
+// of unpacked data (DEFLATE may copy from there), two lines and the
+// finished picture are held, never the whole file.
+//
+// MADE SMALLER TO FIT. The picture is made s times smaller, s a whole
+// number from 1 to 16, each s x s square of pixels becoming their
+// average (alpha too): the smallest s at which it fits the rectangle, is
+// at most 1024 wide and 4096 tall, and has at most this module's footer
+// `max_pixels` pixels (307200: 640 x 480). If it does not fit even at
+// 1/16: "too big". A picture whose own footer sets `scale` (how many
+// screen pixels one picture pixel takes) is not made smaller to fit the
+// rectangle, only to fit max_pixels. A picture shown whole (s = 1) with
+// `scale` 0 or absent is drawn the largest whole number of times larger
+// that fits the rectangle.
+//
+// DECODED ONCE. The first paint decodes the picture into red, green,
+// blue, alpha bytes kept in this module's memory; every later paint only
+// hands those bytes to host_draw_pixels. Up to twelve pictures are kept
+// (as many as there can be windows), max_pixels between them; when a new
+// one does not fit, all are dropped and decoded again as they are next
+// asked for. A picture is known by its module's name and the s it was
+// decoded at: a window resized so that another s is needed decodes it
+// again. After changing a picture module's data, png_forget() makes the
+// next paint decode it afresh.
+//
+// MEMORY. At rest one page (64 KB): the tables, 4 KB of text, the
+// Huffman tables. Decoding grows the memory (mem_grow) for 96 KB of
+// unpacked data, two lines, the pictures kept and, while making smaller,
+// one line of sums (an interlaced picture: sums for the whole picture).
+// A 920 x 1026 RGB picture (595 KB of PNG) shown at 1/3 in an 800 x 480
+// window takes 10 pages (640 KB) and about 400 million instructions,
+// most of them in the line filters and the unpacking. `park: 1` gives it
+// all back when the module is parked; the pictures are then decoded
+// again when next shown.
+//
+// WHAT IS UNDERSTOOD. Every kind of PNG: grey and palette of 1, 2, 4 or
+// 8 bits, grey 16 bits, RGB, grey + alpha and RGBA of 8 or 16 bits (of
+// 16 the high byte is used), transparency (alpha, or a tRNS chunk), any
+// number of IDAT chunks, interlaced (Adam7) or not, any size up to 16384
+// wide. Not checked: the chunks' CRCs (the zlib stream's Adler-32 is).
+//
+//   png_paint(name, x, y, w, h)  as above
+//   png_paint_blend(name, x, y, w, h, alpha, rgb)
+//                                the same, each colour moved toward rgb
+//                                (r << 16 | g << 8 | b): rgb + alpha *
+//                                (colour - rgb), alpha in thousandths
+//                                (1000: as png_paint, 0: all rgb),
+//                                rounded half to even; a fade in or out
+//                                over a background of that colour (the
+//                                boot screen's). Through three tables of
+//                                256 made for each call, a pixel like
+//                                the one before it copied: a step of a
+//                                272 x 78 picture is about 0.2 million
+//                                instructions.
+//   png_open(name)               decode without drawing (made smaller
+//                                only for max_pixels); returns status
+//   png_forget()                 drop every decoded picture
+// and about the picture last painted or opened:
+//   png_stat(i)   0 status   1 width   2 height   3 colour type   4 bits
+//                 5 how many times any picture was decoded
+//                 6 milliseconds the last decode took
+//                 7 unpacked bytes, or -1 if they would not unpack
+//                 8 IDAT chunks   9 bytes of the PNG file read
+//                 10 s (1 whole, 2 half ...)   11 width kept
+//                 12 height kept   13 memory pages now   14 interlaced
+//   png_pixel(x, y)              red<<24 | green<<16 | blue<<8 | alpha
+//                                of the picture as kept (width 11,
+//                                height 12)
+//
+// Status: 1 decoded, 0 nothing yet, or
+//   -1 no `image` block    -2 not a PNG file     -3 damaged chunks or
+//   the file cut short     -4 a kind of PNG not understood
+//   -5 too big             -6 the data would not unpack
+//   -7 wrong amount of data                      -8 unknown line filter
+
+// ── State ────────────────────────────────────────────────────────────
+// words 0 to 14 are what png_stat gives
+const S_STATUS 0
+const S_W 4
+const S_H 8
+const S_CTYPE 12
+const S_DEPTH 16
+const S_COUNT 20
+const S_MS 24
+const S_UNPACKED 28
+const S_NIDAT 32
+const S_FLEN 36
+const S_SCALE 40
+const S_OW 44
+const S_OH 48
+const S_PAGES 52
+const S_LACE 56
+const S_ADDR 64
+const S_NKEPT 68
+const S_FREE 72
+const S_SHOWNW 76
+const S_HASKEY 80
+const S_KEY 84
+const S_KEY2 88
+const S_MAXPIX 92
+const S_BPP 96
+const S_CH 100
+const S_EXPECT 104
+
+const NAME 256
+const NAME_MAX 31
+// the name of the block being read: image, image2 ... image8
+const BNAME 320
+// the block read instead of `image` while png_rows asks (empty: image)
+const BASEB 384
+// the pictures that are kept: name, then status, width, height, colour
+// type, bits (the words 0 to 4 of the state above, at 32), the address
+// of the pixels (52), s (56), the width (60) and height (64) kept,
+// interlaced (68)
+const KEPT 512
+const KEPT_SZ 80
+const KEPT_MAX 12
+const K_VALS 32
+// the value of each character as a hex digit, 255 if it is not one
+const HEXV 1536
+// the palette: red, green, blue, alpha of each of 256 colours
+const PAL 2048
+// DEFLATE: the lengths and distances of codes 257 ... 285 and 0 ... 29
+// and their extra bits (a word each), the code lengths of a block
+const LBASE 3072
+const LEXT 3200
+const DBASE 3328
+const DEXT 3456
+const LENS 3584
+const CLL 3904
+// 4 KB of the text, the bytes it holds, a chunk's own data
+const TXT 8192
+const TXT_MAX 4096
+const STREAM 12288
+const CHB 14592
+// three Huffman tables (literals and lengths, distances, code lengths):
+// for the next 10 bits of the stream the symbol and the code's length
+// (1024 words), then how many codes of each length (16 words), the
+// symbols in the order of their codes (320 half words) and room to
+// count them (16 words)
+const T_LIT 16384
+const T_DIST 21504
+const T_CLEN 26624
+const T_COUNT 4096
+const T_SYMS 4160
+const T_OFFS 4800
+// above the first page, so nothing here moves when the memory grows:
+// the unpacked data (32 KB kept for copies, then 64 KB of new data),
+// then the pictures kept, then the lines and sums of the decode at work
+const OB 65536
+const OB_NEW 98304
+const OB_LIM 163570
+const PIX 163840
+
+// the text reader: the bytes at STREAM, where the text goes on, a half
+// byte left over, which block, whether there is no block image, whether
+// the text has ended
+global G_INIT 0
+global G_P 0
+global G_E 0
+global G_FOFF 0
+global G_HALF -1
+global G_BLK 0
+global G_NOIMG 0
+global G_TEND 0
+// the IDAT data: bytes left in this chunk, no more chunks, zeros given
+// past the end, the file ended in the middle of a chunk
+global G_ZLEFT 0
+global G_ZEND 0
+global G_ZOVER 0
+global G_CUT 0
+// the bit reader: up to 32 bits waiting, the first in the lowest bit
+global G_BB 0
+global G_BN 0
+// the unpacked data: where the next byte goes, the first byte not yet
+// taken into lines, where byte 0 would be, how many so far, Adler-32
+global G_O 0
+global G_C 0
+global G_ORG 0
+global G_TOT 0
+global G_ADA 1
+global G_ADB 0
+// the lines: the pass (interlaced: 0 to 6), its first column and row,
+// the steps between its pixels, its width and height, the line in the
+// pass, bytes a line, bytes of the line there so far, the line and the
+// one above it (each starts with its filter byte), one line of colours,
+// the sums, a bad filter met, every line done
+global G_PASS 0
+global G_X0 0
+global G_Y0 0
+global G_DX 1
+global G_DY 1
+global G_PW 0
+global G_PH 0
+global G_PY 0
+global G_ROWB 0
+global G_FILL 0
+// png_paint_blend's runs: the picture (address, decode count) and the
+// place they were made for, how many, where
+global G_RADDR -1
+global G_RCNT -1
+global G_RX 0
+global G_RY 0
+global G_RS 0
+global G_RTB 0
+global G_RN 0
+global G_CUR 0
+global G_PREV 0
+global G_LINE 0
+global G_ACC 0
+global G_FERR 0
+global G_DONE 0
+
+string SELF "png"
+string B_IMAGE "image"
+string K_SCALE "scale"
+string K_MAXPIX "max_pixels"
+// the order the code-length code lengths are stored in, as letters
+// (A = 0): 16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15
+string CL_ORDER "QRSAIHJGKFLEMDNCOBP"
+// the seven passes of an interlaced picture: first column, first row,
+// steps across and down
+string ADAM "0088408804482044022410220112"
+string E_NONE "no picture in this module"
+string E_NOTPNG "not a PNG file"
+string E_DAMAGED "damaged PNG file"
+string E_KIND "this kind of PNG is not understood"
+string E_LARGE "too big"
+string E_UNPACK "picture data does not unpack"
+
+func scpy
+  param dst
+  param src
+  local n
+  block loop
+    get n  push NAME_MAX  ge  branch 1
+    get src  get n  add  load8  eqz  branch 1
+    get dst  get n  add  get src  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get dst  get n  add  push 0  store8
+end
+
+func seq -> i32
+  param a
+  param b
+  local c
+  block loop
+    get a  load8  set c
+    get c  get b  load8  ne
+    if
+      push 0
+      return
+    end
+    get c  eqz  branch 1
+    get a  push 1  add  set a
+    get b  push 1  add  set b
+    jump 0
+  end end
+  push 1
+end
+
+func be32 -> i32
+  param p
+  get p  load8  push 24  shl
+  get p  push 1  add  load8  push 16  shl  or
+  get p  push 2  add  load8  push 8  shl  or
+  get p  push 3  add  load8  or
+end
+
+// the hex values, and DEFLATE's lengths and distances
+func tables_init
+  local i
+  local b
+  local x
+  block loop
+    get i  push 256  ge  branch 1
+    push HEXV  get i  add  push 255  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 10  ge  branch 1
+    push HEXV  push 48  add  get i  add  get i  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  push 6  ge  branch 1
+    push HEXV  push 97  add  get i  add  get i  push 10  add  store8
+    push HEXV  push 65  add  get i  add  get i  push 10  add  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // lengths 3 ... 227: no extra bits for the first eight codes, then
+  // one more every four codes; the last code is 258
+  push 3  set b
+  push 0  set i
+  block loop
+    get i  push 28  ge  branch 1
+    push 0  set x
+    get i  push 8  ge
+    if
+      get i  push 2  shr_u  push 1  sub  set x
+    end
+    push LBASE  get i  push 2  shl  add  get b  store
+    push LEXT  get i  push 2  shl  add  get x  store
+    get b  push 1  get x  shl  add  set b
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push LBASE  push 112  add  push 258  store
+  push LEXT  push 112  add  push 0  store
+  // distances 1 ... 32768: none for the first four, then one more every two
+  push 1  set b
+  push 0  set i
+  block loop
+    get i  push 30  ge  branch 1
+    push 0  set x
+    get i  push 4  ge
+    if
+      get i  push 1  shr_u  push 1  sub  set x
+    end
+    push DBASE  get i  push 2  shl  add  get b  store
+    push DEXT  get i  push 2  shl  add  get x  store
+    get b  push 1  get x  shl  add  set b
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1  global_set G_INIT
+end
+
+// ── Reading the text ─────────────────────────────────────────────────
+
+// BNAME: image for block 0, image2 ... image8 for 1 ... 7
+func bname
+  push BASEB  load8
+  if
+    push BNAME  push BASEB  call scpy
+    return
+  end
+  push BNAME  push B_IMAGE  call scpy
+  global_get G_BLK
+  if
+    push BNAME  push 5  add  push 49  global_get G_BLK  add  store8
+    push BNAME  push 6  add  push 0  store8
+  end
+end
+
+// the next 4 KB of text into bytes at STREAM. Returns how many bytes, -1
+// at the end of the text. Two characters at a time while both are hex
+// digits; anything else one at a time (a line's end is passed over).
+func refill -> i32
+  local n
+  local i
+  local e
+  local o
+  local h
+  local a
+  local b
+  block loop
+    global_get G_BLK  push 8  ge
+    if
+      push 1  global_set G_TEND
+      push -1
+      return
+    end
+    call bname
+    push NAME  push BNAME  global_get G_FOFF  push TXT  push TXT_MAX  call host_data_read_at  set n
+    get n  push 0  gt  branch 1
+    get n  push 0  lt
+    if
+      // no such block: the text ends (and with no block image at all,
+      // there is no picture)
+      global_get G_BLK  global_get G_FOFF  or  eqz
+      if
+        push 1  global_set G_NOIMG
+      end
+      push 8  global_set G_BLK
+      jump 1
+    end
+    // this block is read to its end: the next one
+    global_get G_BLK  push 1  add  global_set G_BLK
+    push 0  global_set G_FOFF
+    jump 0
+  end end
+  global_get G_FOFF  get n  add  global_set G_FOFF
+  push TXT  set i
+  push TXT  get n  add  set e
+  push STREAM  set o
+  global_get G_HALF  set h
+  block loop
+    get i  get e  ge  branch 1
+    get h  push 0  lt  get i  push 1  add  get e  lt  and
+    if
+      push HEXV  get i  load8  add  load8  set a
+      push HEXV  get i  load8 1  add  load8  set b
+      get a  get b  or  push 16  lt
+      if
+        get o  get a  push 4  shl  get b  or  store8
+        get o  push 1  add  set o
+        get i  push 2  add  set i
+        jump 2
+      end
+    end
+    push HEXV  get i  load8  add  load8  set a
+    get i  push 1  add  set i
+    get a  push 16  lt
+    if
+      get h  push 0  lt
+      if
+        get a  set h
+      else
+        get o  get h  push 4  shl  get a  or  store8
+        get o  push 1  add  set o
+        push -1  set h
+      end
+    end
+    jump 0
+  end end
+  get h  global_set G_HALF
+  push STREAM  global_set G_P
+  get o  global_set G_E
+  get o  push STREAM  sub  set n
+  push S_FLEN  push S_FLEN  load  get n  add  store
+  get n
+end
+
+// the next byte of the PNG file, -1 at its end
+func fb -> i32
+  local n
+  global_get G_P  global_get G_E  lt
+  if
+    global_get G_P  load8
+    global_get G_P  push 1  add  global_set G_P
+    return
+  end
+  block loop
+    call refill  set n
+    get n  push 0  lt
+    if
+      push -1
+      return
+    end
+    get n  eqz  branch 0
+  end end
+  global_get G_P  load8
+  global_get G_P  push 1  add  global_set G_P
+end
+
+// four bytes, highest first (G_TEND says if the file ended)
+func rd32 -> i32
+  call fb  push 24  shl
+  call fb  push 255  and  push 16  shl  or
+  call fb  push 255  and  push 8  shl  or
+  call fb  push 255  and  or
+end
+
+// pass over n bytes
+func skip
+  param n
+  local k
+  block loop
+    get n  push 0  le  branch 1
+    global_get G_E  global_get G_P  sub  set k
+    get k  push 0  gt
+    if
+      get k  get n  gt
+      if
+        get n  set k
+      end
+      global_get G_P  get k  add  global_set G_P
+      get n  get k  sub  set n
+    else
+      call refill  push 0  lt  branch 2
+    end
+    jump 0
+  end end
+end
+
+// n bytes to dst
+func rdbuf
+  param dst
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get dst  get i  add  call fb  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// ── The chunks ───────────────────────────────────────────────────────
+
+// read the file up to its first IDAT chunk: the header, the palette, the
+// transparency. Returns 0 (the IDAT data comes next) or a status.
+func headers -> i32
+  local i
+  local len
+  local t
+  local n
+  local seen
+  push CHB  push 8  call rdbuf
+  global_get G_NOIMG
+  if
+    push -1
+    return
+  end
+  global_get G_TEND  push CHB  call be32  push -1991225785  ne  or
+  push CHB  push 4  add  call be32  push 218765834  ne  or
+  if
+    push -2
+    return
+  end
+  block loop
+    call rd32  set len
+    call rd32  set t
+    global_get G_TEND  get len  push 0  lt  or
+    if
+      push -3
+      return
+    end
+    get t  push 1229472850  eq
+    if
+      // IHDR
+      get len  push 13  lt
+      if
+        push -3
+        return
+      end
+      push CHB  push 13  call rdbuf
+      get len  push 9  sub  call skip
+      push S_W  push CHB  call be32  store
+      push S_H  push CHB  push 4  add  call be32  store
+      push S_DEPTH  push CHB  load8 8  store
+      push S_CTYPE  push CHB  load8 9  store
+      push S_LACE  push CHB  load8 12  store
+      // compression and filter method 0; interlaced 0 or 1
+      push CHB  load8 10  push CHB  load8 11  or  push S_LACE  load  push 1  gt  or
+      if
+        push -4
+        return
+      end
+      push 1  set seen
+      jump 1
+    end
+    get t  push 1347179589  eq
+    if
+      // PLTE: three bytes a colour
+      get len  set n
+      get n  push 768  gt
+      if
+        push 768  set n
+      end
+      push CHB  get n  call rdbuf
+      get len  get n  sub  push 4  add  call skip
+      get n  push 3  div  set n
+      push 0  set i
+      block loop
+        get i  get n  ge  branch 1
+        push PAL  get i  push 4  mul  add  push CHB  get i  push 3  mul  add  load8  store8
+        push PAL  get i  push 4  mul  add  push CHB  get i  push 3  mul  add  load8 1  store8 1
+        push PAL  get i  push 4  mul  add  push CHB  get i  push 3  mul  add  load8 2  store8 2
+        get i  push 1  add  set i
+        jump 0
+      end end
+      jump 1
+    end
+    get t  push 1951551059  eq
+    if
+      // tRNS: alpha for palette entries, or the one transparent colour
+      get len  set n
+      get n  push 256  gt
+      if
+        push 256  set n
+      end
+      push CHB  get n  call rdbuf
+      get len  get n  sub  push 4  add  call skip
+      push S_CTYPE  load  push 3  eq
+      if
+        push 0  set i
+        block loop
+          get i  get n  ge  branch 1
+          push PAL  get i  push 4  mul  add  push CHB  get i  add  load8  store8 3
+          get i  push 1  add  set i
+          jump 0
+        end end
+      end
+      push S_CTYPE  load  eqz  get n  push 2  ge  and
+      if
+        push S_KEY  push CHB  load8  push 8  shl  push CHB  load8 1  or  store
+        push S_HASKEY  push 1  store
+      end
+      push S_CTYPE  load  push 2  eq  get n  push 6  ge  and
+      if
+        push S_KEY
+        push CHB  load8  push 8  shl  push CHB  load8 1  or
+        push CHB  load8 2  push 24  shl  push CHB  load8 3  push 16  shl  or  or  store
+        push S_KEY2  push CHB  load8 4  push 8  shl  push CHB  load8 5  or  store
+        push S_HASKEY  push 1  store
+      end
+      jump 1
+    end
+    get t  push 1229209940  eq
+    if
+      // IDAT: the zlib stream starts
+      get seen  eqz
+      if
+        push -3
+        return
+      end
+      get len  global_set G_ZLEFT
+      push S_NIDAT  push 1  store
+      push 0
+      return
+    end
+    get t  push 1229278788  eq
+    if
+      // IEND before any IDAT
+      push -3
+      return
+    end
+    get len  push 4  add  call skip
+    jump 0
+  end end
+  push -3
+end
+
+// a grey palette for pictures of `depth` bits per pixel (8 or fewer)
+func grey_palette
+  param depth
+  local n
+  local i
+  local g
+  local p
+  push 1  get depth  shl  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  push 255  mul  get n  push 1  sub  div  set g
+    push PAL  get i  push 4  mul  add  set p
+    get p  get g  store8
+    get p  get g  store8 1
+    get p  get g  store8 2
+    get p  push 255  store8 3
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// from the header: the kind checked, bytes a pixel (S_BPP: the distance
+// to the byte a filter calls "left"), channels. Returns 0 or a status.
+func layout -> i32
+  local ct
+  local depth
+  local ch
+  local ok
+  push S_CTYPE  load  set ct
+  push S_DEPTH  load  set depth
+  push 1  set ch
+  get ct  push 2  eq
+  if
+    push 3  set ch
+  end
+  get ct  push 4  eq
+  if
+    push 2  set ch
+  end
+  get ct  push 6  eq
+  if
+    push 4  set ch
+  end
+  // grey: 1 2 4 8 16 bits; palette: 1 2 4 8; the others: 8 or 16
+  get depth  push 8  eq  get depth  push 16  eq  or  set ok
+  get ct  push 3  eq
+  if
+    get depth  push 8  eq  set ok
+  end
+  get ct  push 3  eq  get ct  eqz  or
+  if
+    get ok  get depth  push 1  eq  or  get depth  push 2  eq  or  get depth  push 4  eq  or  set ok
+  end
+  get ct  push 6  gt  get ct  push 1  eq  or  get ct  push 5  eq  or
+  if
+    push 0  set ok
+  end
+  get ok  eqz
+  if
+    push -4
+    return
+  end
+  push S_W  load  push 1  lt  push S_H  load  push 1  lt  or
+  if
+    push -3
+    return
+  end
+  push S_W  load  push 16384  gt  push S_H  load  push 65536  gt  or
+  if
+    push -5
+    return
+  end
+  push S_CH  get ch  store
+  push S_BPP  get ch  get depth  mul  push 3  shr_u  store
+  push S_BPP  load  eqz
+  if
+    push S_BPP  push 1  store
+  end
+  get ct  eqz  get depth  push 8  le  and
+  if
+    get depth  call grey_palette
+    push S_HASKEY  load
+    if
+      push PAL  push S_KEY  load  push 255  and  push 4  mul  add  push 0  store8 3
+    end
+  end
+  // RGB of 8 bits: the transparent colour as the three bytes of a pixel
+  get ct  push 2  eq  get depth  push 8  eq  and  push S_HASKEY  load  and
+  if
+    push S_KEY
+    push S_KEY  load  push 255  and
+    push S_KEY  load  push 16  shr_u  push 255  and  push 8  shl  or
+    push S_KEY2  load  push 255  and  push 16  shl  or  store
+  end
+  push 0
+end
+
+// bytes of a line of n pixels (without its filter byte)
+func rowbytes -> i32
+  param n
+  get n  push S_CH  load  mul  push S_DEPTH  load  mul  push 7  add  push 3  shr_u
+end
+
+// G_X0 G_Y0 G_DX G_DY G_PW G_PH for pass p of an interlaced picture
+func pass_dims
+  param p
+  local w
+  local h
+  push ADAM  get p  push 2  shl  add  load8  push 48  sub  global_set G_X0
+  push ADAM  get p  push 2  shl  add  load8 1  push 48  sub  global_set G_Y0
+  push ADAM  get p  push 2  shl  add  load8 2  push 48  sub  global_set G_DX
+  push ADAM  get p  push 2  shl  add  load8 3  push 48  sub  global_set G_DY
+  push S_W  load  global_get G_X0  sub  set w
+  push S_H  load  global_get G_Y0  sub  set h
+  push 0  global_set G_PW
+  push 0  global_set G_PH
+  get w  push 0  gt
+  if
+    get w  global_get G_DX  add  push 1  sub  global_get G_DX  div  global_set G_PW
+  end
+  get h  push 0  gt
+  if
+    get h  global_get G_DY  add  push 1  sub  global_get G_DY  div  global_set G_PH
+  end
+end
+
+// how many unpacked bytes the lines take, filter bytes too
+func expected -> i32
+  local p
+  local n
+  push S_LACE  load  eqz
+  if
+    push S_W  load  call rowbytes  push 1  add  push S_H  load  mul
+    return
+  end
+  block loop
+    get p  push 7  ge  branch 1
+    get p  call pass_dims
+    global_get G_PW  global_get G_PH  mul
+    if
+      get n  global_get G_PW  call rowbytes  push 1  add  global_get G_PH  mul  add  set n
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get n
+end
+
+// s for a rectangle w x h (0 x 0: none), or -5 (too big)
+func pick_scale -> i32
+  param w
+  param h
+  local s
+  local k
+  local ow
+  local oh
+  push 1  set s
+  push NAME  push K_SCALE  push 0  call host_cas10_get  push 1  lt
+  get w  push 0  gt  and  get h  push 0  gt  and
+  if
+    push S_W  load  get w  add  push 1  sub  get w  div  set s
+    push S_H  load  get h  add  push 1  sub  get h  div  set k
+    get k  get s  gt
+    if
+      get k  set s
+    end
+    get s  push 1  lt
+    if
+      push 1  set s
+    end
+    get s  push 16  gt
+    if
+      push 16  set s
+    end
+  end
+  block loop
+    get s  push 16  gt
+    if
+      push -5
+      return
+    end
+    push S_W  load  get s  add  push 1  sub  get s  div  set ow
+    push S_H  load  get s  add  push 1  sub  get s  div  set oh
+    get ow  push 1024  le  get oh  push 4096  le  and
+    get ow  get oh  mul  push S_MAXPIX  load  le  and  branch 1
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get s
+end
+
+// room for the pixels of the picture being decoded, after the pictures
+// that are kept or, if it does not fit there, in their place; then the
+// two lines, a line of colours and the sums. Grows the memory. Returns
+// 0 or -5.
+func place -> i32
+  local need
+  local p
+  local rowmax
+  local acc
+  local pages
+  push S_OW  load  push S_OH  load  mul  push 4  mul  set need
+  push S_NKEPT  load  eqz  push S_FREE  load  push PIX  lt  or
+  push S_FREE  load  get need  add  push PIX  push S_MAXPIX  load  push 4  mul  add  gt  or
+  if
+    push S_NKEPT  push 0  store
+    push S_FREE  push PIX  store
+  end
+  push S_ADDR  push S_FREE  load  store
+  push S_FREE  push S_FREE  load  get need  add  store
+  push S_W  load  call rowbytes  push 1  add  set rowmax
+  push S_FREE  load  set p
+  get p  push 8  add  global_set G_CUR
+  get p  get rowmax  add  push 19  add  push -4  and  set p
+  get p  push 8  add  global_set G_PREV
+  get p  get rowmax  add  push 19  add  push -4  and  set p
+  get p  global_set G_LINE
+  get p  push S_W  load  push 4  mul  add  push 16  add  set p
+  get p  global_set G_ACC
+  push S_SCALE  load  push 1  gt
+  if
+    push S_OW  load  push 8  mul  set acc
+    push S_LACE  load
+    if
+      get acc  push S_OH  load  mul  set acc
+    end
+  end
+  get p  get acc  add  set p
+  // and the top 16 KB stays free (callers' strings are put there)
+  get p  push 16384  add  push 65535  add  push 16  shr_u  set pages
+  get pages  mem_size  gt
+  if
+    get pages  mem_size  sub  mem_grow  push 0  lt
+    if
+      push S_FREE  push S_ADDR  load  store
+      push -5
+      return
+    end
+  end
+  push S_PAGES  mem_size  store
+  // the sums start at 0
+  global_get G_ACC  set p
+  get p  get acc  add  set acc
+  block loop
+    get p  get acc  ge  branch 1
+    get p  push 0  store
+    get p  push 4  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+// ── DEFLATE ──────────────────────────────────────────────────────────
+
+// the next chunk, if it is an IDAT: 1 if there is data in it, else 0
+func next_idat -> i32
+  local len
+  local t
+  block loop
+    global_get G_ZEND
+    if
+      push 0
+      return
+    end
+    // the CRC of the chunk just read, then the next chunk's length and type
+    push 4  call skip
+    call rd32  set len
+    call rd32  set t
+    global_get G_TEND  get len  push 0  lt  or  get t  push 1229209940  ne  or
+    if
+      push 1  global_set G_ZEND
+      push 0
+      return
+    end
+    push S_NIDAT  push S_NIDAT  load  push 1  add  store
+    get len  global_set G_ZLEFT
+    get len  push 0  gt  branch 1
+    jump 0
+  end end
+  push 1
+end
+
+// the next byte of the zlib stream; 0 past its end (counted in G_ZOVER)
+func zb -> i32
+  local c
+  block loop
+    global_get G_ZLEFT  push 0  gt  branch 1
+    call next_idat  eqz
+    if
+      global_get G_ZOVER  push 1  add  global_set G_ZOVER
+      push 0
+      return
+    end
+    jump 0
+  end end
+  global_get G_ZLEFT  push 1  sub  global_set G_ZLEFT
+  global_get G_P  global_get G_E  lt
+  if
+    global_get G_P  load8
+    global_get G_P  push 1  add  global_set G_P
+    return
+  end
+  call fb  set c
+  get c  push 0  lt
+  if
+    // the file ends in the middle of a chunk
+    push 1  global_set G_CUT
+    push 1  global_set G_ZEND
+    push 0  global_set G_ZLEFT
+    global_get G_ZOVER  push 1  add  global_set G_ZOVER
+    push 0
+    return
+  end
+  get c
+end
+
+// at least 25 bits waiting
+func zfill
+  block loop
+    global_get G_BN  push 24  gt  branch 1
+    global_get G_BB  call zb  global_get G_BN  shl  or  global_set G_BB
+    global_get G_BN  push 8  add  global_set G_BN
+    jump 0
+  end end
+end
+
+// the next n bits (n up to 16), the first in the lowest bit
+func bits -> i32
+  param n
+  local v
+  global_get G_BN  get n  lt
+  if
+    call zfill
+  end
+  global_get G_BB  push 1  get n  shl  push 1  sub  and  set v
+  global_get G_BB  get n  shr_u  global_set G_BB
+  global_get G_BN  get n  sub  global_set G_BN
+  get v
+end
+
+// the next symbol of the Huffman table at t; 4095 if no code matches.
+// Codes of 10 bits or fewer are looked up at once; longer ones (and
+// none in a well-made stream) bit by bit.
+func decsym -> i32
+  param t
+  local e
+  local l
+  local code
+  local first
+  local idx
+  local cnt
+  global_get G_BN  push 15  lt
+  if
+    call zfill
+  end
+  global_get G_BB  push 1023  and  push 2  shl  get t  add  load  set e
+  get e
+  if
+    get e  push 16  shr_u  set l
+    global_get G_BB  get l  shr_u  global_set G_BB
+    global_get G_BN  get l  sub  global_set G_BN
+    get e  push 65535  and
+    return
+  end
+  push 1  set l
+  block loop
+    get l  push 15  gt  branch 1
+    get code  global_get G_BB  push 1  and  or  set code
+    global_get G_BB  push 1  shr_u  global_set G_BB
+    global_get G_BN  push 1  sub  global_set G_BN
+    get t  push T_COUNT  add  get l  push 2  shl  add  load  set cnt
+    get code  get first  get cnt  add  lt
+    if
+      get t  push T_SYMS  add  get idx  get code  add  get first  sub  push 1  shl  add  load16
+      return
+    end
+    get idx  get cnt  add  set idx
+    get first  get cnt  add  push 1  shl  set first
+    get code  push 1  shl  set code
+    get l  push 1  add  set l
+    jump 0
+  end end
+  push 4095
+end
+
+// the Huffman table at t for the n code lengths at lens
+func build
+  param t
+  param lens
+  param n
+  local i
+  local l
+  local code
+  local k
+  local f
+  local step
+  local c
+  block loop
+    get i  push 16  ge  branch 1
+    get t  push T_COUNT  add  get i  push 2  shl  add  push 0  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get t  push T_COUNT  add  get lens  get i  add  load8  push 2  shl  add  set f
+    get f  get f  load  push 1  add  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get t  push T_COUNT  add  push 0  store
+  // where the symbols of each length start in the list
+  get t  push T_OFFS  add  push 0  store 4
+  push 1  set l
+  block loop
+    get l  push 15  ge  branch 1
+    get t  push T_OFFS  add  get l  push 2  shl  add  set f
+    get f  get f  load  get t  push T_COUNT  add  get l  push 2  shl  add  load  add  store 4
+    get l  push 1  add  set l
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get lens  get i  add  load8  set l
+    get l
+    if
+      get t  push T_OFFS  add  get l  push 2  shl  add  set f
+      get t  push T_SYMS  add  get f  load  push 1  shl  add  get i  store16
+      get f  get f  load  push 1  add  store
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // the table of the next 10 bits
+  push 0  set i
+  block loop
+    get i  push 4096  ge  branch 1
+    get t  get i  add  push 0  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push 1  set l
+  block loop
+    get l  push 10  gt  branch 1
+    get t  push T_COUNT  add  get l  push 2  shl  add  load  set c
+    block loop
+      get c  push 0  le  branch 1
+      // the code backwards: the stream gives its first bit first
+      push 0  set f
+      push 0  set i
+      block loop
+        get i  get l  ge  branch 1
+        get f  push 1  shl  get code  get i  shr_u  push 1  and  or  set f
+        get i  push 1  add  set i
+        jump 0
+      end end
+      push 1  get l  shl  set step
+      get l  push 16  shl  get t  push T_SYMS  add  get k  push 1  shl  add  load16  or  set i
+      block loop
+        get f  push 1024  ge  branch 1
+        get t  get f  push 2  shl  add  get i  store
+        get f  get step  add  set f
+        jump 0
+      end end
+      get code  push 1  add  set code
+      get k  push 1  add  set k
+      get c  push 1  sub  set c
+      jump 0
+    end end
+    get code  push 1  shl  set code
+    get l  push 1  add  set l
+    jump 0
+  end end
+end
+
+// the fixed tables (RFC 1951, section 3.2.6)
+func fixed
+  local i
+  local l
+  block loop
+    get i  push 288  ge  branch 1
+    push 8  set l
+    get i  push 144  ge
+    if
+      push 9  set l
+    end
+    get i  push 256  ge
+    if
+      push 7  set l
+    end
+    get i  push 280  ge
+    if
+      push 8  set l
+    end
+    push LENS  get i  add  get l  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_LIT  push LENS  push 288  call build
+  push 0  set i
+  block loop
+    get i  push 30  ge  branch 1
+    push LENS  get i  add  push 5  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_DIST  push LENS  push 30  call build
+end
+
+// the tables a dynamic block gives; 0 or -3
+func dynamic -> i32
+  local hlit
+  local hdist
+  local hclen
+  local i
+  local n
+  local sym
+  local rep
+  local v
+  push 5  call bits  push 257  add  set hlit
+  push 5  call bits  push 1  add  set hdist
+  push 4  call bits  push 4  add  set hclen
+  block loop
+    get i  push 19  ge  branch 1
+    push CLL  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set i
+  block loop
+    get i  get hclen  ge  branch 1
+    push CLL  push CL_ORDER  get i  add  load8  push 65  sub  add  push 3  call bits  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push T_CLEN  push CLL  push 19  call build
+  get hlit  get hdist  add  set n
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    push T_CLEN  call decsym  set sym
+    get sym  push 16  lt
+    if
+      push LENS  get i  add  get sym  store8
+      get i  push 1  add  set i
+      jump 1
+    end
+    push 0  set v
+    get sym  push 16  eq
+    if
+      get i  eqz
+      if
+        push -3
+        return
+      end
+      push LENS  get i  add  push 1  sub  load8  set v
+      push 2  call bits  push 3  add  set rep
+    end
+    get sym  push 17  eq
+    if
+      push 3  call bits  push 3  add  set rep
+    end
+    get sym  push 18  eq
+    if
+      push 7  call bits  push 11  add  set rep
+    end
+    get sym  push 18  gt  get i  get rep  add  get n  gt  or
+    if
+      push -3
+      return
+    end
+    block loop
+      get rep  push 0  le  branch 1
+      push LENS  get i  add  get v  store8
+      get i  push 1  add  set i
+      get rep  push 1  sub  set rep
+      jump 0
+    end end
+    jump 0
+  end end
+  push T_LIT  push LENS  get hlit  call build
+  push T_DIST  push LENS  get hlit  add  get hdist  call build
+  push 0
+end
+
+// Adler-32 of the bytes p ... e-1, going on from G_ADA, G_ADB
+func adler
+  param p
+  param e
+  local a
+  local b
+  local q
+  local r
+  global_get G_ADA  set a
+  global_get G_ADB  set b
+  block loop
+    get p  get e  ge  branch 1
+    // at most 5552 bytes before the sums are reduced (zlib's NMAX)
+    get p  push 5552  add  set q
+    get q  get e  gt
+    if
+      get e  set q
+    end
+    get q  push 3  sub  set r
+    block loop
+      get p  get r  ge  branch 1
+      get a  get p  load8  add  tee a  get b  add  set b
+      get a  get p  load8 1  add  tee a  get b  add  set b
+      get a  get p  load8 2  add  tee a  get b  add  set b
+      get a  get p  load8 3  add  tee a  get b  add  set b
+      get p  push 4  add  set p
+      jump 0
+    end end
+    block loop
+      get p  get q  ge  branch 1
+      get a  get p  load8  add  tee a  get b  add  set b
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get a  push 65521  mod_u  set a
+    get b  push 65521  mod_u  set b
+    jump 0
+  end end
+  get a  global_set G_ADA
+  get b  global_set G_ADB
+end
+
+// ── The lines ────────────────────────────────────────────────────────
+
+// the next pass with any pixels in it (a picture that is not interlaced
+// has one pass, the whole picture); G_DONE after the last
+func next_pass
+  local p
+  local e
+  block loop
+    global_get G_PASS  push 1  add  global_set G_PASS
+    push S_LACE  load
+    if
+      global_get G_PASS  push 7  ge
+      if
+        push 1  global_set G_DONE
+        return
+      end
+      global_get G_PASS  call pass_dims
+    else
+      global_get G_PASS
+      if
+        push 1  global_set G_DONE
+        return
+      end
+      push 0  global_set G_X0
+      push 0  global_set G_Y0
+      push 1  global_set G_DX
+      push 1  global_set G_DY
+      push S_W  load  global_set G_PW
+      push S_H  load  global_set G_PH
+    end
+    global_get G_PW  global_get G_PH  mul  branch 1
+    jump 0
+  end end
+  global_get G_PW  call rowbytes  global_set G_ROWB
+  push 0  global_set G_PY
+  push 0  global_set G_FILL
+  // the line above the first is all zeros
+  global_get G_PREV  set p
+  get p  global_get G_ROWB  add  push 4  add  set e
+  block loop
+    get p  get e  ge  branch 1
+    get p  push 0  store
+    get p  push 4  add  set p
+    jump 0
+  end end
+end
+
+// undo the line filter of the line at G_CUR (its filter byte, then
+// G_ROWB bytes), using the line above at G_PREV. Returns 0 or -8.
+//
+// A filter predicts each byte from the bytes already known: `a` the one
+// a pixel to the left, `b` the one above, `c` the one above a. The first
+// pixel of a line has nothing to its left, so a and c count as 0 there.
+func unfilter -> i32
+  local rowb
+  local bpp
+  local cur
+  local up
+  local f
+  local i
+  local m
+  local e
+  local a
+  local b
+  local c
+  local pa
+  local pb
+  local pc
+  global_get G_ROWB  set rowb
+  push S_BPP  load  set bpp
+  global_get G_CUR  push 1  add  set cur
+  global_get G_PREV  global_get G_CUR  sub  set up
+  global_get G_CUR  load8  set f
+  get cur  get rowb  add  set e
+  // m: where the first pixel ends
+  get cur  get bpp  add  set m
+  get m  get e  gt
+  if
+    get e  set m
+  end
+  get f  push 4  gt
+  if
+    push -8
+    return
+  end
+  get f  push 1  eq
+  if
+    // Sub: add a
+    get m  set i
+    block loop
+      get i  get e  ge  branch 1
+      get i  get i  load8  get i  get bpp  sub  load8  add  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get f  push 2  eq
+  if
+    // Up: add b
+    get cur  set i
+    block loop
+      get i  get e  ge  branch 1
+      get i  get i  load8  get i  get up  add  load8  add  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get f  push 3  eq
+  if
+    // Average: add half of a + b
+    get cur  set i
+    block loop
+      get i  get m  ge  branch 1
+      get i  get i  load8  get i  get up  add  load8  push 1  shr_u  add  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    block loop
+      get i  get e  ge  branch 1
+      get i  get i  load8
+      get i  get bpp  sub  load8  get i  get up  add  load8  add  push 1  shr_u
+      add  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  get f  push 4  eq
+  if
+    // Paeth: add whichever of a, b, c is nearest to a + b - c
+    get cur  set i
+    block loop
+      get i  get m  ge  branch 1
+      get i  get i  load8  get i  get up  add  load8  add  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    block loop
+      get i  get e  ge  branch 1
+      get i  get up  add  tee c  load8  set b
+      get c  get bpp  sub  load8  set c
+      get i  get bpp  sub  load8  set a
+      // the distances of a + b - c from a, from b and from c
+      get b  get c  sub  tee pa
+      get a  get c  sub  tee pb  add  set pc
+      get pa  push 0  lt
+      if
+        push 0  get pa  sub  set pa
+      end
+      get pb  push 0  lt
+      if
+        push 0  get pb  sub  set pb
+      end
+      get pc  push 0  lt
+      if
+        push 0  get pc  sub  set pc
+      end
+      get pa  get pb  gt  get pa  get pc  gt  or
+      if
+        get b  set a
+        get pb  get pc  gt
+        if
+          get c  set a
+        end
+      end
+      get i  get i  load8  get a  add  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+  end
+  push 0
+end
+
+// the line at G_CUR (G_PW pixels) as red, green, blue, alpha bytes at dst
+func convert
+  param dst
+  local e
+  local src
+  local ct
+  local depth
+  local key
+  local mask
+  local x
+  local v
+  local a
+  global_get G_CUR  push 1  add  set src
+  get dst  global_get G_PW  push 2  shl  add  set e
+  push S_CTYPE  load  set ct
+  push S_DEPTH  load  set depth
+  push -1  set key
+  push S_HASKEY  load
+  if
+    push S_KEY  load  set key
+  end
+  get depth  push 16  eq
+  if
+    // 16 bits a sample: the high byte (the first) is used
+    get ct  push 6  eq
+    if
+      block loop
+        get dst  get e  ge  branch 1
+        get dst
+        get src  load8  get src  load8 2  push 8  shl  or
+        get src  load8 4  push 16  shl  or  get src  load8 6  push 24  shl  or  store
+        get src  push 8  add  set src
+        get dst  push 4  add  set dst
+        jump 0
+      end end
+    end
+    get ct  push 2  eq
+    if
+      block loop
+        get dst  get e  ge  branch 1
+        push -16777216  set a
+        push S_HASKEY  load
+        if
+          get src  load8  push 8  shl  get src  load8 1  or
+          get src  load8 2  push 24  shl  get src  load8 3  push 16  shl  or  or  get key  eq
+          get src  load8 4  push 8  shl  get src  load8 5  or  push S_KEY2  load  eq  and
+          if
+            push 0  set a
+          end
+        end
+        get dst
+        get src  load8  get src  load8 2  push 8  shl  or
+        get src  load8 4  push 16  shl  or  get a  or  store
+        get src  push 6  add  set src
+        get dst  push 4  add  set dst
+        jump 0
+      end end
+    end
+    get ct  push 4  eq
+    if
+      block loop
+        get dst  get e  ge  branch 1
+        get src  load8  set v
+        get dst  get v  get v  push 8  shl  or  get v  push 16  shl  or
+        get src  load8 2  push 24  shl  or  store
+        get src  push 4  add  set src
+        get dst  push 4  add  set dst
+        jump 0
+      end end
+    end
+    get ct  eqz
+    if
+      block loop
+        get dst  get e  ge  branch 1
+        get src  load8  set v
+        push -16777216  set a
+        get src  load8  push 8  shl  get src  load8 1  or  get key  eq
+        if
+          push 0  set a
+        end
+        get dst  get v  get v  push 8  shl  or  get v  push 16  shl  or  get a  or  store
+        get src  push 2  add  set src
+        get dst  push 4  add  set dst
+        jump 0
+      end end
+    end
+    return
+  end
+  get ct  push 6  eq
+  if
+    block loop
+      get dst  get e  ge  branch 1
+      get dst  get src  load  store
+      get src  push 4  add  set src
+      get dst  push 4  add  set dst
+      jump 0
+    end end
+  end
+  get ct  push 2  eq
+  if
+    block loop
+      get dst  get e  ge  branch 1
+      get src  load  push 16777215  and  set v
+      get v  get key  eq
+      if
+        get dst  get v  store
+      else
+        get dst  get v  push -16777216  or  store
+      end
+      get src  push 3  add  set src
+      get dst  push 4  add  set dst
+      jump 0
+    end end
+  end
+  get ct  push 4  eq
+  if
+    block loop
+      get dst  get e  ge  branch 1
+      get src  load8  set v
+      get dst  get v  get v  push 8  shl  or  get v  push 16  shl  or
+      get src  load8 1  push 24  shl  or  store
+      get src  push 2  add  set src
+      get dst  push 4  add  set dst
+      jump 0
+    end end
+  end
+  get ct  eqz  get ct  push 3  eq  or
+  if
+    get depth  push 8  eq
+    if
+      block loop
+        get dst  get e  ge  branch 1
+        get dst  push PAL  get src  load8  push 2  shl  add  load  store
+        get src  push 1  add  set src
+        get dst  push 4  add  set dst
+        jump 0
+      end end
+    else
+      // several pixels in a byte, the first in its highest bits
+      push 1  get depth  shl  push 1  sub  set mask
+      block loop
+        get dst  get e  ge  branch 1
+        get x  get depth  mul  set v
+        get src  get v  push 3  shr_u  add  load8
+        push 8  get depth  sub  get v  push 7  and  sub  shr_u
+        get mask  and  set v
+        get dst  push PAL  get v  push 2  shl  add  load  store
+        get dst  push 4  add  set dst
+        get x  push 1  add  set x
+        jump 0
+      end end
+    end
+  end
+end
+
+// add the G_PW colours at G_LINE to the sums at base: the pixel at
+// column x goes to the sums of x / s (two words: red and blue, green and
+// alpha, each in 16 bits)
+func accum
+  param base
+  local src
+  local e
+  local q
+  local x
+  local dx
+  local s
+  local p
+  local a
+  local lo
+  local hi
+  global_get G_LINE  set src
+  get src  global_get G_PW  push 2  shl  add  set e
+  global_get G_X0  set x
+  global_get G_DX  set dx
+  push S_SCALE  load  set s
+  get dx  push 1  eq
+  if
+    // a whole line: s pixels at a time into one pair of sums
+    block loop
+      get src  get e  ge  branch 1
+      get src  get s  push 2  shl  add  set q
+      get q  get e  gt
+      if
+        get e  set q
+      end
+      push 0  set lo
+      push 0  set hi
+      block loop
+        get src  get q  ge  branch 1
+        get src  load  tee p  push 16711935  and  get lo  add  set lo
+        get p  push 8  shr_u  push 16711935  and  get hi  add  set hi
+        get src  push 4  add  set src
+        jump 0
+      end end
+      get base  get base  load  get lo  add  store
+      get base  get base  load 4  get hi  add  store 4
+      get base  push 8  add  set base
+      jump 0
+    end end
+    return
+  end
+  block loop
+    get src  get e  ge  branch 1
+    get src  load  set p
+    get base  get x  get s  div  push 3  shl  add  set a
+    get a  get a  load  get p  push 16711935  and  add  store
+    get a  get a  load 4  get p  push 8  shr_u  push 16711935  and  add  store 4
+    get src  push 4  add  set src
+    get x  get dx  add  set x
+    jump 0
+  end end
+end
+
+// the sums at base become line `by` of the picture (each the average of
+// the pixels that went into it); the sums are cleared
+func band_out
+  param base
+  param by
+  local s
+  local ow
+  local ch
+  local cw
+  local bx
+  local cnt
+  local half
+  local lo
+  local hi
+  local dst
+  push S_SCALE  load  set s
+  push S_OW  load  set ow
+  push S_H  load  get by  get s  mul  sub  set ch
+  get ch  get s  gt
+  if
+    get s  set ch
+  end
+  push S_ADDR  load  get by  get ow  mul  push 2  shl  add  set dst
+  block loop
+    get bx  get ow  ge  branch 1
+    push S_W  load  get bx  get s  mul  sub  set cw
+    get cw  get s  gt
+    if
+      get s  set cw
+    end
+    get cw  get ch  mul  set cnt
+    get cnt  push 1  shr_u  set half
+    get base  load  set lo
+    get base  load 4  set hi
+    get dst
+    get lo  push 65535  and  get half  add  get cnt  div_u
+    get hi  push 65535  and  get half  add  get cnt  div_u  push 8  shl  or
+    get lo  push 16  shr_u  get half  add  get cnt  div_u  push 16  shl  or
+    get hi  push 16  shr_u  get half  add  get cnt  div_u  push 24  shl  or
+    store
+    get base  push 0  store
+    get base  push 0  store 4
+    get base  push 8  add  set base
+    get dst  push 4  add  set dst
+    get bx  push 1  add  set bx
+    jump 0
+  end end
+end
+
+// a finished line of colours to the picture
+func emit
+  local y
+  local s
+  local i
+  local src
+  local dst
+  global_get G_Y0  global_get G_PY  global_get G_DY  mul  add  set y
+  push S_SCALE  load  set s
+  get s  push 1  eq  push S_LACE  load  eqz  and
+  if
+    // whole and not interlaced: straight into the picture
+    push S_ADDR  load  get y  push S_W  load  mul  push 2  shl  add  call convert
+    return
+  end
+  global_get G_LINE  call convert
+  get s  push 1  eq
+  if
+    // whole and interlaced: each pixel to its place
+    global_get G_LINE  set src
+    push S_ADDR  load  get y  push S_W  load  mul  global_get G_X0  add  push 2  shl  add  set dst
+    block loop
+      get i  global_get G_PW  ge  branch 1
+      get dst  get src  load  store
+      get src  push 4  add  set src
+      get dst  global_get G_DX  push 2  shl  add  set dst
+      get i  push 1  add  set i
+      jump 0
+    end end
+    return
+  end
+  push S_LACE  load
+  if
+    // interlaced: sums for the whole picture, made into pixels at the end
+    global_get G_ACC  get y  get s  div  push S_OW  load  mul  push 3  shl  add  call accum
+    return
+  end
+  global_get G_ACC  call accum
+  get y  push 1  add  get s  mod  eqz  get y  push 1  add  push S_H  load  eq  or
+  if
+    global_get G_ACC  get y  get s  div  call band_out
+  end
+end
+
+// a line is complete: unfilter it, colour it, and the next
+func row_done
+  local t
+  global_get G_FERR  eqz
+  if
+    call unfilter  set t
+    get t
+    if
+      get t  global_set G_FERR
+    else
+      call emit
+    end
+  end
+  global_get G_CUR  set t
+  global_get G_PREV  global_set G_CUR
+  get t  global_set G_PREV
+  push 0  global_set G_FILL
+  global_get G_PY  push 1  add  global_set G_PY
+  global_get G_PY  global_get G_PH  ge
+  if
+    call next_pass
+  end
+end
+
+// the unpacked bytes from G_C to G_O into lines
+func consume
+  local p
+  local e
+  local k
+  global_get G_C  set p
+  global_get G_O  set e
+  get p  get e  call adler
+  global_get G_TOT  get e  add  get p  sub  global_set G_TOT
+  block loop
+    get p  get e  ge  branch 1
+    global_get G_DONE  branch 1
+    global_get G_ROWB  push 1  add  global_get G_FILL  sub  set k
+    get k  get e  get p  sub  gt
+    if
+      get e  get p  sub  set k
+    end
+    global_get G_CUR  global_get G_FILL  add  get p  get k  call host_mem_copy  drop
+    get p  get k  add  set p
+    global_get G_FILL  get k  add  global_set G_FILL
+    global_get G_FILL  global_get G_ROWB  push 1  add  eq
+    if
+      call row_done
+    end
+    jump 0
+  end end
+  get e  global_set G_C
+end
+
+// the unpacked data area is nearly full: take its bytes into lines and
+// keep only the last 32 KB (DEFLATE copies from at most that far back).
+// Returns 0, or -6 when there is far more data than the lines take or
+// the stream has run past its end.
+func flush -> i32
+  local d
+  call consume
+  global_get G_TOT  push S_EXPECT  load  push 65536  add  gt  global_get G_ZOVER  push 8  gt  or
+  if
+    push -6
+    return
+  end
+  global_get G_O  push OB_NEW  sub  set d
+  get d  push 0  gt
+  if
+    push OB  global_get G_O  push 32768  sub  push 32768  call host_mem_copy  drop
+    push OB_NEW  global_set G_O
+    push OB_NEW  global_set G_C
+    global_get G_ORG  get d  sub  global_set G_ORG
+  end
+  push 0
+end
+
+// unpack the DEFLATE blocks up to the final one. Returns 0 or negative:
+// -1 bad block type, -2 bad stored block, -3 bad code, -4 a distance
+// before the start, -6 the stream ran out
+func inflate -> i32
+  local final
+  local type
+  local sym
+  local len
+  local dist
+  local o
+  local src
+  local e
+  local n
+  global_get G_O  set o
+  block loop
+    push 1  call bits  set final
+    push 2  call bits  set type
+    global_get G_ZOVER  push 8  gt
+    if
+      push -6
+      return
+    end
+    get type  eqz
+    if
+      // stored: from the next whole byte, a length, its complement, bytes
+      global_get G_BB  global_get G_BN  push 7  and  shr_u  global_set G_BB
+      global_get G_BN  global_get G_BN  push 7  and  sub  global_set G_BN
+      push 16  call bits  set len
+      push 16  call bits  get len  xor  push 65535  ne
+      if
+        push -2
+        return
+      end
+      block loop
+        get len  push 0  le  branch 1
+        get o  push OB_LIM  ge
+        if
+          get o  global_set G_O
+          call flush  set n
+          get n
+          if
+            get n
+            return
+          end
+          global_get G_O  set o
+        end
+        get o  push 8  call bits  store8
+        get o  push 1  add  set o
+        get len  push 1  sub  set len
+        jump 0
+      end end
+    end
+    get type  push 1  eq
+    if
+      call fixed
+    end
+    get type  push 2  eq
+    if
+      call dynamic  set n
+      get n
+      if
+        get n
+        return
+      end
+    end
+    get type  push 3  eq
+    if
+      push -1
+      return
+    end
+    get type
+    if
+      block loop
+        get o  push OB_LIM  ge
+        if
+          get o  global_set G_O
+          call flush  set n
+          get n
+          if
+            get n
+            return
+          end
+          global_get G_O  set o
+        end
+        // the next symbol: the quick look-up here, else decsym
+        global_get G_BN  push 15  lt
+        if
+          call zfill
+        end
+        push T_LIT  global_get G_BB  push 1023  and  push 2  shl  add  load  tee sym
+        if
+          global_get G_BB  get sym  push 16  shr_u  shr_u  global_set G_BB
+          global_get G_BN  get sym  push 16  shr_u  sub  global_set G_BN
+          get sym  push 65535  and  set sym
+        else
+          push T_LIT  call decsym  set sym
+        end
+        get sym  push 256  lt
+        if
+          get o  get sym  store8
+          get o  push 1  add  set o
+          jump 1
+        end
+        get sym  push 256  eq  branch 1
+        get sym  push 285  gt
+        if
+          push -3
+          return
+        end
+        get sym  push 257  sub  push 2  shl  set sym
+        push LBASE  get sym  add  load  push LEXT  get sym  add  load  call bits  add  set len
+        push T_DIST  call decsym  set sym
+        get sym  push 29  gt
+        if
+          push -3
+          return
+        end
+        get sym  push 2  shl  set sym
+        push DBASE  get sym  add  load  push DEXT  get sym  add  load  call bits  add  set dist
+        get dist  get o  global_get G_ORG  sub  gt
+        if
+          push -4
+          return
+        end
+        get o  get dist  sub  set src
+        get o  get len  add  set e
+        block loop
+          get o  get e  ge  branch 1
+          get o  get src  load8  store8
+          get o  push 1  add  set o
+          get src  push 1  add  set src
+          jump 0
+        end end
+        global_get G_ZOVER  push 8  gt
+        if
+          push -6
+          return
+        end
+        jump 0
+      end end
+    end
+    get final  branch 1
+    jump 0
+  end end
+  get o  global_set G_O
+  push 0
+end
+
+// the zlib stream of the IDAT chunks into the picture. Returns 1 or a
+// status.
+func unpack -> i32
+  local r
+  local v
+  local by
+  push S_EXPECT  call expected  store
+  push 0  global_set G_BB
+  push 0  global_set G_BN
+  push 0  global_set G_ZOVER
+  push 0  global_set G_CUT
+  push 0  global_set G_ZEND
+  push OB_NEW  global_set G_O
+  push OB_NEW  global_set G_C
+  push OB_NEW  global_set G_ORG
+  push 0  global_set G_TOT
+  push 1  global_set G_ADA
+  push 0  global_set G_ADB
+  push 0  global_set G_FERR
+  push 0  global_set G_DONE
+  push -1  global_set G_PASS
+  call next_pass
+  // the zlib header: method 8, the two bytes read as one number divide
+  // by 31, no preset dictionary
+  push 8  call bits  set r
+  push 8  call bits  set v
+  get r  push 15  and  push 8  ne
+  get r  push 8  shl  get v  or  push 31  mod  or  get v  push 32  and  or
+  if
+    push S_UNPACKED  push -1  store
+    push -6
+    return
+  end
+  call inflate  set r
+  get r  push 0  lt
+  if
+    push S_UNPACKED  push -1  store
+    push -6
+    return
+  end
+  call consume
+  push S_UNPACKED  global_get G_TOT  store
+  // the Adler-32 check: the four bytes after the data, if they are there
+  global_get G_BB  global_get G_BN  push 7  and  shr_u  global_set G_BB
+  global_get G_BN  global_get G_BN  push 7  and  sub  global_set G_BN
+  global_get G_ZOVER  push 3  shl  global_get G_BN  gt
+  if
+    push -6
+    return
+  end
+  global_get G_BN  push 3  shr_u  global_get G_ZOVER  sub  push 4  ge  global_get G_ZOVER  eqz  or
+  if
+    push 8  call bits  push 24  shl
+    push 8  call bits  push 16  shl  or
+    push 8  call bits  push 8  shl  or
+    push 8  call bits  or  set v
+    get v  global_get G_ADB  push 16  shl  global_get G_ADA  or  ne
+    if
+      push -6
+      return
+    end
+  end
+  global_get G_TOT  push S_EXPECT  load  ne
+  if
+    push -7
+    return
+  end
+  global_get G_FERR
+  if
+    global_get G_FERR
+    return
+  end
+  push S_LACE  load  push S_SCALE  load  push 1  gt  and
+  if
+    block loop
+      get by  push S_OH  load  ge  branch 1
+      global_get G_ACC  get by  push S_OW  load  mul  push 3  shl  add  get by  call band_out
+      get by  push 1  add  set by
+      jump 0
+    end end
+  end
+  push 1
+end
+
+// decode the picture of module NAME for a rectangle w x h (0 x 0: no
+// rectangle); sets and returns the status
+func decode -> i32
+  param w
+  param h
+  local t
+  local r
+  local s
+  local i
+  call host_time_ms  set t
+  push S_COUNT  push S_COUNT  load  push 1  add  store
+  push 0  set i
+  block loop
+    get i  push 60  ge  branch 1
+    get i  push S_COUNT  ne  get i  push S_MS  ne  and
+    if
+      get i  push 0  store
+    end
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push S_HASKEY  push 0  store
+  global_get G_INIT  eqz
+  if
+    call tables_init
+  end
+  // the palette: opaque black until PLTE says otherwise
+  push 0  set i
+  block loop
+    get i  push 1024  ge  branch 1
+    push PAL  get i  add  push -16777216  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  push STREAM  global_set G_P
+  push STREAM  global_set G_E
+  push 0  global_set G_FOFF
+  push -1  global_set G_HALF
+  push 0  global_set G_BLK
+  push 0  global_set G_NOIMG
+  push 0  global_set G_TEND
+  push 0  global_set G_ZLEFT
+  push 0  global_set G_ZEND
+  push 0  global_set G_CUT
+  call headers  set r
+  get r  eqz
+  if
+    call layout  set r
+  end
+  get r  eqz
+  if
+    get w  get h  call pick_scale  set s
+    get s  push 0  lt
+    if
+      get s  set r
+    else
+      push S_SCALE  get s  store
+      push S_OW  push S_W  load  get s  add  push 1  sub  get s  div  store
+      push S_OH  push S_H  load  get s  add  push 1  sub  get s  div  store
+      call place  set r
+      get r  eqz
+      if
+        call unpack  set r
+        get r  push 1  ne
+        if
+          // its room is given back
+          push S_FREE  push S_ADDR  load  store
+          global_get G_CUT
+          if
+            push -3  set r
+          end
+        end
+      end
+    end
+  end
+  push S_STATUS  get r  store
+  push S_MS  call host_time_ms  get t  sub  store
+  get r
+end
+
+// ── The pictures kept ────────────────────────────────────────────────
+
+// move the current picture's pixels to the start of the pixel area
+func move_down
+  local n
+  push S_OW  load  push S_OH  load  mul  push 4  mul  set n
+  push S_ADDR  load  push PIX  ne
+  if
+    push PIX  push S_ADDR  load  get n  call host_mem_copy  drop
+  end
+  push S_ADDR  push PIX  store
+  push S_FREE  push PIX  get n  add  store
+end
+
+// make `name` the picture that png_stat, png_pixel and the painting are
+// about, for a rectangle w x h, decoding it unless it is kept at the s
+// that rectangle needs (it may be kept at several); returns its status
+func want -> i32
+  param name
+  param w
+  param h
+  local i
+  local k
+  local n
+  push S_MAXPIX  push SELF  push K_MAXPIX  push 307200  call host_cas10_get  store
+  push S_MAXPIX  load  push 1  lt
+  if
+    push S_MAXPIX  push 1  store
+  end
+  push S_MAXPIX  load  push 1000000  gt
+  if
+    push S_MAXPIX  push 1000000  store
+  end
+  push NAME  get name  call scpy
+  push S_NKEPT  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    push KEPT  get i  push KEPT_SZ  mul  add  set k
+    get k  push NAME  call seq
+    if
+      // kept: its words and pixel address become the current ones
+      push 0  set n
+      block loop
+        get n  push 20  ge  branch 1
+        get n  get k  push K_VALS  add  get n  add  load  store
+        get n  push 4  add  set n
+        jump 0
+      end end
+      push S_ADDR  get k  load 52  store
+      push S_SCALE  get k  load 56  store
+      push S_OW  get k  load 60  store
+      push S_OH  get k  load 64  store
+      push S_LACE  get k  load 68  store
+      push S_STATUS  load  push 1  ne
+      if
+        push S_STATUS  load
+        return
+      end
+      get w  get h  call pick_scale  push S_SCALE  load  eq
+      if
+        push 1
+        return
+      end
+      // kept at another size (the window was resized, or the same
+      // picture is shown in two places): the size wanted may be kept too
+      push S_NKEPT  load  set n
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get w  get h  call decode  drop
+  // keep it (a picture that would not decode is kept too, so that it is
+  // not tried again at every paint)
+  push S_NKEPT  load  push KEPT_MAX  ge
+  if
+    // no entry left: drop the others and move this one's pixels down
+    push S_STATUS  load  push 1  eq
+    if
+      call move_down
+    else
+      push S_FREE  push PIX  store
+    end
+    push S_NKEPT  push 0  store
+  end
+  push KEPT  push S_NKEPT  load  push KEPT_SZ  mul  add  set k
+  get k  push NAME  call scpy
+  push 0  set i
+  block loop
+    get i  push 20  ge  branch 1
+    get k  push K_VALS  add  get i  add  get i  load  store
+    get i  push 4  add  set i
+    jump 0
+  end end
+  get k  push S_ADDR  load  store 52
+  get k  push S_SCALE  load  store 56
+  get k  push S_OW  load  store 60
+  get k  push S_OH  load  store 64
+  get k  push S_LACE  load  store 68
+  push S_NKEPT  push S_NKEPT  load  push 1  add  store
+  push S_STATUS  load
+end
+
+export func png_forget
+  push S_NKEPT  push 0  store
+  push S_FREE  push PIX  store
+  push S_STATUS  push 0  store
+  push S_W  push 0  store
+  push S_H  push 0  store
+  push S_OW  push 0  store
+  push S_OH  push 0  store
+end
+
+// THE PIXELS TO ANOTHER MODULE (2026-12-08, the browser's pictures):
+// png_rows(name, block, w, h, y, out, max), as jpeg_rows: the picture in
+// block `block` of module `name` fitted to w x h; y < 0 decodes afresh
+// and answers width * 65536 + height; y >= 0 copies row y (red, green,
+// blue, alpha; at most max bytes) and answers the width, -1 past the
+// end. A picture that cannot be shown: < 0.
+export func png_rows -> i32
+  param name
+  param blk
+  param w
+  param h
+  param y
+  param out
+  param max
+  local st
+  local n
+  push BASEB  get blk  call scpy
+  get y  push 0  lt
+  if
+    call png_forget
+  end
+  get name  get w  get h  call want  set st
+  push BASEB  push 0  store8
+  get st  push 1  ne
+  if
+    push -1  return
+  end
+  get y  push 0  lt
+  if
+    push S_OW  load  push 65536  mul  push S_OH  load  add  return
+  end
+  get y  push S_OH  load  ge
+  if
+    push -1  return
+  end
+  push S_OW  load  push 4  mul  set n
+  get n  get max  gt
+  if
+    get max  set n
+  end
+  push S_ADDR  load  get y  push S_OW  load  mul  push 4  mul  add  set st
+  block loop
+    get n  push 4  lt  branch 1
+    get out  get st  load  store
+    get out  push 4  add  set out
+    get st  push 4  add  set st
+    get n  push 4  sub  set n
+    jump 0
+  end end
+  push S_OW  load
+end
+
+export func png_open -> i32
+  param name
+  get name  push 0  push 0  call want
+end
+
+export func png_stat -> i32
+  param i
+  get i  push 0  lt  get i  push 14  gt  or
+  if
+    push 0
+    return
+  end
+  get i  push 13  eq
+  if
+    mem_size
+    return
+  end
+  get i  push 4  mul  load
+end
+
+export func png_pixel -> i32
+  param x
+  param y
+  local p
+  push S_STATUS  load  push 1  ne
+  get x  push 0  lt  or  get y  push 0  lt  or
+  get x  push S_OW  load  ge  or  get y  push S_OH  load  ge  or
+  if
+    push 0
+    return
+  end
+  push S_ADDR  load  get y  push S_OW  load  mul  get x  add  push 4  mul  add  set p
+  get p  load8  push 24  shl
+  get p  load8 1  push 16  shl  or
+  get p  load8 2  push 8  shl  or
+  get p  load8 3  or
+end
+
+export func png_paint -> i32
+  param name
+  param x
+  param y
+  param w
+  param h
+  get name  get x  get y  get w  get h  push 1000  push 0  call paint
+end
+
+export func png_paint_blend -> i32
+  param name
+  param x
+  param y
+  param w
+  param h
+  param alpha
+  param rgb
+  get alpha  push 0  lt
+  if
+    push 0  set alpha
+  end
+  get alpha  push 1000  gt
+  if
+    push 1000  set alpha
+  end
+  get name  get x  get y  get w  get h  get alpha  get rgb  call paint
+end
+
+// the kept picture as runs of one colour (made once for a picture and
+// a place; at most 4096, every pixel opaque, else 0 and the line way is
+// used), each run's rectangle given its colour from the tables at tb,
+// all drawn in one host_draw_rects: 1 if drawn
+func blend_runs -> i32
+  param x
+  param y
+  param s
+  param tb
+  param at
+  local pw
+  local ph
+  local n
+  local row
+  local i
+  local j
+  local p
+  local src
+  local rec
+  local k
+  push S_OW  load  set pw
+  push S_OH  load  set ph
+  global_get G_RADDR  push S_ADDR  load  ne
+  global_get G_RCNT  push S_COUNT  load  ne  or
+  global_get G_RX  get x  ne  or  global_get G_RY  get y  ne  or
+  global_get G_RS  get s  ne  or  global_get G_RTB  get tb  ne  or
+  if
+    push -1  global_set G_RADDR
+    push S_ADDR  load  set src
+    block loop
+      get row  get ph  ge  branch 1
+      push 0  set i
+      block loop
+        get i  get pw  ge  branch 1
+        get src  get row  get pw  mul  get i  add  push 4  mul  add  load  set p
+        get p  push 24  shr_u  push 255  ne
+        if
+          push 0
+          return
+        end
+        get i  push 1  add  set j
+        block loop
+          get j  get pw  ge  branch 1
+          get src  get row  get pw  mul  get j  add  push 4  mul  add  load  get p  ne  branch 1
+          get j  push 1  add  set j
+          jump 0
+        end end
+        get n  push 4096  ge
+        if
+          push 0
+          return
+        end
+        // the pixel, then its rectangle (x, y, w, h, colour)
+        get at  get n  push 4  mul  add  get p  store
+        get at  push 16384  add  get n  push 20  mul  add  set rec
+        get rec  get x  get i  get s  mul  add  store
+        get rec  get y  get row  get s  mul  add  store 4
+        get rec  get j  get i  sub  get s  mul  store 8
+        get rec  get s  store 12
+        get n  push 1  add  set n
+        get j  set i
+        jump 0
+      end end
+      get row  push 1  add  set row
+      jump 0
+    end end
+    get n  global_set G_RN
+    push S_ADDR  load  global_set G_RADDR
+    push S_COUNT  load  global_set G_RCNT
+    get x  global_set G_RX
+    get y  global_set G_RY
+    get s  global_set G_RS
+    get tb  global_set G_RTB
+  end
+  global_get G_RN  set n
+  block loop
+    get k  get n  ge  branch 1
+    get at  get k  push 4  mul  add  load  set p
+    get at  push 16384  add  get k  push 20  mul  add
+    get tb  get p  push 255  and  add  load8  push 16  shl
+    get tb  push 256  add  get p  push 8  shr_u  push 255  and  add  load8  push 8  shl  or
+    get tb  push 512  add  get p  push 16  shr_u  push 255  and  add  load8  or
+    store 16
+    get k  push 1  add  set k
+    jump 0
+  end end
+  get at  push 16384  add  get n  call host_draw_rects
+  push 1
+end
+
+// the kept picture (S_ADDR, S_OW x S_OH) drawn at x, y, s times larger,
+// each colour moved toward rgb by alpha (thousandths): three tables of
+// 256 and one line of pixels above the pictures kept (S_FREE)
+func draw_blend
+  param x
+  param y
+  param s
+  param alpha
+  param rgb
+  local tb
+  local line
+  local pw
+  local ph
+  local ch
+  local base
+  local c
+  local q
+  local v
+  local r
+  local i
+  local row
+  local src
+  local p
+  local prev
+  local out
+  local pages
+  push S_OW  load  set pw
+  push S_OH  load  set ph
+  push S_FREE  load  push 3  add  push -4  and  set tb
+  get tb  push 768  add  set line
+  // the top 16 KB stays free (callers' strings are put there)
+  // (and room for the runs: 4096 of 24 bytes)
+  get line  get pw  push 4  mul  add  push 98320  add  push 16384  add  push 65535  add  push 16  shr_u  set pages
+  get pages  mem_size  gt
+  if
+    get pages  mem_size  sub  mem_grow  push 0  lt
+    if
+      return
+    end
+  end
+  push S_PAGES  mem_size  store
+  // the tables: red, green, blue
+  block loop
+    get ch  push 3  ge  branch 1
+    get rgb  push 16  push 8  get ch  mul  sub  shr  push 255  and  set base
+    push 0  set c
+    block loop
+      get c  push 256  ge  branch 1
+      get alpha  get c  get base  sub  mul  set q
+      get q  push 1000  div  set v
+      get q  get v  push 1000  mul  sub  set r
+      get r  push 0  lt
+      if
+        get v  push 1  sub  set v
+        get r  push 1000  add  set r
+      end
+      get r  push 500  gt
+      get r  push 500  eq  get v  push 1  and  and  or
+      if
+        get v  push 1  add  set v
+      end
+      get v  get base  add  set v
+      get v  push 0  lt
+      if
+        push 0  set v
+      end
+      get v  push 255  gt
+      if
+        push 255  set v
+      end
+      get tb  get ch  push 256  mul  add  get c  add  get v  store8
+      get c  push 1  add  set c
+      jump 0
+    end end
+    get ch  push 1  add  set ch
+    jump 0
+  end end
+  // an opaque picture of few runs: one rectangle a run, recoloured
+  get x  get y  get s  get tb  get line  get pw  push 4  mul  add  push 3  add  push -4  and
+  call blend_runs
+  if
+    return
+  end
+  push S_ADDR  load  set src
+  // (not the first pixel, so it is worked out)
+  get src  load  push 1  xor  set prev
+  block loop
+    get row  get ph  ge  branch 1
+    push 0  set i
+    block loop
+      get i  get pw  ge  branch 1
+      get src  load  set p
+      get p  get prev  ne
+      if
+        get p  set prev
+        get tb  get p  push 255  and  add  load8
+        get tb  push 256  add  get p  push 8  shr_u  push 255  and  add  load8  push 8  shl  or
+        get tb  push 512  add  get p  push 16  shr_u  push 255  and  add  load8  push 16  shl  or
+        get p  push -16777216  and  or  set out
+      end
+      get line  get i  push 4  mul  add  get out  store
+      get src  push 4  add  set src
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get line  get pw  push 1  get x  get y  get row  get s  mul  add  get s  call host_draw_pixels
+    get row  push 1  add  set row
+    jump 0
+  end end
+end
+
+func paint -> i32
+  param name
+  param x
+  param y
+  param w
+  param h
+  param alpha
+  param rgb
+  local st
+  local pw
+  local ph
+  local s
+  local k
+  get name  get w  get h  call want  set st
+  get st  push 1  ne
+  if
+    push 220  push 120  push 110  call host_draw_fill
+    push E_DAMAGED  set s
+    get st  push -1  eq
+    if
+      push E_NONE  set s
+    end
+    get st  push -2  eq
+    if
+      push E_NOTPNG  set s
+    end
+    get st  push -4  eq
+    if
+      push E_KIND  set s
+    end
+    get st  push -5  eq
+    if
+      push E_LARGE  set s
+    end
+    get st  push -6  eq
+    if
+      push E_UNPACK  set s
+    end
+    get x  push 8  add  get y  push 8  add  get s  call host_draw_str
+    push S_SHOWNW  push 0  store
+    push 0  return
+  end
+  push S_OW  load  set pw
+  push S_OH  load  set ph
+  push 1  set s
+  push S_SCALE  load  push 1  eq
+  if
+    push NAME  push K_SCALE  push 0  call host_cas10_get  set s
+    get s  push 1  lt
+    if
+      // the largest whole number of screen pixels that fits
+      get w  get pw  div  set s
+      get h  get ph  div  set k
+      get k  get s  lt
+      if
+        get k  set s
+      end
+    end
+    get s  push 1  lt
+    if
+      push 1  set s
+    end
+    get s  push 64  gt
+    if
+      push 64  set s
+    end
+  end
+  // in the middle; a picture larger than the rectangle starts at its corner
+  get w  get pw  get s  mul  sub  set k
+  get k  push 0  gt
+  if
+    get x  get k  push 2  div  add  set x
+  end
+  get h  get ph  get s  mul  sub  set k
+  get k  push 0  gt
+  if
+    get y  get k  push 2  div  add  set y
+  end
+  get alpha  push 1000  ge
+  if
+    push S_ADDR  load  get pw  get ph  get x  get y  get s  call host_draw_pixels
+  else
+    get x  get y  get s  get alpha  get rgb  call draw_blend
+  end
+  // how large it is on the screen: a window smaller than it scrolls
+  push S_SHOWNW  get pw  get s  mul  store
+  get ph  get s  mul
+end
+
+// how wide the picture last painted is on the screen, in pixels
+export func png_content_w -> i32
+  push S_SHOWNW  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// max_pixels: 307200                   
+// park: 1                              

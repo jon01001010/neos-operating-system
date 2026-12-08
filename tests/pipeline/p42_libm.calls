@@ -1,0 +1,76 @@
+# p42: libm through libm.nb, frexp/ldexp/modf in the module (native: the same musl libm)
+l power ddd 2 10
+l power ddd 2 0.5
+l power ddd 10 -3
+l power ddd -8 0.3333333333333333
+l power ddd 0 0
+l power ddd 1.0001 10000
+l power ddd 3.5 2.25
+l power ddd inf -inf
+l power ddd -2 3
+l power ddd 10000000000.0 0.1
+l expo dd 0.5
+l expo dd 1
+l expo dd 2
+l expo dd -3
+l expo dd 10
+l expo dd 100
+l expo dd -700
+l expo dd 709
+l expo dd 1e-300
+l expo dd nan
+l trig dd 0
+l trig dd 0.5
+l trig dd 1
+l trig dd 3.14159
+l trig dd -10
+l trig dd 1000000.0
+l trig dd 1e+22
+l trig dd inf
+l angle ddd 1 1
+l angle ddd -1 0.5
+l angle ddd 0 -1
+l angle ddd 3 4
+l angle ddd -0.0 -0.0
+l angle ddd 1e-300 1e+300
+l lengths ddd 3 4
+l lengths ddd 1e+200 1e+200
+l lengths ddd -27 1
+l lengths ddd 0 0
+l lengths ddd 5e-324 5e-324
+l hyper dd 0
+l hyper dd 0.5
+l hyper dd -2
+l hyper dd 10
+l hyper dd -0.0
+l hyper dd 30
+l logs dd 1
+l logs dd 2
+l logs dd 0.001
+l logs dd 1000
+l logs dd 1e+300
+l logs dd 3
+l special dd 0
+l special dd 0.5
+l special dd -1
+l special dd 2.5
+l special dd 6
+l special dd -3.3
+l floats ff 0
+l floats ff 1
+l floats ff -2.5
+l floats ff 100
+l floats ff 0.001
+l parts dd 0
+l parts dd 1
+l parts dd -2.5
+l parts dd 123.456
+l parts dd 1e-310
+l parts dd 1e+300
+l parts dd inf
+l interest dii 1 5
+l interest dii 10 7
+l interest dii 30 3
+l simpson di 10
+l simpson di 100
+l simpson di 1000

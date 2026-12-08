@@ -1,0 +1,41 @@
+// memory: 1
+func g1 -> i32
+  push 1
+  mem_grow
+  drop
+  push 131068
+  load
+end
+func g2 -> i32
+  push 70000
+  push 9
+  store
+  push 1
+  mem_grow
+end
+func g3 -> i32
+  push 1
+  call hostgrow
+  drop
+  push 131068
+  load
+end
+func g4 -> i32
+  push 2000
+  mem_grow
+end
+func g5 -> i32
+  push -1
+  mem_grow
+end
+func g6 -> i32
+  local i
+  loop
+    push 1
+    mem_grow
+    push -1
+    ne
+    branch 0
+  end
+  mem_size
+end

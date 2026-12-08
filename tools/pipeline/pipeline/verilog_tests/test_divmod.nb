@@ -1,0 +1,28 @@
+
+
+// translated from C by c2nb v8
+// source: test_divmod.c
+
+
+// @func divmod exported
+export func divmod -> i32
+  param a
+  param b
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  get a
+  get b
+  div
+  push 100
+  mul
+  get a
+  get b
+  mod
+  add
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end

@@ -1,0 +1,14 @@
+// cas9: 1
+// name: keep
+// version: 1
+// category: folder
+// description: hostile (FOREIGN): says `unload: no` in its own header, so the system keeps it
+// format: nb
+// decoder: kernel
+// memory: 1
+// unload: no
+// init:
+
+export func keep_fn -> i32
+  push 1
+end

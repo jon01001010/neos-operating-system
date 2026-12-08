@@ -1,0 +1,241 @@
+// cas9: 1
+// name: watchdog
+// version: 1
+// category: library
+// description: timeout guardian for process ticks
+// format: nb
+// decoder: kernel
+// public: wd_set wd_check wd_pet wd_timeout wd_count wd_reset wd_active wd_elapsed
+// memory: 1
+// init: wd_init
+// host:
+
+// Memory: 0=wd_count
+// 64: watchdogs (16 max, 16 bytes: [pid:i32][timeout_ms:i32][elapsed_ms:i32][active:i32])
+
+const WD_TBL 64
+const WD_ENT 16
+const WD_MAX 16
+
+export func wd_init
+  push 0
+  push 0
+  store
+end
+
+// wd_set(pid, timeout_ms) -> watchdog id
+export func wd_set -> i32
+  param pid
+  param timeout
+  local id
+  local off
+  push 0
+  load
+  set id
+  get id
+  push WD_MAX
+  ge
+  if
+    push -1
+    return
+  end
+  push WD_TBL
+  get id
+  push WD_ENT
+  mul
+  add
+  set off
+  get off
+  get pid
+  store
+  get off
+  push 4
+  add
+  get timeout
+  store
+  get off
+  push 8
+  add
+  push 0
+  store
+  get off
+  push 12
+  add
+  push 1
+  store
+  push 0
+  get id
+  push 1
+  add
+  store
+  get id
+end
+
+// wd_check(id, dt_ms) -> 1 if timed out
+export func wd_check -> i32
+  param id
+  param dt
+  local off
+  push WD_TBL
+  get id
+  push WD_ENT
+  mul
+  add
+  set off
+  get off
+  push 12
+  add
+  load
+  eqz
+  if
+    push 0
+    return
+  end
+  get off
+  push 8
+  add
+  get off
+  push 8
+  add
+  load
+  get dt
+  add
+  store
+  get off
+  push 8
+  add
+  load
+  get off
+  push 4
+  add
+  load
+  ge
+end
+
+// wd_pet(id) — reset elapsed to 0
+export func wd_pet
+  param id
+  push WD_TBL
+  get id
+  push WD_ENT
+  mul
+  add
+  push 8
+  add
+  push 0
+  store
+end
+
+// wd_timeout(id) -> timeout threshold
+export func wd_timeout -> i32
+  param id
+  push WD_TBL
+  get id
+  push WD_ENT
+  mul
+  add
+  push 4
+  add
+  load
+end
+
+export func wd_elapsed -> i32
+  param id
+  push WD_TBL
+  get id
+  push WD_ENT
+  mul
+  add
+  push 8
+  add
+  load
+end
+
+export func wd_active -> i32
+  param id
+  push WD_TBL
+  get id
+  push WD_ENT
+  mul
+  add
+  push 12
+  add
+  load
+end
+
+export func wd_count -> i32
+  push 0
+  load
+end
+
+export func wd_reset
+  push 0
+  push 0
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

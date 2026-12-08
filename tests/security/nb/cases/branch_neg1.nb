@@ -1,0 +1,7 @@
+func f -> i32
+  block
+    push 1
+    branch -1
+  end
+  push 5
+end

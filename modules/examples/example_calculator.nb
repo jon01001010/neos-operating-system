@@ -1,0 +1,468 @@
+// cas9: 1
+// name: example_calculator
+// version: 1
+// category: example
+// description: Calculator: type numbers and + - * /, Enter for the result
+// format: nb
+// decoder: kernel
+// init: example_calculator__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named calculator.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_time_ms()
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global cur f32 0
+global acc f32 0
+global op f32 0
+
+export func example_calculator__globals_init
+ pushf 0 global_set cur pushf 0 global_set acc pushf 0 global_set op
+end
+
+export func example_calculator_apply
+ global_get op pushf 0 feq if global_get cur global_set acc end global_get op pushf 43 feq if global_get acc global_get cur fadd global_set acc end global_get op pushf 45 feq if global_get acc global_get cur fsub global_set acc
+ end global_get op pushf 42 feq if global_get acc global_get cur fmul global_set acc end global_get op pushf 47 feq global_get cur pushf 0 fne and if global_get acc global_get cur fdiv global_set acc end
+end
+
+export func example_calculator_tick
+ call _tb
+local k f32
+ global_get _k push 0 global_set _k i2f set k get k pushf 48 fge get k pushf 57 fle and if global_get cur pushf 10 fmul get k pushf 48 fsub fadd global_set cur end get k
+ pushf 43 feq get k pushf 45 feq or get k pushf 42 feq or get k pushf 47 feq or if
+call example_calculator_apply
+ get k global_set op pushf 0 global_set cur end get k pushf 13 feq get k pushf 61 feq or if
+call example_calculator_apply
+ pushf 0 global_set op global_get acc global_set cur end get k pushf 67 feq get k pushf 8 feq or if pushf 0 global_set cur pushf 0 global_set acc pushf 0 global_set op end
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H pushf 20 pushf 20 pushf 35 call _fi pushf 0 pushf 0 get W get H call _rc pushf 40 pushf 40 pushf 64 call _fi pushf 20 pushf 30 get W pushf 40 fsub
+ pushf 70 call _rc pushf 255 pushf 255 pushf 255 call _fi push 40 push 65 push 8 sub global_get cur call _nf call _ff call host_draw_str pushf 140 pushf 140 pushf 180 call _fi push 40 push 130 push 8
+ sub global_get acc call _nf call _ff call host_draw_str global_get op pushf 0 fgt if pushf 255 pushf 107 pushf 43 call _fi
+local _a
+
+local _b
+ get W pushf 60 fsub f2i set _a push 65 set _b get _a get _b global_get op f2i call _ch end pushf 90 pushf 90 pushf 128 call _fi push 20 get H pushf 30 fsub f2i push 8
+ sub
+string _s1 "digits, + - * /, Enter, C clears"
+ push _s1 call _ff call host_draw_str call _te
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+export func example_calculator_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_calculator_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: calculator
+//| // Calculator: type a number, then + - * or /, the second
+//| // number, then Enter (or =). C clears.
+//| let cur = 0
+//| let acc = 0
+//| let op = 0
+//|
+//| func apply,
+//|   if op == 0, acc = cur .
+//|   if op == 43, acc = acc + cur .
+//|   if op == 45, acc = acc - cur .
+//|   if op == 42, acc = acc * cur .
+//|   if op == 47 and cur != 0, acc = acc / cur .
+//| .
+//|
+//| func tick,
+//|   let k = key
+//|   if k >= 48 and k <= 57,
+//|     cur = cur * 10 + (k - 48)
+//|   .
+//|   if k == 43 or k == 45 or k == 42 or k == 47,
+//|     apply
+//|     op = k
+//|     cur = 0
+//|   .
+//|   if k == 13 or k == 61,
+//|     apply
+//|     op = 0
+//|     cur = acc
+//|   .
+//|   if k == 67 or k == 8,
+//|     cur = 0 ; acc = 0 ; op = 0
+//|   .
+//|
+//|   let W = width
+//|   let H = height
+//|   fill 20 20 35
+//|   rect 0 0 W H
+//|   fill 40 40 64
+//|   rect 20 30 (W - 40) 70
+//|   fill 255 255 255
+//|   drawnum 40 65 cur
+//|   fill 140 140 180
+//|   drawnum 40 130 acc
+//|   if op > 0,
+//|     fill 255 107 43
+//|     text (W - 60) 65 op
+//|   .
+//|   fill 90 90 128
+//|   drawstr 20 (H - 30) "digits, + - * /, Enter, C clears"
+//| .
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

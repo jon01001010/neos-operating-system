@@ -1,0 +1,805 @@
+// cas9: 1
+// name: example_sequencer
+// version: 1
+// category: example
+// description: Music Sequencer - click grid to place notes, space to play
+// format: nb
+// decoder: kernel
+// init: example_sequencer__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named sequencer.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_pointer(i32)
+// extern void host_audio_tone(i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_time_ms()
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_alpha(i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global COLS f32 0
+global ROWS f32 0
+global TOTAL f32 0
+global playing f32 0
+global stepN f32 0
+global tick_count f32 0
+global bpm f32 0
+
+global example_sequencer__ran 0
+export func example_sequencer__globals_init
+ pushf 16 global_set COLS pushf 8 global_set ROWS pushf 128 global_set TOTAL pushf 0 global_set playing pushf 0 global_set stepN pushf 0 global_set tick_count pushf 180 global_set bpm
+end
+
+export func example_sequencer_init
+ push 0 global_get TOTAL call _an
+local i f32
+ pushf 0 set i block loop get i global_get TOTAL flt eqz branch 1 push 0 get i pushf 0 call _as get i pushf 1 fadd set i jump 0 end end push 0 pushf 0 pushf 1 call _as
+ push 0 pushf 18 pushf 1 call _as push 0 pushf 4 pushf 1 call _as push 0 pushf 22 pushf 1 call _as push 0 pushf 35 pushf 1 call _as push 0 pushf 39 pushf 1 call _as
+ push 0 pushf 48 pushf 1 call _as push 0 pushf 52 pushf 1 call _as push 0 pushf 55 pushf 1 call _as push 0 pushf 59 pushf 1 call _as push 0 pushf 97 pushf 1 call _as
+ push 0 pushf 100 pushf 1 call _as push 0 pushf 105 pushf 1 call _as push 0 pushf 110 pushf 1 call _as push 0 pushf 115 pushf 1 call _as
+end
+
+export func example_sequencer_note_freq -> f32
+param row f32
+ get row pushf 0 feq if pushf 1047 return end get row pushf 1 feq if pushf 988 return end get row pushf 2 feq if pushf 880 return end get row pushf 3 feq if
+ pushf 784 return end get row pushf 4 feq if pushf 698 return end get row pushf 5 feq if pushf 659 return end get row pushf 6 feq if pushf 587 return end get row pushf 7
+ feq if pushf 523 return end pushf 440 return pushf 0
+end
+
+export func example_sequencer_tick
+  global_get example_sequencer__ran
+  eqz
+  if
+  push 1
+  global_set example_sequencer__ran
+  call example_sequencer_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local cw f32
+ get W pushf 40 fsub global_get COLS fdiv call _fl set cw
+local ch f32
+ get H pushf 100 fsub global_get ROWS fdiv call _fl set ch get cw pushf 50 fgt if pushf 50 set cw end get ch pushf 50 fgt if pushf 50 set ch end
+local gw f32
+ get cw global_get COLS fmul set gw
+local gh f32
+ get ch global_get ROWS fmul set gh
+local ox f32
+ get W get gw fsub pushf 2 fdiv call _fl set ox
+local oy f32
+ pushf 50 set oy
+local k f32
+ global_get _k push 0 global_set _k i2f set k get k pushf 32 feq if global_get playing pushf 0 feq if pushf 1 global_set playing pushf 0 global_set stepN else pushf 0 global_set playing end end global_get _ck
+ if
+local mx f32
+ push 0 call _rf call host_pointer i2f set mx
+local my f32
+ push 1 call _rf call host_pointer i2f set my
+local gx f32
+ get mx get ox fsub get cw fdiv call _fl set gx
+local gy f32
+ get my get oy fsub get ch fdiv call _fl set gy get gx pushf 0 fge get gx global_get COLS flt and get gy pushf 0 fge and get gy global_get ROWS flt
+ and if
+local idx f32
+ get gy global_get COLS fmul get gx fadd set idx push 0 get idx call _ag pushf 0 feq if push 0 get idx pushf 1 call _as else push 0 get idx pushf 0 call _as end end
+ end global_get playing pushf 1 feq if global_get tick_count pushf 1 fadd global_set tick_count
+local spf f32
+ pushf 60 global_get bpm fdiv pushf 15 fmul pushf 0.5 fadd call _fl set spf global_get tick_count get spf fge if pushf 0 global_set tick_count
+local r f32
+ pushf 0 set r block loop get r global_get ROWS flt eqz branch 1 push 0 get r global_get COLS fmul global_get stepN fadd call _ag pushf 1 feq if
+local f f32
+ get r
+call example_sequencer_note_freq
+ set f get f f2i push 120 push 1 call _rf call host_audio_tone end get r pushf 1 fadd set r jump 0 end end global_get stepN pushf 1 fadd global_get COLS call _md global_set stepN end end pushf 15
+ pushf 12 pushf 25 call _fi pushf 0 pushf 0 get W get H call _rc pushf 0 set r block loop get r global_get ROWS flt eqz branch 1
+local c f32
+ pushf 0 set c block loop get c global_get COLS flt eqz branch 1
+local x f32
+ get ox get c get cw fmul fadd set x
+local y f32
+ get oy get r get ch fmul fadd set y
+local on f32
+ push 0 get r global_get COLS fmul get c fadd call _ag set on get on pushf 1 feq if
+local hue f32
+ get r pushf 30 fmul set hue get r pushf 2 flt if pushf 255 pushf 100 pushf 100 call _fi else get r pushf 4 flt if pushf 255 pushf 200 pushf 80 call _fi else get r
+ pushf 6 flt if pushf 100 pushf 220 pushf 150 call _fi else pushf 100 pushf 150 pushf 255 call _fi end end end get x pushf 1 fadd get y pushf 1 fadd get cw pushf 2 fsub
+ get ch pushf 2 fsub call _rc else pushf 25 pushf 22 pushf 35 call _fi get x pushf 1 fadd get y pushf 1 fadd get cw pushf 2 fsub get ch pushf 2 fsub call _rc end get c
+ pushf 1 fadd set c jump 0 end end get r pushf 1 fadd set r jump 0 end end global_get playing pushf 1 feq if pushf 0.3 call _aa pushf 255 pushf 255 pushf 255 call _fi get ox
+ global_get stepN get cw fmul fadd get oy get cw get gh call _rc pushf 1 call _aa end pushf 0.15 call _aa pushf 100 pushf 100 pushf 130 call _fi pushf 0 set c block loop get c global_get COLS
+ pushf 1 fadd flt eqz branch 1 get ox get c get cw fmul fadd get oy pushf 1 get gh call _rc get c pushf 1 fadd set c jump 0 end end pushf 0 set r block loop
+ get r global_get ROWS pushf 1 fadd flt eqz branch 1 get ox get oy get r get ch fmul fadd get gw pushf 1 call _rc get r pushf 1 fadd set r jump 0 end end pushf 1
+ call _aa pushf 120 pushf 120 pushf 150 call _fi
+local _a
+
+local _b
+ get ox pushf 25 fsub f2i set _a get oy get ch pushf 2 fdiv fadd f2i set _b get _a get _b push 67 call _ch get _a push 10 add get _b push 54 call _ch get ox
+ pushf 25 fsub f2i set _a get oy get ch fadd get ch pushf 2 fdiv fadd f2i set _b get _a get _b push 66 call _ch get _a push 10 add get _b push 53 call _ch get ox
+ pushf 25 fsub f2i set _a get oy get ch pushf 2 fmul fadd get ch pushf 2 fdiv fadd f2i set _b get _a get _b push 65 call _ch get _a push 10 add get _b push 53
+ call _ch get ox pushf 25 fsub f2i set _a get oy get ch pushf 3 fmul fadd get ch pushf 2 fdiv fadd f2i set _b get _a get _b push 71 call _ch get _a push 10 add
+ get _b push 53 call _ch get ox pushf 25 fsub f2i set _a get oy get ch pushf 4 fmul fadd get ch pushf 2 fdiv fadd f2i set _b get _a get _b push 70 call _ch get _a
+ push 10 add get _b push 53 call _ch get ox pushf 25 fsub f2i set _a get oy get ch pushf 5 fmul fadd get ch pushf 2 fdiv fadd f2i set _b get _a get _b push 69
+ call _ch get _a push 10 add get _b push 53 call _ch get ox pushf 25 fsub f2i set _a get oy get ch pushf 6 fmul fadd get ch pushf 2 fdiv fadd f2i set _b get _a
+ get _b push 68 call _ch get _a push 10 add get _b push 53 call _ch get ox pushf 25 fsub f2i set _a get oy get ch pushf 7 fmul fadd get ch pushf 2 fdiv fadd f2i
+ set _b get _a get _b push 67 call _ch get _a push 10 add get _b push 53 call _ch pushf 200 pushf 200 pushf 220 call _fi global_get playing pushf 0 feq if get W pushf 2
+ fdiv pushf 50 fsub f2i set _a get H pushf 30 fsub f2i set _b get _a get _b push 83 call _ch get _a push 10 add get _b push 80 call _ch get _a push 20 add get _b
+ push 65 call _ch get _a push 30 add get _b push 67 call _ch get _a push 40 add get _b push 69 call _ch get _a push 50 add get _b push 32 call _ch get _a push 60
+ add get _b push 80 call _ch get _a push 70 add get _b push 76 call _ch get _a push 80 add get _b push 65 call _ch get _a push 90 add get _b push 89 call _ch
+ else get W pushf 2 fdiv pushf 50 fsub f2i set _a get H pushf 30 fsub f2i set _b get _a get _b push 80 call _ch get _a push 10 add get _b push 76 call _ch get _a
+ push 20 add get _b push 65 call _ch get _a push 30 add get _b push 89 call _ch get _a push 40 add get _b push 73 call _ch get _a push 50 add get _b push 78
+ call _ch get _a push 60 add get _b push 71 call _ch get _a push 70 add get _b push 46 call _ch get _a push 80 add get _b push 46 call _ch get _a push 90 add
+ get _b push 46 call _ch end pushf 100 pushf 100 pushf 130 call _fi push 10 set _a get H pushf 30 fsub f2i set _b get _a get _b push 66 call _ch get _a push 10 add
+ get _b push 80 call _ch get _a push 20 add get _b push 77 call _ch pushf 255 pushf 220 pushf 80 call _fi push 50 get H pushf 30 fsub f2i push 8 sub global_get bpm call _nf
+ call _ff call host_draw_str call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+export func example_sequencer_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _aa
+param a f32
+call _rf
+get a pushf 255 fmul f2i call host_draw_alpha
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_sequencer_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: sequencer
+//| // Music Sequencer - click grid to place notes, space to play
+//| const COLS = 16
+//| const ROWS = 8
+//| const TOTAL = 128
+//| let playing = 0
+//| let stepN = 0
+//| let tick_count = 0
+//| let bpm = 180
+//| 
+//| func init,
+//|   array grid TOTAL
+//|   for i 0 to TOTAL,
+//|     set grid i = 0
+//|   .
+//|   // Preset pattern
+//|   set grid 0 = 1
+//|   set grid 18 = 1
+//|   set grid 4 = 1
+//|   set grid 22 = 1
+//|   set grid 35 = 1
+//|   set grid 39 = 1
+//|   set grid 48 = 1
+//|   set grid 52 = 1
+//|   set grid 55 = 1
+//|   set grid 59 = 1
+//|   set grid 97 = 1
+//|   set grid 100 = 1
+//|   set grid 105 = 1
+//|   set grid 110 = 1
+//|   set grid 115 = 1
+//| .
+//| 
+//| func note_freq row,
+//|   // C major scale descending: C6 B5 A5 G5 F5 E5 D5 C5
+//|   if row == 0, return 1047 .
+//|   if row == 1, return 988 .
+//|   if row == 2, return 880 .
+//|   if row == 3, return 784 .
+//|   if row == 4, return 698 .
+//|   if row == 5, return 659 .
+//|   if row == 6, return 587 .
+//|   if row == 7, return 523 .
+//|   return 440
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let cw = floor ((W - 40) / COLS)
+//|   let ch = floor ((H - 100) / ROWS)
+//|   if cw > 50, cw = 50 .
+//|   if ch > 50, ch = 50 .
+//|   let gw = cw * COLS
+//|   let gh = ch * ROWS
+//|   let ox = floor ((W - gw) / 2)
+//|   let oy = 50
+//| 
+//|   // Space toggles play
+//|   let k = key
+//|   if k == 32,
+//|     if playing == 0, playing = 1 ; stepN = 0 .
+//|     else, playing = 0 .
+//|   .
+//| 
+//|   // Click to toggle cells
+//|   if click,
+//|     let mx = mousex
+//|     let my = mousey
+//|     let gx = floor ((mx - ox) / cw)
+//|     let gy = floor ((my - oy) / ch)
+//|     if gx >= 0 and gx < COLS and gy >= 0 and gy < ROWS,
+//|       let idx = gy * COLS + gx
+//|       if get grid idx == 0, set grid idx = 1 .
+//|       else, set grid idx = 0 .
+//|     .
+//|   .
+//| 
+//|   // Advance step
+//|   if playing == 1,
+//|     tick_count += 1
+//|     let spf = round (60 / bpm * 15)
+//|     if tick_count >= spf,
+//|       tick_count = 0
+//|       // Play notes in current column
+//|       for r 0 to ROWS,
+//|         if get grid (r * COLS + stepN) == 1,
+//|           let f = note_freq r
+//|           tone f 120 1
+//|         .
+//|       .
+//|       stepN = (stepN + 1) % COLS
+//|     .
+//|   .
+//| 
+//|   // === DRAW ===
+//|   fill 15 12 25 ; rect 0 0 W H
+//| 
+//|   // Grid
+//|   for r 0 to ROWS,
+//|     for c 0 to COLS,
+//|       let x = ox + c * cw
+//|       let y = oy + r * ch
+//|       let on = get grid (r * COLS + c)
+//|       if on == 1,
+//|         // Note color by row
+//|         let hue = r * 30
+//|         if r < 2, fill 255 100 100 .
+//|         else if r < 4, fill 255 200 80 .
+//|         else if r < 6, fill 100 220 150 .
+//|         else, fill 100 150 255 .
+//|         rect (x + 1) (y + 1) (cw - 2) (ch - 2)
+//|       . else,
+//|         fill 25 22 35
+//|         rect (x + 1) (y + 1) (cw - 2) (ch - 2)
+//|       .
+//|     .
+//|   .
+//| 
+//|   // Playhead
+//|   if playing == 1,
+//|     alpha 0.3
+//|     fill 255 255 255
+//|     rect (ox + stepN * cw) oy cw gh
+//|     alpha 1
+//|   .
+//| 
+//|   // Grid lines
+//|   alpha 0.15
+//|   fill 100 100 130
+//|   for c 0 to (COLS + 1),
+//|     rect (ox + c * cw) oy 1 gh
+//|   .
+//|   for r 0 to (ROWS + 1),
+//|     rect ox (oy + r * ch) gw 1
+//|   .
+//|   alpha 1
+//| 
+//|   // Note labels
+//|   fill 120 120 150
+//|   text (ox - 25) (oy + ch / 2) 67 54
+//|   text (ox - 25) (oy + ch + ch / 2) 66 53
+//|   text (ox - 25) (oy + ch * 2 + ch / 2) 65 53
+//|   text (ox - 25) (oy + ch * 3 + ch / 2) 71 53
+//|   text (ox - 25) (oy + ch * 4 + ch / 2) 70 53
+//|   text (ox - 25) (oy + ch * 5 + ch / 2) 69 53
+//|   text (ox - 25) (oy + ch * 6 + ch / 2) 68 53
+//|   text (ox - 25) (oy + ch * 7 + ch / 2) 67 53
+//| 
+//|   // HUD
+//|   fill 200 200 220
+//|   if playing == 0,
+//|     text (W / 2 - 50) (H - 30) 83 80 65 67 69 32 80 76 65 89
+//|   . else,
+//|     text (W / 2 - 50) (H - 30) 80 76 65 89 73 78 71 46 46 46
+//|   .
+//|   fill 100 100 130
+//|   text 10 (H - 30) 66 80 77
+//|   fill 255 220 80
+//|   drawnum 50 (H - 30) bpm
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

@@ -1,0 +1,4 @@
+f fmadd 1.5 2 0.25
+f fmadd -3 0.1 7
+i dbl_half 7
+i dbl_half -9

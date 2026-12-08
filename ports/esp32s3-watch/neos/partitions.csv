@@ -1,0 +1,8 @@
+# NEos on the watch: the firmware, and neosfs: a FAT volume holding the
+# MODULES folder (made at build time from watch_modules.txt), mounted as
+# the Pi mounts its card; modules save their footers into it.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x300000,
+neosfs,   data, fat,     0x310000, 0x600000,

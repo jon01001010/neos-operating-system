@@ -1,0 +1,29 @@
+
+
+// translated from C by c2nb v8
+// source: test_if.c
+
+
+// @func max exported
+export func max -> i32
+  param a
+  param b
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  // @branch — if
+  get a
+  get b
+  gt
+  if
+  get a
+  return
+  else
+  get b
+  return
+  end
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end

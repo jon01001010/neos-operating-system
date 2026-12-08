@@ -1,0 +1,60 @@
+
+================================================
+  NEos full desktop on bare-metal Pi 3B
+================================================
+
+[probe] mailbox: ok 
+[fb] HDMI 640x400 at 0x3c100000
+[emmc] CMD0 failed
+[emmc] no card / init failed (expected in QEMU)
+[fb] using blit-to-HDMI strategy (preserves text rendering)
+[shell] up
+------------------------------------------------
+  load wm        ... ok
+  load taskbar   ... ok
+  load monitor   ... ok
+  load help      ... ok
+  load ide       ... ok
+  load terminal  ... ok
+  load desktop   ... ok
+  load winedit   ... ok
+  load clock     ... ok
+  load calc      ... ok
+  load bargraph  ... ok
+  load sysinfo   ... ok
+  load paint     ... ok
+shell: repl declares extern 'txt_new' but no module provides it
+  load string    ... ok
+  load fmt       ... ok
+  load array     ... ok
+  load hash      ... ok
+  load text      ... ok
+  load cursor    ... ok
+  load scroll    ... ok
+  load repl      ... ok
+[NEos] 21/21 apps loaded
+------------------------------------------------
+init:
+taskbar placed: y=376 width=640
+------------------------------------------------
+wm_open(term)    -> slot 0
+wm_open(calc)    -> slot 1
+wm_open(clock)   -> slot 2
+wm_open(monitor) -> slot 3
+wm_open(sysinfo) -> slot 4
+wm_open(ide)     -> slot 5
+wm_open(repl)    -> slot 6
+wm_open(bargraph)-> slot 7
+wm_open(winedit) -> slot 8
+desktop slots: term=0 calc=1 clk=2 mon=3 si=4 ide=5 repl=6 bg=7 we=8
+------------------------------------------------
+interactive (desktop-driven):
+  Tab            : cycle focus
+  ^A/^B/^C       : jump to terminal/monitor/ide
+  ^E             : toggle window-edit on focused window
+  arrows         : (in edit mode) move focused window
+  -/+            : (in edit mode) shrink/grow width
+  [/]            : (in edit mode) shrink/grow height
+  Esc            : leave edit mode
+running interactively (forever) ...
+>>FRAME_READY<<

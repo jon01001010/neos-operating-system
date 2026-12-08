@@ -1,0 +1,954 @@
+// cas9: 1
+// name: example_adventure
+// version: 1
+// category: example
+// description: DnD Adventure
+// format: nb
+// decoder: kernel
+// init: example_adventure__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named adventure.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global hp f32 0
+global maxhp f32 0
+global gold f32 0
+global xp f32 0
+global px f32 0
+global py f32 0
+global state f32 0
+global ehp f32 0
+global emax f32 0
+global dice f32 0
+global dmg f32 0
+
+global example_adventure__ran 0
+export func example_adventure__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 20 global_set hp pushf 20 global_set maxhp pushf 5 global_set gold pushf 0 global_set xp pushf 1 global_set px pushf 6 global_set py pushf 0 global_set state pushf 0 global_set ehp
+ pushf 0 global_set emax pushf 0 global_set dice pushf 0 global_set dmg
+end
+
+export func example_adventure_init
+ push 0 pushf 80 call _an push 0 pushf 0 pushf 4 call _as push 0 pushf 1 pushf 4 call _as push 0 pushf 2 pushf 4 call _as push 0 pushf 3 pushf 4 call _as push 0
+ pushf 4 pushf 5 call _as push 0 pushf 5 pushf 4 call _as push 0 pushf 6 pushf 4 call _as push 0 pushf 7 pushf 4 call _as push 0 pushf 8 pushf 4 call _as push 0
+ pushf 9 pushf 4 call _as push 0 pushf 10 pushf 4 call _as push 0 pushf 11 pushf 3 call _as push 0 pushf 12 pushf 1 call _as push 0 pushf 13 pushf 1 call _as push 0
+ pushf 14 pushf 1 call _as push 0 pushf 15 pushf 1 call _as push 0 pushf 16 pushf 3 call _as push 0 pushf 17 pushf 4 call _as push 0 pushf 18 pushf 4 call _as push 0
+ pushf 19 pushf 4 call _as push 0 pushf 20 pushf 3 call _as push 0 pushf 21 pushf 3 call _as push 0 pushf 22 pushf 1 call _as push 0 pushf 23 pushf 0 call _as push 0
+ pushf 24 pushf 3 call _as push 0 pushf 25 pushf 3 call _as push 0 pushf 26 pushf 1 call _as push 0 pushf 27 pushf 3 call _as push 0 pushf 28 pushf 4 call _as push 0
+ pushf 29 pushf 4 call _as push 0 pushf 30 pushf 0 call _as push 0 pushf 31 pushf 0 call _as push 0 pushf 32 pushf 1 call _as push 0 pushf 33 pushf 0 call _as push 0
+ pushf 34 pushf 0 call _as push 0 pushf 35 pushf 0 call _as push 0 pushf 36 pushf 1 call _as push 0 pushf 37 pushf 0 call _as push 0 pushf 38 pushf 3 call _as push 0
+ pushf 39 pushf 3 call _as push 0 pushf 40 pushf 0 call _as push 0 pushf 41 pushf 3 call _as push 0 pushf 42 pushf 1 call _as push 0 pushf 43 pushf 1 call _as push 0
+ pushf 44 pushf 1 call _as push 0 pushf 45 pushf 1 call _as push 0 pushf 46 pushf 1 call _as push 0 pushf 47 pushf 0 call _as push 0 pushf 48 pushf 0 call _as push 0
+ pushf 49 pushf 0 call _as push 0 pushf 50 pushf 0 call _as push 0 pushf 51 pushf 0 call _as push 0 pushf 52 pushf 0 call _as push 0 pushf 53 pushf 3 call _as push 0
+ pushf 54 pushf 0 call _as push 0 pushf 55 pushf 0 call _as push 0 pushf 56 pushf 1 call _as push 0 pushf 57 pushf 0 call _as push 0 pushf 58 pushf 0 call _as push 0
+ pushf 59 pushf 3 call _as push 0 pushf 60 pushf 0 call _as push 0 pushf 61 pushf 2 call _as push 0 pushf 62 pushf 0 call _as push 0 pushf 63 pushf 0 call _as push 0
+ pushf 64 pushf 0 call _as push 0 pushf 65 pushf 0 call _as push 0 pushf 66 pushf 1 call _as push 0 pushf 67 pushf 0 call _as push 0 pushf 68 pushf 0 call _as push 0
+ pushf 69 pushf 0 call _as push 0 pushf 70 pushf 0 call _as push 0 pushf 71 pushf 0 call _as push 0 pushf 72 pushf 0 call _as push 0 pushf 73 pushf 0 call _as push 0
+ pushf 74 pushf 0 call _as push 0 pushf 75 pushf 0 call _as push 0 pushf 76 pushf 1 call _as push 0 pushf 77 pushf 1 call _as push 0 pushf 78 pushf 2 call _as push 0
+ pushf 79 pushf 0 call _as
+end
+
+export func example_adventure_tick
+  global_get example_adventure__ran
+  eqz
+  if
+  push 1
+  global_set example_adventure__ran
+  call example_adventure_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local cs f32
+ pushf 40 set cs
+local ox f32
+ get W pushf 10 get cs fmul fsub pushf 2 fdiv set ox
+local oy f32
+ pushf 10 set oy global_get state pushf 0 feq if
+local k f32
+ global_get _k push 0 global_set _k i2f set k
+local nx f32
+ global_get px set nx
+local ny f32
+ global_get py set ny get k pushf 38 feq if global_get py pushf 1 fsub set ny end get k pushf 40 feq if global_get py pushf 1 fadd set ny end get k pushf 37 feq
+ if global_get px pushf 1 fsub set nx end get k pushf 39 feq if global_get px pushf 1 fadd set nx end get nx pushf -1 fgt get nx pushf 10 flt and get ny
+ pushf -1 fgt and get ny pushf 8 flt and if
+local tile f32
+ push 0 get ny pushf 10 fmul get nx fadd call _ag set tile get tile pushf 4 fne if get nx global_set px get ny global_set py get tile pushf 3 feq if call _rn pushf 6
+ fmul call _fl pushf 1 fadd global_set dice global_get dice pushf 3 flt if call _rn pushf 8 fmul call _fl pushf 3 fadd global_set ehp global_get ehp global_set emax pushf 1 global_set state end end get tile pushf 5
+ feq if pushf 15 global_set ehp pushf 15 global_set emax pushf 1 global_set state end get tile pushf 2 feq if global_get maxhp global_set hp global_get gold pushf 2 fadd global_set gold end end end end global_get state
+ pushf 1 feq if get ox get oy pushf 8 get cs fmul fadd pushf 50 fadd pushf 100 pushf 35 call _pr pushf 0 fne if pushf 10 global_set state end get ox pushf 110 fadd get oy
+ pushf 8 get cs fmul fadd pushf 50 fadd pushf 100 pushf 35 call _pr pushf 0 fne if pushf 11 global_set state end get ox pushf 220 fadd get oy pushf 8 get cs fmul fadd pushf 50 fadd
+ pushf 80 pushf 35 call _pr pushf 0 fne if pushf 0 global_set state pushf 0 global_set ehp end end global_get state pushf 10 feq if call _rn pushf 6 fmul call _fl pushf 1 fadd global_set dice global_get dice
+ global_get xp pushf 5 fdiv call _fl fadd global_set dmg global_get ehp global_get dmg fsub global_set ehp global_get ehp pushf 1 flt if pushf 0 global_set ehp global_get xp pushf 3 fadd global_set xp global_get gold global_get dice fadd
+ global_set gold pushf 3 global_set state else
+local edmg f32
+ call _rn pushf 4 fmul call _fl pushf 1 fadd set edmg global_get hp get edmg fsub global_set hp global_get hp pushf 1 flt if pushf 0 global_set hp pushf 4 global_set state else pushf 1 global_set state end
+ end end global_get state pushf 11 feq if call _rn pushf 6 fmul call _fl call _rn pushf 6 fmul call _fl fadd pushf 2 fadd global_set dice global_get dice global_set dmg global_get ehp global_get dmg fsub global_set ehp
+ global_get hp pushf 3 fsub global_set hp global_get hp pushf 1 flt if pushf 1 global_set hp end global_get ehp pushf 1 flt if pushf 0 global_set ehp global_get xp pushf 5 fadd global_set xp global_get gold global_get dice
+ fadd global_set gold pushf 3 global_set state else call _rn pushf 3 fmul call _fl pushf 1 fadd set edmg global_get hp get edmg fsub global_set hp global_get hp pushf 1 flt if pushf 0 global_set hp pushf 4
+ global_set state else pushf 1 global_set state end end end global_get state pushf 3 feq if global_get _ck i2f pushf 1 feq if pushf 0 global_set state pushf 0 global_set ehp end end global_get state pushf 4 feq
+ if global_get _ck i2f pushf 1 feq if global_get maxhp global_set hp pushf 1 global_set px pushf 6 global_set py global_get gold pushf 2 fdiv call _fl global_set gold pushf 0 global_set state pushf 0 global_set ehp end
+ end pushf 0 pushf 0 pushf 0 call _fi pushf 0 pushf 0 get W get H call _rc
+local my f32
+ pushf 0 set my block loop get my pushf 8 flt eqz branch 1
+local mx f32
+ pushf 0 set mx block loop get mx pushf 10 flt eqz branch 1 push 0 get my pushf 10 fmul get mx fadd call _ag set tile
+local tx f32
+ get ox get mx get cs fmul fadd set tx
+local ty f32
+ get oy get my get cs fmul fadd set ty get tile pushf 0 feq if pushf 40 pushf 90 pushf 30 call _fi get tx get ty get cs get cs call _rc end get tile pushf 1
+ feq if pushf 160 pushf 140 pushf 90 call _fi get tx get ty get cs get cs call _rc end get tile pushf 2 feq if pushf 40 pushf 90 pushf 30 call _fi get tx get ty
+ get cs get cs call _rc pushf 180 pushf 120 pushf 60 call _fi get tx pushf 8 fadd get ty pushf 10 fadd pushf 24 pushf 22 call _rc pushf 200 pushf 60 pushf 40 call _fi get tx
+ pushf 5 fadd get ty pushf 6 fadd pushf 30 pushf 8 call _rc end get tile pushf 3 feq if pushf 20 pushf 60 pushf 15 call _fi get tx get ty get cs get cs call _rc
+ pushf 30 pushf 100 pushf 25 call _fi get tx pushf 20 fadd get ty pushf 14 fadd pushf 12 call _ci pushf 60 pushf 40 pushf 20 call _fi get tx pushf 18 fadd get ty pushf 20 fadd
+ pushf 4 pushf 16 call _rc end get tile pushf 4 feq if pushf 80 pushf 70 pushf 65 call _fi get tx get ty get cs get cs call _rc pushf 120 pushf 110 pushf 100 call _fi
+ get tx pushf 10 fadd get ty pushf 8 fadd pushf 20 pushf 28 call _rc pushf 220 pushf 220 pushf 230 call _fi get tx pushf 14 fadd get ty pushf 6 fadd pushf 12 pushf 6 call _rc
+ end get tile pushf 5 feq if pushf 80 pushf 70 pushf 65 call _fi get tx get ty get cs get cs call _rc pushf 30 pushf 20 pushf 20 call _fi get tx pushf 20 fadd get ty
+ pushf 22 fadd pushf 14 call _ci pushf 60 pushf 10 pushf 10 call _fi get tx pushf 10 fadd get ty pushf 10 fadd pushf 20 pushf 4 call _rc end pushf 20 pushf 20 pushf 20 call _fi
+ get tx get ty get cs pushf 1 call _rc get tx get ty pushf 1 get cs call _rc get mx pushf 1 fadd set mx jump 0 end end get my pushf 1 fadd set my jump 0
+ end end pushf 255 pushf 220 pushf 50 call _fi get ox global_get px get cs fmul fadd pushf 20 fadd get oy global_get py get cs fmul fadd pushf 20 fadd pushf 14 call _ci pushf 200 pushf 160
+ pushf 30 call _fi get ox global_get px get cs fmul fadd pushf 12 fadd get oy global_get py get cs fmul fadd pushf 18 fadd pushf 16 pushf 14 call _rc
+local hy f32
+ get oy pushf 8 get cs fmul fadd pushf 5 fadd set hy pushf 20 pushf 20 pushf 30 call _fi pushf 0 get hy pushf 3 fsub get W pushf 100 call _rc pushf 60 pushf 60 pushf 60
+ call _fi get ox get hy pushf 150 pushf 12 call _rc
+local hpw f32
+ global_get hp pushf 150 fmul global_get maxhp fdiv set hpw get hpw pushf 0 flt if pushf 0 set hpw end pushf 220 pushf 40 pushf 40 call _fi get ox get hy get hpw pushf 12 call _rc
+ pushf 255 pushf 100 pushf 100 call _fi get ox pushf 155 fadd f2i get hy pushf 6 fadd f2i push 8 sub global_get hp call _nf call _ff call host_draw_str pushf 255 pushf 220 pushf 50 call _fi
+local _a
+
+local _b
+ get ox pushf 190 fadd f2i set _a get hy pushf 6 fadd f2i set _b get _a get _b push 71 call _ch get ox pushf 205 fadd f2i get hy pushf 6 fadd f2i push 8 sub global_get gold
+ call _nf call _ff call host_draw_str pushf 100 pushf 200 pushf 255 call _fi get ox pushf 250 fadd f2i set _a get hy pushf 6 fadd f2i set _b get _a get _b push 88 call _ch get _a
+ push 10 add get _b push 80 call _ch get ox pushf 275 fadd f2i get hy pushf 6 fadd f2i push 8 sub global_get xp call _nf call _ff call host_draw_str global_get ehp pushf 0 fgt if pushf 60
+ pushf 60 pushf 60 call _fi get ox get hy pushf 18 fadd pushf 150 pushf 12 call _rc
+local ew f32
+ global_get ehp pushf 150 fmul global_get emax fdiv set ew get ew pushf 0 flt if pushf 0 set ew end pushf 180 pushf 40 pushf 180 call _fi get ox get hy pushf 18 fadd get ew pushf 12
+ call _rc pushf 255 pushf 140 pushf 255 call _fi get ox f2i set _a get hy pushf 40 fadd f2i set _b get _a get _b push 69 call _ch get _a push 10 add get _b push 78
+ call _ch get _a push 20 add get _b push 69 call _ch get _a push 30 add get _b push 77 call _ch get _a push 40 add get _b push 89 call _ch get ox pushf 60 fadd
+ f2i get hy pushf 40 fadd f2i push 8 sub global_get ehp call _nf call _ff call host_draw_str end global_get state pushf 1 feq if pushf 180 pushf 50 pushf 50 call _fi get ox get hy pushf 47
+ fadd pushf 100 pushf 30 call _rc pushf 255 pushf 255 pushf 255 call _fi get ox pushf 20 fadd f2i set _a get hy pushf 67 fadd f2i set _b get _a get _b push 65 call _ch get _a
+ push 10 add get _b push 84 call _ch get _a push 20 add get _b push 84 call _ch get _a push 30 add get _b push 65 call _ch get _a push 40 add get _b push 67
+ call _ch get _a push 50 add get _b push 75 call _ch pushf 50 pushf 50 pushf 180 call _fi get ox pushf 110 fadd get hy pushf 47 fadd pushf 100 pushf 30 call _rc pushf 255 pushf 255
+ pushf 255 call _fi get ox pushf 130 fadd f2i set _a get hy pushf 67 fadd f2i set _b get _a get _b push 83 call _ch get _a push 10 add get _b push 80 call _ch get _a
+ push 20 add get _b push 69 call _ch get _a push 30 add get _b push 76 call _ch get _a push 40 add get _b push 76 call _ch pushf 80 pushf 80 pushf 80 call _fi get ox
+ pushf 220 fadd get hy pushf 47 fadd pushf 80 pushf 30 call _rc pushf 255 pushf 255 pushf 255 call _fi get ox pushf 240 fadd f2i set _a get hy pushf 67 fadd f2i set _b get _a
+ get _b push 82 call _ch get _a push 10 add get _b push 85 call _ch get _a push 20 add get _b push 78 call _ch end global_get state pushf 3 feq if pushf 0 pushf 0
+ pushf 0 call _fi get ox pushf 80 fadd get oy pushf 120 fadd pushf 240 pushf 80 call _rc pushf 255 pushf 220 pushf 50 call _fi get ox pushf 140 fadd f2i set _a get oy pushf 155
+ fadd f2i set _b get _a get _b push 86 call _ch get _a push 10 add get _b push 73 call _ch get _a push 20 add get _b push 67 call _ch get _a push 30 add get _b
+ push 84 call _ch get _a push 40 add get _b push 79 call _ch get _a push 50 add get _b push 82 call _ch get _a push 60 add get _b push 89 call _ch get _a push 70
+ add get _b push 33 call _ch pushf 200 pushf 200 pushf 200 call _fi get ox pushf 120 fadd f2i set _a get oy pushf 175 fadd f2i set _b get _a get _b push 67 call _ch get _a
+ push 10 add get _b push 76 call _ch get _a push 20 add get _b push 73 call _ch get _a push 30 add get _b push 67 call _ch get _a push 40 add get _b push 75
+ call _ch end global_get state pushf 4 feq if pushf 0 pushf 0 pushf 0 call _fi get ox pushf 80 fadd get oy pushf 120 fadd pushf 240 pushf 80 call _rc pushf 255 pushf 40 pushf 40
+ call _fi get ox pushf 130 fadd f2i set _a get oy pushf 155 fadd f2i set _b get _a get _b push 68 call _ch get _a push 10 add get _b push 69 call _ch get _a push 20
+ add get _b push 70 call _ch get _a push 30 add get _b push 69 call _ch get _a push 40 add get _b push 65 call _ch get _a push 50 add get _b push 84 call _ch
+ get _a push 60 add get _b push 69 call _ch get _a push 70 add get _b push 68 call _ch pushf 200 pushf 200 pushf 200 call _fi get ox pushf 120 fadd f2i set _a get oy
+ pushf 175 fadd f2i set _b get _a get _b push 67 call _ch get _a push 10 add get _b push 76 call _ch get _a push 20 add get _b push 73 call _ch get _a push 30
+ add get _b push 67 call _ch get _a push 40 add get _b push 75 call _ch end call _te
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _pr -> f32
+param x f32
+param y f32
+param w f32
+param h f32
+local a f32
+local b f32
+global_get _ck eqz
+if
+pushf 0 return
+end
+global_get _cx i2f set a
+global_get _cy i2f set b
+get a get x fge  get a get x get w fadd fle and
+get b get y fge and  get b get y get h fadd fle and
+i2f
+end
+
+
+export func example_adventure_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_adventure_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: adventure
+//| // DnD Adventure
+//| let hp = 20
+//| let maxhp = 20
+//| let gold = 5
+//| let xp = 0
+//| let px = 1
+//| let py = 6
+//| let state = 0
+//| let ehp = 0
+//| let emax = 0
+//| let dice = 0
+//| let dmg = 0
+//| 
+//| func init,
+//|   showpad
+//|   array map 80
+//|   data map 4 4 4 4 5 4 4 4 4 4
+//|   data map 4 3 1 1 1 1 3 4 4 4
+//|   data map 3 3 1 0 3 3 1 3 4 4
+//|   data map 0 0 1 0 0 0 1 0 3 3
+//|   data map 0 3 1 1 1 1 1 0 0 0
+//|   data map 0 0 0 3 0 0 1 0 0 3
+//|   data map 0 2 0 0 0 0 1 0 0 0
+//|   data map 0 0 0 0 0 0 1 1 2 0
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let cs = 40
+//|   let ox = (W - 10 * cs) / 2
+//|   let oy = 10
+//| 
+//|   // STATE 0 = explore
+//|   if state == 0,
+//|     let k = key
+//|     let nx = px
+//|     let ny = py
+//|     if k == 38, ny = py - 1 .
+//|     if k == 40, ny = py + 1 .
+//|     if k == 37, nx = px - 1 .
+//|     if k == 39, nx = px + 1 .
+//|     if nx > -1 and nx < 10 and ny > -1 and ny < 8,
+//|       let tile = get map (ny * 10 + nx)
+//|       if tile != 4,
+//|         px = nx
+//|         py = ny
+//|         if tile == 3,
+//|           dice = floor (rand * 6) + 1
+//|           if dice < 3,
+//|             ehp = floor (rand * 8) + 3
+//|             emax = ehp
+//|             state = 1
+//|           .
+//|         .
+//|         if tile == 5,
+//|           ehp = 15
+//|           emax = 15
+//|           state = 1
+//|         .
+//|         if tile == 2,
+//|           hp = maxhp
+//|           gold = gold + 2
+//|         .
+//|       .
+//|     .
+//|   .
+//| 
+//|   // STATE 1 = combat - wait for button
+//|   if state == 1,
+//|     if press ox (oy + 8 * cs + 50) 100 35,
+//|       state = 10
+//|     .
+//|     if press (ox + 110) (oy + 8 * cs + 50) 100 35,
+//|       state = 11
+//|     .
+//|     if press (ox + 220) (oy + 8 * cs + 50) 80 35,
+//|       state = 0
+//|       ehp = 0
+//|     .
+//|   .
+//| 
+//|   // STATE 10 = attack resolving
+//|   if state == 10,
+//|     dice = floor (rand * 6) + 1
+//|     dmg = dice + floor (xp / 5)
+//|     ehp = ehp - dmg
+//|     if ehp < 1,
+//|       ehp = 0
+//|       xp = xp + 3
+//|       gold = gold + dice
+//|       state = 3
+//|     . else,
+//|       let edmg = floor (rand * 4) + 1
+//|       hp = hp - edmg
+//|       if hp < 1,
+//|         hp = 0
+//|         state = 4
+//|       . else,
+//|         state = 1
+//|       .
+//|     .
+//|   .
+//| 
+//|   // STATE 11 = spell resolving
+//|   if state == 11,
+//|     dice = floor (rand * 6) + floor (rand * 6) + 2
+//|     dmg = dice
+//|     ehp = ehp - dmg
+//|     hp = hp - 3
+//|     if hp < 1, hp = 1 .
+//|     if ehp < 1,
+//|       ehp = 0
+//|       xp = xp + 5
+//|       gold = gold + dice
+//|       state = 3
+//|     . else,
+//|       let edmg = floor (rand * 3) + 1
+//|       hp = hp - edmg
+//|       if hp < 1,
+//|         hp = 0
+//|         state = 4
+//|       . else,
+//|         state = 1
+//|       .
+//|     .
+//|   .
+//| 
+//|   // STATE 3 = victory - click to continue
+//|   if state == 3,
+//|     if click == 1,
+//|       state = 0
+//|       ehp = 0
+//|     .
+//|   .
+//| 
+//|   // STATE 4 = death - click to respawn
+//|   if state == 4,
+//|     if click == 1,
+//|       hp = maxhp
+//|       px = 1
+//|       py = 6
+//|       gold = floor (gold / 2)
+//|       state = 0
+//|       ehp = 0
+//|     .
+//|   .
+//| 
+//|   // === DRAW ===
+//|   fill 0 0 0
+//|   rect 0 0 W H
+//| 
+//|   // Draw map
+//|   for my 0 to 8,
+//|     for mx 0 to 10,
+//|       let tile = get map (my * 10 + mx)
+//|       let tx = ox + mx * cs
+//|       let ty = oy + my * cs
+//|       if tile == 0, fill 40 90 30 ; rect tx ty cs cs .
+//|       if tile == 1, fill 160 140 90 ; rect tx ty cs cs .
+//|       if tile == 2,
+//|         fill 40 90 30 ; rect tx ty cs cs
+//|         fill 180 120 60 ; rect (tx + 8) (ty + 10) 24 22
+//|         fill 200 60 40 ; rect (tx + 5) (ty + 6) 30 8
+//|       .
+//|       if tile == 3,
+//|         fill 20 60 15 ; rect tx ty cs cs
+//|         fill 30 100 25 ; circle (tx + 20) (ty + 14) 12
+//|         fill 60 40 20 ; rect (tx + 18) (ty + 20) 4 16
+//|       .
+//|       if tile == 4,
+//|         fill 80 70 65 ; rect tx ty cs cs
+//|         fill 120 110 100 ; rect (tx + 10) (ty + 8) 20 28
+//|         fill 220 220 230 ; rect (tx + 14) (ty + 6) 12 6
+//|       .
+//|       if tile == 5,
+//|         fill 80 70 65 ; rect tx ty cs cs
+//|         fill 30 20 20 ; circle (tx + 20) (ty + 22) 14
+//|         fill 60 10 10 ; rect (tx + 10) (ty + 10) 20 4
+//|       .
+//|       fill 20 20 20
+//|       rect tx ty cs 1
+//|       rect tx ty 1 cs
+//|     .
+//|   .
+//| 
+//|   // Player
+//|   fill 255 220 50
+//|   circle (ox + px * cs + 20) (oy + py * cs + 20) 14
+//|   fill 200 160 30
+//|   rect (ox + px * cs + 12) (oy + py * cs + 18) 16 14
+//| 
+//|   // HUD bar
+//|   let hy = oy + 8 * cs + 5
+//|   fill 20 20 30
+//|   rect 0 (hy - 3) W 100
+//| 
+//|   // HP
+//|   fill 60 60 60 ; rect ox hy 150 12
+//|   let hpw = hp * 150 / maxhp
+//|   if hpw < 0, hpw = 0 .
+//|   fill 220 40 40 ; rect ox hy hpw 12
+//|   fill 255 100 100
+//|   drawnum (ox + 155) (hy + 6) hp
+//| 
+//|   // Gold
+//|   fill 255 220 50
+//|   text (ox + 190) (hy + 6) 71
+//|   drawnum (ox + 205) (hy + 6) gold
+//| 
+//|   // XP
+//|   fill 100 200 255
+//|   text (ox + 250) (hy + 6) 88 80
+//|   drawnum (ox + 275) (hy + 6) xp
+//| 
+//|   // Enemy HP bar (combat)
+//|   if ehp > 0,
+//|     fill 60 60 60 ; rect ox (hy + 18) 150 12
+//|     let ew = ehp * 150 / emax
+//|     if ew < 0, ew = 0 .
+//|     fill 180 40 180 ; rect ox (hy + 18) ew 12
+//|     fill 255 140 255
+//|     text ox (hy + 40) 69 78 69 77 89
+//|     drawnum (ox + 60) (hy + 40) ehp
+//|   .
+//| 
+//|   // Combat buttons
+//|   if state == 1,
+//|     fill 180 50 50
+//|     rect ox (hy + 47) 100 30
+//|     fill 255 255 255
+//|     text (ox + 20) (hy + 67) 65 84 84 65 67 75
+//| 
+//|     fill 50 50 180
+//|     rect (ox + 110) (hy + 47) 100 30
+//|     fill 255 255 255
+//|     text (ox + 130) (hy + 67) 83 80 69 76 76
+//| 
+//|     fill 80 80 80
+//|     rect (ox + 220) (hy + 47) 80 30
+//|     fill 255 255 255
+//|     text (ox + 240) (hy + 67) 82 85 78
+//|   .
+//| 
+//|   // Victory overlay
+//|   if state == 3,
+//|     fill 0 0 0
+//|     rect (ox + 80) (oy + 120) 240 80
+//|     fill 255 220 50
+//|     text (ox + 140) (oy + 155) 86 73 67 84 79 82 89 33
+//|     fill 200 200 200
+//|     text (ox + 120) (oy + 175) 67 76 73 67 75
+//|   .
+//| 
+//|   // Death overlay
+//|   if state == 4,
+//|     fill 0 0 0
+//|     rect (ox + 80) (oy + 120) 240 80
+//|     fill 255 40 40
+//|     text (ox + 130) (oy + 155) 68 69 70 69 65 84 69 68
+//|     fill 200 200 200
+//|     text (ox + 120) (oy + 175) 67 76 73 67 75
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

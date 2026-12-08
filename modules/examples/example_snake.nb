@@ -1,0 +1,728 @@
+// cas9: 1
+// name: example_snake
+// version: 1
+// category: example
+// description: Snake - arrow keys to move, eat food, grow
+// format: nb
+// decoder: kernel
+// init: example_snake__globals_init
+// host:
+//
+// An Opcode example from the Opcode IDE. Its program is the data block
+// `source`: the IDE's examples tab puts it in the editor, where RUN of
+// the text as it is opens this module, and RUN of edited text compiles
+// it as a module named snake.
+//
+// The code below is what NEos's Opcode compiler made from the source,
+// once, here: opening the example (its icon, the examples folder) runs
+// it without the compiler (the watch has too little memory to wake the
+// compiler for it). After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 host_time_ms()
+// extern void host_audio_beep(i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global GRID f32 0
+global dir f32 0
+global nx f32 0
+global ny f32 0
+global hx f32 0
+global hy f32 0
+global fx f32 0
+global fy f32 0
+global slen f32 0
+global tick_count f32 0
+global alive f32 0
+global score f32 0
+
+global example_snake__ran 0
+export func example_snake__globals_init
+ call _rf call host_time_ms push 1 or global_set _sd pushf 20 global_set GRID pushf 0 global_set dir pushf 0 global_set nx pushf 0 global_set ny pushf 5 global_set hx pushf 5 global_set hy pushf 10 global_set fx pushf 10 global_set fy
+ pushf 3 global_set slen pushf 0 global_set tick_count pushf 1 global_set alive pushf 0 global_set score
+end
+
+export func example_snake_init
+ push 0 pushf 400 call _an push 1 pushf 400 call _an
+local i f32
+ pushf 0 set i block loop get i pushf 400 flt eqz branch 1 push 0 get i pushf -1 call _as push 1 get i pushf -1 call _as get i pushf 1 fadd set i jump 0 end
+ end push 0 pushf 0 pushf 5 call _as push 1 pushf 0 pushf 5 call _as pushf 0 global_set dir pushf 1 global_set nx pushf 0 global_set ny
+end
+
+export func example_snake_tick
+  global_get example_snake__ran
+  eqz
+  if
+  push 1
+  global_set example_snake__ran
+  call example_snake_init
+  end
+ call _tb call _fz
+local W f32
+ call _gw i2f set W
+local H f32
+ call _gh i2f set H
+local cs f32
+ get W get H fmin global_get GRID fdiv call _fl set cs
+local ox f32
+ get W get cs global_get GRID fmul fsub pushf 2 fdiv call _fl set ox
+local oy f32
+ get H get cs global_get GRID fmul fsub pushf 2 fdiv call _fl set oy
+local k f32
+ global_get _k push 0 global_set _k i2f set k get k pushf 39 feq global_get dir pushf 2 fne and if pushf 0 global_set dir pushf 1 global_set nx pushf 0 global_set ny end get k pushf 40
+ feq global_get dir pushf 3 fne and if pushf 1 global_set dir pushf 0 global_set nx pushf 1 global_set ny end get k pushf 37 feq global_get dir pushf 0 fne and if pushf 2
+ global_set dir pushf -1 global_set nx pushf 0 global_set ny end get k pushf 38 feq global_get dir pushf 1 fne and if pushf 3 global_set dir pushf 0 global_set nx pushf -1 global_set ny end global_get alive
+ pushf 0 feq if global_get _ck if pushf 5 global_set hx pushf 5 global_set hy pushf 3 global_set slen pushf 0 global_set dir pushf 1 global_set nx pushf 0 global_set ny pushf 1 global_set alive pushf 0 global_set score
+ call _rn global_get GRID fmul call _fl global_set fx call _rn global_get GRID fmul call _fl global_set fy push 0 pushf 0 pushf 5 call _as push 1 pushf 0 pushf 5 call _as end end global_get tick_count pushf 1
+ fadd global_set tick_count global_get tick_count pushf 6 fgt global_get alive pushf 1 feq and if pushf 0 global_set tick_count
+local i f32
+ global_get slen set i block loop get i pushf 0 fgt eqz branch 1 get i pushf 1 fsub set i push 0 get i pushf 1 fadd push 0 get i call _ag call _as push 1 get i
+ pushf 1 fadd push 1 get i call _ag call _as jump 0 end end global_get hx global_get nx fadd global_set hx global_get hy global_get ny fadd global_set hy push 0 pushf 0 global_get hx call _as push 1 pushf 0
+ global_get hy call _as global_get hx pushf 0 flt global_get hx global_get GRID fge or global_get hy pushf 0 flt or global_get hy global_get GRID fge or if pushf 0 global_set alive end
+local j f32
+ pushf 1 set j block loop get j global_get slen flt eqz branch 1 push 0 get j call _ag global_get hx feq push 1 get j call _ag global_get hy feq and if pushf 0 global_set alive
+ end get j pushf 1 fadd set j jump 0 end end global_get hx global_get fx feq global_get hy global_get fy feq and if global_get slen pushf 1 fadd global_set slen global_get score pushf 10 fadd global_set score
+ call _rn global_get GRID fmul call _fl global_set fx call _rn global_get GRID fmul call _fl global_set fy push 660 push 60 call _rf call host_audio_beep end end pushf 15 pushf 15 pushf 25 call _fi pushf 0 pushf 0
+ get W get H call _rc pushf 25 pushf 30 pushf 20 call _fi get ox get oy get cs global_get GRID fmul get cs global_get GRID fmul call _rc pushf 255 pushf 60 pushf 60 call _fi get ox
+ global_get fx get cs fmul fadd pushf 2 fadd get oy global_get fy get cs fmul fadd pushf 2 fadd get cs pushf 4 fsub get cs pushf 4 fsub call _rc pushf 0 set i block loop get i
+ global_get slen flt eqz branch 1
+local bx f32
+ push 0 get i call _ag set bx
+local by f32
+ push 1 get i call _ag set by get bx pushf 0 fge if get i pushf 0 feq if pushf 100 pushf 255 pushf 100 call _fi else pushf 60 pushf 200 pushf 60 call _fi end
+ get ox get bx get cs fmul fadd pushf 1 fadd get oy get by get cs fmul fadd pushf 1 fadd get cs pushf 2 fsub get cs pushf 2 fsub call _rc end get i pushf 1 fadd
+ set i jump 0 end end pushf 200 pushf 200 pushf 220 call _fi
+local _a
+
+local _b
+ push 10 set _a push 20 set _b get _a get _b push 83 call _ch get _a push 10 add get _b push 67 call _ch get _a push 20 add get _b push 79 call _ch get _a
+ push 30 add get _b push 82 call _ch get _a push 40 add get _b push 69 call _ch pushf 255 pushf 220 pushf 80 call _fi push 70 push 20 push 8 sub global_get score call _nf call _ff
+ call host_draw_str global_get alive pushf 0 feq if pushf 255 pushf 60 pushf 60 call _fi get W pushf 2 fdiv pushf 50 fsub f2i set _a get H pushf 2 fdiv f2i set _b get _a get _b
+ push 71 call _ch get _a push 10 add get _b push 65 call _ch get _a push 20 add get _b push 77 call _ch get _a push 30 add get _b push 69 call _ch get _a push 40
+ add get _b push 32 call _ch get _a push 50 add get _b push 79 call _ch get _a push 60 add get _b push 86 call _ch get _a push 70 add get _b push 69 call _ch
+ get _a push 80 add get _b push 82 call _ch pushf 180 pushf 180 pushf 200 call _fi get W pushf 2 fdiv pushf 60 fsub f2i set _a get H pushf 2 fdiv pushf 30 fadd f2i set _b
+ get _a get _b push 67 call _ch get _a push 10 add get _b push 76 call _ch get _a push 20 add get _b push 73 call _ch get _a push 30 add get _b push 67 call _ch
+ get _a push 40 add get _b push 75 call _ch get _a push 50 add get _b push 32 call _ch get _a push 60 add get _b push 82 call _ch get _a push 70 add get _b
+ push 69 call _ch get _a push 80 add get _b push 83 call _ch get _a push 90 add get _b push 84 call _ch get _a push 100 add get _b push 65 call _ch get _a push 110
+ add get _b push 82 call _ch get _a push 120 add get _b push 84 call _ch end call _te
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _rn -> f32
+local x
+global_get _sd set x
+get x get x push 13 shl xor set x
+get x get x push 17 shr_u xor set x
+get x get x push 5 shl xor set x
+get x global_set _sd
+get x push 8 shr_u i2f pushf 5.9604645e-8 fmul
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _nf -> i32
+param a f32
+local p
+local i
+local f
+local n
+push 1024 set p
+get a pushf 0 flt
+if
+get p push 45 store8
+get p push 1 add set p
+get a fneg set a
+end
+get a f2i set i
+get a  get i i2f  fsub pushf 1000000 fmul pushf 0.5 fadd f2i set f
+get f push 1000000 ge
+if
+get i push 1 add set i
+push 0 set f
+end
+block loop
+push 1060 get n add  get i push 10 rem_u push 48 add  store8
+get n push 1 add set n
+get i push 10 div_u set i
+get i eqz branch 1
+jump 0
+end end
+block loop
+get n eqz branch 1
+get n push 1 sub set n
+get p  push 1060 get n add load8  store8
+get p push 1 add set p
+jump 0
+end end
+get f
+if
+get p push 46 store8
+push 6 set n
+block loop
+get n eqz branch 1
+get p get n add  get f push 10 rem_u push 48 add  store8
+get f push 10 div_u set f
+get n push 1 sub set n
+jump 0
+end end
+get p push 6 add set p
+block loop
+get p load8 push 48 ne branch 1
+get p push 1 sub set p
+jump 0
+end end
+get p push 1 add set p
+end
+get p push 0 store8
+push 1024
+end
+
+
+func _ch
+param x
+param y
+param c
+push 1100 get c store8
+push 1101 push 0 store8
+call _ff
+get x  get y push 8 sub  push 1100  call host_draw_str
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+export func example_snake_handle_key -> i32
+param c
+get c push 97 ge  get c push 122 le  and
+if
+get c push 32 sub set c
+end
+get c push 1 eq
+if
+push 38 set c
+end
+get c push 2 eq
+if
+push 40 set c
+end
+get c push 3 eq
+if
+push 39 set c
+end
+get c push 4 eq
+if
+push 37 set c
+end
+get c push 10 eq
+if
+push 13 set c
+end
+get c push 127 eq
+if
+push 8 set c
+end
+get c global_set _k
+get c global_set _kl
+call host_time_ms global_set _kt
+push 1
+end
+
+
+func _fz
+local t
+local b
+call _tm set t
+global_get _lt
+if
+get t global_get _lt sub i2f pushf 0.001 fmul global_set _dt
+end
+get t global_set _lt
+push 2 call host_pointer push 1 and set b
+get b global_get _pb eqz and global_set _ck
+get b global_set _pb
+push 0 call host_pointer set t
+get t global_get _ml sub i2f global_set _mx
+global_get _ck
+if
+get t global_set _cx
+end
+get t global_set _ml
+push 1 call host_pointer set t
+get t global_get _mm sub i2f global_set _my
+global_get _ck
+if
+get t global_set _cy
+end
+get t global_set _mm
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func example_snake_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+func _tm -> i32
+global_get _qi
+if
+global_get _qv
+if
+global_get _qt return
+end
+call _rf
+call host_time_ms global_set _qt
+push 1 global_set _qv
+global_get _qt return
+end
+call _rf
+call host_time_ms
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: snake
+//| // Snake - arrow keys to move, eat food, grow
+//| const GRID = 20
+//| let dir = 0
+//| let nx = 0
+//| let ny = 0
+//| let hx = 5
+//| let hy = 5
+//| let fx = 10
+//| let fy = 10
+//| let slen = 3
+//| let tick_count = 0
+//| let alive = 1
+//| let score = 0
+//| 
+//| func init,
+//|   showpad
+//|   array sx 400
+//|   array sy 400
+//|   for i 0 to 400,
+//|     set sx i = -1
+//|     set sy i = -1
+//|   .
+//|   set sx 0 = 5
+//|   set sy 0 = 5
+//|   dir = 0
+//|   nx = 1
+//|   ny = 0
+//| .
+//| 
+//| func tick,
+//|   let W = width
+//|   let H = height
+//|   let cs = floor (min W H / GRID)
+//|   let ox = floor ((W - cs * GRID) / 2)
+//|   let oy = floor ((H - cs * GRID) / 2)
+//| 
+//|   // Input
+//|   let k = key
+//|   if k == 39 and dir != 2, dir = 0 ; nx = 1 ; ny = 0 .
+//|   if k == 40 and dir != 3, dir = 1 ; nx = 0 ; ny = 1 .
+//|   if k == 37 and dir != 0, dir = 2 ; nx = -1 ; ny = 0 .
+//|   if k == 38 and dir != 1, dir = 3 ; nx = 0 ; ny = -1 .
+//| 
+//|   // Restart
+//|   if alive == 0,
+//|     if click,
+//|       hx = 5 ; hy = 5 ; slen = 3 ; dir = 0 ; nx = 1 ; ny = 0
+//|       alive = 1 ; score = 0
+//|       fx = floor (rand * GRID) ; fy = floor (rand * GRID)
+//|       set sx 0 = 5 ; set sy 0 = 5
+//|     .
+//|   .
+//| 
+//|   tick_count += 1
+//|   if tick_count > 6 and alive == 1,
+//|     tick_count = 0
+//| 
+//|     // Shift body
+//|     let i = slen
+//|     loop i > 0,
+//|       i -= 1
+//|       set sx (i + 1) = get sx i
+//|       set sy (i + 1) = get sy i
+//|     .
+//| 
+//|     // Move head
+//|     hx = hx + nx
+//|     hy = hy + ny
+//|     set sx 0 = hx
+//|     set sy 0 = hy
+//| 
+//|     // Wall collision
+//|     if hx < 0 or hx >= GRID or hy < 0 or hy >= GRID, alive = 0 .
+//| 
+//|     // Self collision
+//|     for j 1 to slen,
+//|       if get sx j == hx and get sy j == hy, alive = 0 .
+//|     .
+//| 
+//|     // Eat food
+//|     if hx == fx and hy == fy,
+//|       slen += 1
+//|       score += 10
+//|       fx = floor (rand * GRID)
+//|       fy = floor (rand * GRID)
+//|       beep 660 60
+//|     .
+//|   .
+//| 
+//|   // Draw
+//|   fill 15 15 25 ; rect 0 0 W H
+//|   fill 25 30 20 ; rect ox oy (cs * GRID) (cs * GRID)
+//| 
+//|   // Food
+//|   fill 255 60 60
+//|   rect (ox + fx * cs + 2) (oy + fy * cs + 2) (cs - 4) (cs - 4)
+//| 
+//|   // Snake
+//|   for i 0 to slen,
+//|     let bx = get sx i
+//|     let by = get sy i
+//|     if bx >= 0,
+//|       if i == 0, fill 100 255 100 .
+//|       else, fill 60 200 60 .
+//|       rect (ox + bx * cs + 1) (oy + by * cs + 1) (cs - 2) (cs - 2)
+//|     .
+//|   .
+//| 
+//|   // Score
+//|   fill 200 200 220
+//|   text 10 20 83 67 79 82 69
+//|   fill 255 220 80
+//|   drawnum 70 20 score
+//| 
+//|   // Death
+//|   if alive == 0,
+//|     fill 255 60 60
+//|     text (W / 2 - 50) (H / 2) 71 65 77 69 32 79 86 69 82
+//|     fill 180 180 200
+//|     text (W / 2 - 60) (H / 2 + 30) 67 76 73 67 75 32 82 69 83 84 65 82 84
+//|   .
+//| .
+//| 
+//| export init
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 360                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 33                         
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

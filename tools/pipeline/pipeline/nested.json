@@ -1,0 +1,12 @@
+{
+  "name": "neos",
+  "version": 11,
+  "active": true,
+  "deprecated": false,
+  "owner": null,
+  "ports": [22, 80, 443],
+  "limits": {
+    "maxClients": 100,
+    "maxBytes": 65536
+  }
+}

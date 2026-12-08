@@ -1,0 +1,939 @@
+// cas9: 1
+// name: i64
+// version: 1
+// category: library
+// description: 64-bit whole numbers as two 32-bit halves: add, multiply, divide, shift, compare, count bits, text
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: i64_hi i64_err i64_add i64_sub i64_mul i64_neg i64_mul_u32 i64_mul_s32 i64_div_s i64_div_u i64_rem_s i64_rem_u i64_and i64_or i64_xor i64_not i64_shl i64_shr_s i64_shr_u i64_rotl i64_rotr i64_eq i64_ne i64_lt_s i64_lt_u i64_le_s i64_le_u i64_gt_s i64_gt_u i64_ge_s i64_ge_u i64_eqz i64_clz i64_ctz i64_popcnt i64_from_s32 i64_from_u32 i64_to_s32 i64_fits_s32 i64_str i64_parse
+// host:
+//
+// NB has only 32-bit whole numbers. A 64-bit number is kept as two of
+// them: the low half (bits 0-31) and the high half (bits 32-63), as it
+// lies in memory (little-endian: the low half at the lower address).
+// tools/pipeline/pipeline/I64_NOTES.md has the plan; this is its module.
+//
+// The calling rule (f64.nb keeps the same one):
+// - a 64-bit argument is two arguments, the low half first, then the
+//   high half: i64_add(alo, ahi, blo, bhi);
+// - a function whose result is 64-bit returns the LOW half, and
+//   i64_hi() then gives the HIGH half of that last result:
+//       call i64_add  set lo  call i64_hi  set hi
+//   (ask i64_hi before the next call to this module);
+// - comparisons and tests return a plain 0 or 1; counts a plain number.
+//
+//   i64_add a b, i64_sub a b, i64_mul a b   wrap as two's complement does
+//       (i64_mul keeps the low 64 bits of the product, signed or not)
+//   i64_neg a                                0 - a
+//   i64_mul_u32(x, y), i64_mul_s32(x, y)     the full 64-bit product of
+//       two 32-bit numbers, unsigned or signed
+//   i64_div_u a b, i64_rem_u a b             unsigned quotient, remainder
+//   i64_div_s a b, i64_rem_s a b             signed, rounded toward zero;
+//       the remainder has the sign of a (as in C). By 0: the result is 0
+//       and i64_err() is 1 (else 0). The smallest number divided by -1
+//       WRAPS: the result is the smallest number again (WASM would trap;
+//       here nothing traps), and its remainder is 0.
+//   i64_and, i64_or, i64_xor a b, i64_not a
+//   i64_shl, i64_shr_s, i64_shr_u (a, count)  count taken mod 64
+//   i64_rotl, i64_rotr (a, count)            rotate, count taken mod 64
+//   i64_eq ne lt_s lt_u le_s le_u gt_s gt_u ge_s ge_u a b, i64_eqz a
+//   i64_clz a, i64_ctz a, i64_popcnt a       plain numbers 0..64
+//   i64_from_s32(x), i64_from_u32(x)         widen (sign or zero)
+//   i64_to_s32 a     the low half; i64_fits_s32 a: 1 if a fits in it
+//   i64_str(alo, ahi, signed, out, max)      decimal text into out with
+//       a 0 byte after it; returns its length, or -1 if max is too small
+//       (then out gets only the 0 byte). signed 0: read a as unsigned.
+//       A caller in another module declares out as `out`.
+//   i64_parse(str, n)   text to a number (64-bit result): digits, a "-"
+//       or "+" first; ends at n bytes or a 0 byte. Without "-" any number
+//       up to 18446744073709551615 (so the unsigned range); with "-" down
+//       to -9223372036854775808. Anything else, or too big: 0 and
+//       i64_err() 1.
+//   i64_err()   1 if the last division or parse failed, else 0.
+//
+// The result's high half sits in this module (one number), so two
+// callers on different cores at the same moment could mix theirs up:
+// keep 64-bit work on one core, or in one module, at a time.
+//
+// The shifts lean on NB's rule (WASM's): a 32-bit shift takes its count
+// mod 32, so for counts 32..63 shifting by the count itself is shifting
+// by count - 32.
+
+// digits of i64_str are written backwards, ending here
+const DIGITS_END 128
+
+global G_HI 0
+global G_ERR 0
+global G_QL 0
+global G_QH 0
+global G_RL 0
+global G_RH 0
+global G_DR 0
+
+export func i64_hi -> i32
+  global_get G_HI
+end
+
+export func i64_err -> i32
+  global_get G_ERR
+end
+
+// ── add, subtract, negate ───────────────────────────────────────────
+// The carry out of the low halves: the sum is smaller than what was
+// added to (unsigned) exactly when it went past 2^32.
+export func i64_add -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  local lo
+  get alo  get blo  add  set lo
+  get ahi  get bhi  add  get lo  get alo  lt_u  add  global_set G_HI
+  get lo
+end
+
+export func i64_sub -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  sub  get alo  get blo  lt_u  sub  global_set G_HI
+  get alo  get blo  sub
+end
+
+export func i64_neg -> i32
+  param alo
+  param ahi
+  push 0  get ahi  sub  get alo  eqz  eqz  sub  global_set G_HI
+  push 0  get alo  sub
+end
+
+// ── multiply ────────────────────────────────────────────────────────
+// The high half of the unsigned product of two 32-bit numbers, from
+// four 16 x 16 products (each fits 32 bits); the low half is plain mul.
+func umulhi -> i32
+  param a
+  param b
+  local a0
+  local a1
+  local b0
+  local b1
+  local p01
+  local p10
+  get a  push 0xFFFF  and  set a0
+  get a  push 16  shr_u  set a1
+  get b  push 0xFFFF  and  set b0
+  get b  push 16  shr_u  set b1
+  get a0  get b1  mul  set p01
+  get a1  get b0  mul  set p10
+  get a1  get b1  mul
+  get p01  push 16  shr_u  add
+  get p10  push 16  shr_u  add
+  get a0  get b0  mul  push 16  shr_u  get p01  push 0xFFFF  and  add  get p10  push 0xFFFF  and  add
+  push 16  shr_u  add
+end
+
+export func i64_mul_u32 -> i32
+  param x
+  param y
+  get x  get y  call umulhi  global_set G_HI
+  get x  get y  mul
+end
+
+// signed: the unsigned high half, less y if x < 0 and less x if y < 0
+export func i64_mul_s32 -> i32
+  param x
+  param y
+  get x  get y  call umulhi
+  get x  push 31  shr  get y  and  sub
+  get y  push 31  shr  get x  and  sub
+  global_set G_HI
+  get x  get y  mul
+end
+
+// (a * b) mod 2^64: alo*blo in full, plus the cross products' low
+// halves into the high half (ahi*bhi only reaches bit 64 and up). The
+// same bits for signed and unsigned numbers. umulhi written out here.
+export func i64_mul -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  local a0
+  local a1
+  local b0
+  local b1
+  local p01
+  local p10
+  get alo  push 0xFFFF  and  set a0
+  get alo  push 16  shr_u  set a1
+  get blo  push 0xFFFF  and  set b0
+  get blo  push 16  shr_u  set b1
+  get a0  get b1  mul  set p01
+  get a1  get b0  mul  set p10
+  get a1  get b1  mul
+  get p01  push 16  shr_u  add
+  get p10  push 16  shr_u  add
+  get a0  get b0  mul  push 16  shr_u  get p01  push 0xFFFF  and  add  get p10  push 0xFFFF  and  add
+  push 16  shr_u  add
+  get alo  get bhi  mul  add
+  get ahi  get blo  mul  add
+  global_set G_HI
+  get alo  get blo  mul
+end
+
+// ── bits ────────────────────────────────────────────────────────────
+export func i64_and -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  and  global_set G_HI
+  get alo  get blo  and
+end
+
+export func i64_or -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  or  global_set G_HI
+  get alo  get blo  or
+end
+
+export func i64_xor -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  xor  global_set G_HI
+  get alo  get blo  xor
+end
+
+export func i64_not -> i32
+  param alo
+  param ahi
+  get ahi  push -1  xor  global_set G_HI
+  get alo  push -1  xor
+end
+
+// ── shifts (count mod 64) ───────────────────────────────────────────
+// Under 32, the bits that cross between the halves are moved in two
+// steps (by 1, then by 31 - n), so a count of 0 moves none.
+export func i64_shl -> i32
+  param alo
+  param ahi
+  param c
+  local n
+  get c  push 63  and  set n
+  get n  push 32  lt_u
+  if
+    get ahi  get n  shl  get alo  push 1  shr_u  push 31  get n  sub  shr_u  or  global_set G_HI
+    get alo  get n  shl
+    return
+  end
+  get alo  get n  shl  global_set G_HI
+  push 0
+end
+
+export func i64_shr_u -> i32
+  param alo
+  param ahi
+  param c
+  local n
+  get c  push 63  and  set n
+  get n  push 32  lt_u
+  if
+    get ahi  get n  shr_u  global_set G_HI
+    get alo  get n  shr_u  get ahi  push 1  shl  push 31  get n  sub  shl  or
+    return
+  end
+  push 0  global_set G_HI
+  get ahi  get n  shr_u
+end
+
+export func i64_shr_s -> i32
+  param alo
+  param ahi
+  param c
+  local n
+  get c  push 63  and  set n
+  get n  push 32  lt_u
+  if
+    get ahi  get n  shr  global_set G_HI
+    get alo  get n  shr_u  get ahi  push 1  shl  push 31  get n  sub  shl  or
+    return
+  end
+  get ahi  push 31  shr  global_set G_HI
+  get ahi  get n  shr
+end
+
+// ── rotate (count mod 64) ───────────────────────────────────────────
+// The bits pushed out at one end come back at the other: a shift each
+// way, or'd. A count of 0 (mod 64) shifts the other way by 64, which is
+// 0 again, so the number comes back as it was.
+export func i64_rotl -> i32
+  param alo
+  param ahi
+  param c
+  local lo
+  local hi
+  get alo  get ahi  get c  call i64_shl  set lo
+  global_get G_HI  set hi
+  get alo  get ahi  push 64  get c  sub  call i64_shr_u  get lo  or  set lo
+  global_get G_HI  get hi  or  global_set G_HI
+  get lo
+end
+
+export func i64_rotr -> i32
+  param alo
+  param ahi
+  param c
+  local lo
+  local hi
+  get alo  get ahi  get c  call i64_shr_u  set lo
+  global_get G_HI  set hi
+  get alo  get ahi  push 64  get c  sub  call i64_shl  get lo  or  set lo
+  global_get G_HI  get hi  or  global_set G_HI
+  get lo
+end
+
+// ── compare ─────────────────────────────────────────────────────────
+// The high halves decide (signed or not); equal high halves leave it to
+// the low halves, always unsigned.
+export func i64_eq -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get alo  get blo  eq  get ahi  get bhi  eq  and
+end
+
+export func i64_ne -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get alo  get blo  xor  get ahi  get bhi  xor  or  eqz  eqz
+end
+
+export func i64_eqz -> i32
+  param alo
+  param ahi
+  get alo  get ahi  or  eqz
+end
+
+export func i64_lt_s -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  lt  get ahi  get bhi  eq  get alo  get blo  lt_u  and  or
+end
+
+export func i64_lt_u -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  lt_u  get ahi  get bhi  eq  get alo  get blo  lt_u  and  or
+end
+
+export func i64_le_s -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  lt  get ahi  get bhi  eq  get alo  get blo  le_u  and  or
+end
+
+export func i64_le_u -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  lt_u  get ahi  get bhi  eq  get alo  get blo  le_u  and  or
+end
+
+export func i64_gt_s -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  gt  get ahi  get bhi  eq  get alo  get blo  gt_u  and  or
+end
+
+export func i64_gt_u -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  gt_u  get ahi  get bhi  eq  get alo  get blo  gt_u  and  or
+end
+
+export func i64_ge_s -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  gt  get ahi  get bhi  eq  get alo  get blo  ge_u  and  or
+end
+
+export func i64_ge_u -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get ahi  get bhi  gt_u  get ahi  get bhi  eq  get alo  get blo  ge_u  and  or
+end
+
+// ── counting bits ───────────────────────────────────────────────────
+// Leading zeros of a 32-bit number without a loop: halve the range five
+// times (16, 8, 4, 2, 1), shifting the number up when its top part is 0.
+func clz32 -> i32
+  param x
+  local n
+  local s
+  get x  eqz
+  if
+    push 32
+    return
+  end
+  get x  push 0x10000  lt_u  push 4  shl  tee s  set n
+  get x  get s  shl  set x
+  get x  push 0x1000000  lt_u  push 3  shl  tee s  get n  add  set n
+  get x  get s  shl  set x
+  get x  push 0x10000000  lt_u  push 2  shl  tee s  get n  add  set n
+  get x  get s  shl  set x
+  get x  push 0x40000000  lt_u  push 1  shl  tee s  get n  add  set n
+  get x  get s  shl  set x
+  get x  push 0  ge  get n  add
+end
+
+// trailing zeros: (x - 1) & ~x is a mask of exactly those zeros
+func ctz32 -> i32
+  param x
+  push 32  get x  push 1  sub  get x  push -1  xor  and  call clz32  sub
+end
+
+func pop32 -> i32
+  param x
+  get x  get x  push 1  shr_u  push 0x55555555  and  sub  set x
+  get x  push 0x33333333  and  get x  push 2  shr_u  push 0x33333333  and  add  set x
+  get x  get x  push 4  shr_u  add  push 0x0F0F0F0F  and
+  push 0x01010101  mul  push 24  shr_u
+end
+
+func clz64 -> i32
+  param lo
+  param hi
+  get hi
+  if
+    get hi  call clz32
+    return
+  end
+  get lo  call clz32  push 32  add
+end
+
+export func i64_clz -> i32
+  param alo
+  param ahi
+  get alo  get ahi  call clz64
+end
+
+export func i64_ctz -> i32
+  param alo
+  param ahi
+  get alo
+  if
+    get alo  call ctz32
+    return
+  end
+  get ahi  call ctz32  push 32  add
+end
+
+export func i64_popcnt -> i32
+  param alo
+  param ahi
+  get alo  call pop32  get ahi  call pop32  add
+end
+
+// ── widen and narrow ────────────────────────────────────────────────
+export func i64_from_s32 -> i32
+  param x
+  get x  push 31  shr  global_set G_HI
+  get x
+end
+
+export func i64_from_u32 -> i32
+  param x
+  push 0  global_set G_HI
+  get x
+end
+
+export func i64_to_s32 -> i32
+  param alo
+  param ahi
+  get alo
+end
+
+export func i64_fits_s32 -> i32
+  param alo
+  param ahi
+  get ahi  get alo  push 31  shr  eq
+end
+
+// ── divide ──────────────────────────────────────────────────────────
+// (u1, u0) / v for 32-bit numbers with u1 < v, so the quotient fits 32
+// bits: the remainder into G_DR, the quotient returned. Long division in
+// 16-bit digits after shifting v up until its top bit is set, each digit
+// guessed from v's top 16 bits and corrected at most twice (Knuth's
+// algorithm D, as Hacker's Delight writes it for 64 / 32 bits). Every
+// product and sum stays inside 32 bits.
+func divlu -> i32
+  param u1
+  param u0
+  param v
+  local s
+  local vn1
+  local vn0
+  local un32
+  local un1
+  local un0
+  local q1
+  local q0
+  local rhat
+  local un21
+  get v  call clz32  set s
+  get v  get s  shl  set v
+  get v  push 16  shr_u  set vn1
+  get v  push 0xFFFF  and  set vn0
+  get u1  get s  shl  get u0  push 1  shr_u  push 31  get s  sub  shr_u  or  set un32
+  get u0  get s  shl  set u0
+  get u0  push 16  shr_u  set un1
+  get u0  push 0xFFFF  and  set un0
+  get un32  get vn1  div_u  set q1
+  get un32  get q1  get vn1  mul  sub  set rhat
+  block loop
+    get q1  push 0x10000  ge_u  get q1  get vn0  mul  get rhat  push 16  shl  get un1  or  gt_u  or  eqz  branch 1
+    get q1  push 1  sub  set q1
+    get rhat  get vn1  add  set rhat
+    get rhat  push 0x10000  ge_u  branch 1
+    jump 0
+  end end
+  get un32  push 16  shl  get un1  or  get q1  get v  mul  sub  set un21
+  get un21  get vn1  div_u  set q0
+  get un21  get q0  get vn1  mul  sub  set rhat
+  block loop
+    get q0  push 0x10000  ge_u  get q0  get vn0  mul  get rhat  push 16  shl  get un0  or  gt_u  or  eqz  branch 1
+    get q0  push 1  sub  set q0
+    get rhat  get vn1  add  set rhat
+    get rhat  push 0x10000  ge_u  branch 1
+    jump 0
+  end end
+  get un21  push 16  shl  get un0  or  get q0  get v  mul  sub  get s  shr_u  global_set G_DR
+  get q1  push 16  shl  get q0  or
+end
+
+// Unsigned a / b and a mod b into G_QL G_QH (quotient) and G_RL G_RH
+// (remainder); b is not 0. No loop over the bits:
+// - both fit 32 bits: one div_u and one rem_u;
+// - b fits 32 bits: the high half divided first, then the remainder and
+//   the low half: by 16-bit pieces when b is under 2^16 (each fits a
+//   32-bit div), else divlu;
+// - b has a high half (Hacker's Delight's 64 / 64): the quotient fits 32
+//   bits. b shifted up by n = clz(b) gives its top 32 bits v1; a / 2
+//   divided by v1 (divlu) and shifted back by 31 - n is the quotient or
+//   one more; one less is the quotient or one less, and one compare of
+//   the remainder with b settles it.
+func divmod_u
+  param alo
+  param ahi
+  param blo
+  param bhi
+  local n
+  local t
+  local q
+  local rlo
+  local rhi
+  get bhi  eqz
+  if
+    get ahi  eqz
+    if
+      get alo  get blo  div_u  global_set G_QL
+      push 0  global_set G_QH
+      get alo  get blo  rem_u  global_set G_RL
+      push 0  global_set G_RH
+      return
+    end
+    get ahi  get blo  div_u  global_set G_QH
+    get ahi  get blo  rem_u  set rlo
+    push 0  global_set G_RH
+    get blo  push 0x10000  lt_u
+    if
+      get rlo  push 16  shl  get alo  push 16  shr_u  or  set t
+      get t  get blo  div_u  set q
+      get t  get blo  rem_u  push 16  shl  get alo  push 0xFFFF  and  or  set t
+      get q  push 16  shl  get t  get blo  div_u  or  global_set G_QL
+      get t  get blo  rem_u  global_set G_RL
+      return
+    end
+    get rlo  get alo  get blo  call divlu  global_set G_QL
+    global_get G_DR  global_set G_RL
+    return
+  end
+  push 0  global_set G_QH
+  // a < b: nothing to divide
+  get ahi  get bhi  lt_u  get ahi  get bhi  eq  get alo  get blo  lt_u  and  or
+  if
+    push 0  global_set G_QL
+    get alo  global_set G_RL
+    get ahi  global_set G_RH
+    return
+  end
+  get bhi  call clz32  set n
+  // (a >> 1) / (b's top 32 bits after the shift), shifted back
+  get ahi  push 1  shr_u
+  get alo  push 1  shr_u  get ahi  push 31  shl  or
+  get bhi  get n  shl  get blo  push 1  shr_u  push 31  get n  sub  shr_u  or
+  call divlu  push 31  get n  sub  shr_u  set q
+  get q
+  if
+    get q  push 1  sub  set q
+  end
+  // r = a - q * b (q fits 32 bits)
+  get q  get blo  mul  set t
+  get ahi  get q  get blo  call umulhi  get q  get bhi  mul  add  sub  get alo  get t  lt_u  sub  set rhi
+  get alo  get t  sub  set rlo
+  get rhi  get bhi  gt_u  get rhi  get bhi  eq  get rlo  get blo  ge_u  and  or
+  if
+    get q  push 1  add  set q
+    get rhi  get bhi  sub  get rlo  get blo  lt_u  sub  set rhi
+    get rlo  get blo  sub  set rlo
+  end
+  get q  global_set G_QL
+  get rlo  global_set G_RL
+  get rhi  global_set G_RH
+end
+
+// Signed: divide the sizes, then the quotient is negative when the signs
+// differ and the remainder takes a's sign. The smallest number's size
+// is 2^63, which as an unsigned number is right, so MIN / -1 comes out
+// as 2^63 made negative: MIN again (it wraps).
+func divmod_s
+  param alo
+  param ahi
+  param blo
+  param bhi
+  local na
+  local nb
+  get ahi  push 0  lt  set na
+  get bhi  push 0  lt  set nb
+  get na
+  if
+    push 0  get ahi  sub  get alo  eqz  eqz  sub  set ahi
+    push 0  get alo  sub  set alo
+  end
+  get nb
+  if
+    push 0  get bhi  sub  get blo  eqz  eqz  sub  set bhi
+    push 0  get blo  sub  set blo
+  end
+  get alo  get ahi  get blo  get bhi  call divmod_u
+  get na  get nb  xor
+  if
+    push 0  global_get G_QH  sub  global_get G_QL  eqz  eqz  sub  global_set G_QH
+    push 0  global_get G_QL  sub  global_set G_QL
+  end
+  get na
+  if
+    push 0  global_get G_RH  sub  global_get G_RL  eqz  eqz  sub  global_set G_RH
+    push 0  global_get G_RL  sub  global_set G_RL
+  end
+end
+
+// 1 if b is 0 (result 0, i64_err 1), else 0 (i64_err 0)
+func by_zero -> i32
+  param blo
+  param bhi
+  get blo  get bhi  or
+  if
+    push 0  global_set G_ERR
+    push 0
+    return
+  end
+  push 1  global_set G_ERR
+  push 0  global_set G_HI
+  push 1
+end
+
+export func i64_div_u -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get blo  get bhi  call by_zero
+  if
+    push 0
+    return
+  end
+  get alo  get ahi  get blo  get bhi  call divmod_u
+  global_get G_QH  global_set G_HI
+  global_get G_QL
+end
+
+export func i64_rem_u -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get blo  get bhi  call by_zero
+  if
+    push 0
+    return
+  end
+  get alo  get ahi  get blo  get bhi  call divmod_u
+  global_get G_RH  global_set G_HI
+  global_get G_RL
+end
+
+export func i64_div_s -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get blo  get bhi  call by_zero
+  if
+    push 0
+    return
+  end
+  get alo  get ahi  get blo  get bhi  call divmod_s
+  global_get G_QH  global_set G_HI
+  global_get G_QL
+end
+
+export func i64_rem_s -> i32
+  param alo
+  param ahi
+  param blo
+  param bhi
+  get blo  get bhi  call by_zero
+  if
+    push 0
+    return
+  end
+  get alo  get ahi  get blo  get bhi  call divmod_s
+  global_get G_RH  global_set G_HI
+  global_get G_RL
+end
+
+// ── text ────────────────────────────────────────────────────────────
+// Each digit: the number divided by 10 in three pieces (the high half,
+// then 16 bits, then 16 bits), each a 32-bit div; the last remainder is
+// the digit. Written backwards just under DIGITS_END, then copied.
+export func i64_str -> i32
+  param alo
+  param ahi
+  param sgn
+  param out
+  param cap
+  local minus
+  local p
+  local n
+  local t
+  local q
+  local i
+  get sgn  eqz  eqz  get ahi  push 0  lt  and
+  if
+    push 1  set minus
+    push 0  get ahi  sub  get alo  eqz  eqz  sub  set ahi
+    push 0  get alo  sub  set alo
+  end
+  push DIGITS_END  set p
+  block loop
+    get ahi  push 10  rem_u  push 16  shl  get alo  push 16  shr_u  or  set t
+    get ahi  push 10  div_u  set ahi
+    get t  push 10  div_u  set q
+    get t  push 10  rem_u  push 16  shl  get alo  push 0xFFFF  and  or  set t
+    get q  push 16  shl  get t  push 10  div_u  or  set alo
+    get p  push 1  sub  set p
+    get p  get t  push 10  rem_u  push 48  add  store8
+    get alo  get ahi  or  eqz  branch 1
+    jump 0
+  end end
+  get minus
+  if
+    get p  push 1  sub  set p
+    get p  push 45  store8
+  end
+  push DIGITS_END  get p  sub  set n
+  get n  get cap  ge
+  if
+    get cap  push 0  gt
+    if
+      get out  push 0  store8
+    end
+    push -1
+    return
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get out  get i  add  get p  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get out  get n  add  push 0  store8
+  get n
+end
+
+func parse_bad -> i32
+  push 1  global_set G_ERR
+  push 0  global_set G_HI
+  push 0
+end
+
+export func i64_parse -> i32
+  param s
+  param n
+  local i
+  local c
+  local minus
+  local lo
+  local hi
+  local t
+  local any
+  push 0  global_set G_ERR
+  get n  push 0  gt
+  if
+    get s  load8  push 45  eq
+    if
+      push 1  set minus
+      push 1  set i
+    else
+      get s  load8  push 43  eq  set i
+    end
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get s  get i  add  load8  tee c  eqz  branch 1
+    get c  push 48  sub  set c
+    get c  push 9  gt_u
+    if
+      call parse_bad
+      return
+    end
+    // (hi, lo) * 10 + c, refused past 2^64 - 1
+    get hi  push 0x19999999  gt_u
+    if
+      call parse_bad
+      return
+    end
+    get hi  push 10  mul  set t
+    get t  get lo  push 10  call umulhi  add  set hi
+    get hi  get t  lt_u
+    if
+      call parse_bad
+      return
+    end
+    get lo  push 10  mul  set lo
+    get lo  get c  add  set lo
+    get lo  get c  lt_u
+    if
+      get hi  push 1  add  set hi
+      get hi  eqz
+      if
+        call parse_bad
+        return
+      end
+    end
+    push 1  set any
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get any  eqz
+  if
+    call parse_bad
+    return
+  end
+  get minus
+  if
+    // down to -2^63: the size at most 0x80000000 00000000
+    get hi  push 0x80000000  gt_u  get hi  push 0x80000000  eq  get lo  eqz  eqz  and  or
+    if
+      call parse_bad
+      return
+    end
+    push 0  get hi  sub  get lo  eqz  eqz  sub  set hi
+    push 0  get lo  sub  set lo
+  end
+  get hi  global_set G_HI
+  get lo
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

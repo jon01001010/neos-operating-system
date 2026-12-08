@@ -1,0 +1,337 @@
+// name: theme_demo
+// version: 1
+// category: ui
+// description: CSS-derived theme
+// public: card_width card_height card_bg card_color card_border_color card_border_width card_radius card_padding_top card_padding_right card_padding_bottom card_padding_left card_render title_color title_font_size title_font_weight button_width button_height button_bg button_color button_radius button_render
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// extern void host_draw_fill(i32,i32,i32)
+// extern void host_draw_rect(i32,i32,i32,i32)
+//
+// @source-lang js
+// @source-file theme.css
+// translated from JavaScript by pars2nb v0.6 (NEos-compatible)
+
+
+// @js-func card_width exported
+export func card_width -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 320
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_height exported
+export func card_height -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 200
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_bg exported
+export func card_bg -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 16777215
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_color exported
+export func card_color -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 3355443
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_border_color exported
+export func card_border_color -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 13421772
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_border_width exported
+export func card_border_width -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 1
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_radius exported
+export func card_radius -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 8
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_padding_top exported
+export func card_padding_top -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 16
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_padding_right exported
+export func card_padding_right -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 16
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_padding_bottom exported
+export func card_padding_bottom -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 16
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_padding_left exported
+export func card_padding_left -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 16
+  // @return
+  // @source-line — 1
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func card_render exported
+export func card_render
+  param x
+  param y
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 255
+  push 255
+  push 255
+  // @call — host_draw_fill
+  // @js-construct — call
+  // @source-line — 1
+  call host_draw_fill
+  get x
+  get y
+  push 320
+  push 200
+  // @call — host_draw_rect
+  // @js-construct — call
+  // @source-line — 1
+  call host_draw_rect
+  return
+  // @hotpatch — end of function body
+end
+
+// @js-func title_color exported
+export func title_color -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 1140428
+  // @return
+  // @source-line — 12
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func title_font_size exported
+export func title_font_size -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 24
+  // @return
+  // @source-line — 12
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func title_font_weight exported
+export func title_font_weight -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 700
+  // @return
+  // @source-line — 12
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func button_width exported
+export func button_width -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 120
+  // @return
+  // @source-line — 18
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func button_height exported
+export func button_height -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 32
+  // @return
+  // @source-line — 18
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func button_bg exported
+export func button_bg -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 4491519
+  // @return
+  // @source-line — 18
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func button_color exported
+export func button_color -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 16777215
+  // @return
+  // @source-line — 18
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func button_radius exported
+export func button_radius -> i32
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 4
+  // @return
+  // @source-line — 18
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function body
+end
+
+// @js-func button_render exported
+export func button_render
+  param x
+  param y
+  local _t
+  local _s_la
+  local _s_aa
+  // @hotpatch — start of function body
+  push 68
+  push 136
+  push 255
+  // @call — host_draw_fill
+  // @js-construct — call
+  // @source-line — 18
+  call host_draw_fill
+  get x
+  get y
+  push 120
+  push 32
+  // @call — host_draw_rect
+  // @js-construct — call
+  // @source-line — 18
+  call host_draw_rect
+  return
+  // @hotpatch — end of function body
+end

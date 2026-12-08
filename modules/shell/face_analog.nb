@@ -1,0 +1,705 @@
+// cas9: 1
+// name: face_analog
+// version: 1
+// category: face
+// description: watch face: hour, minute and second hands, the date at three o'clock
+// format: nb
+// decoder: kernel
+// init: face_analog__globals_init
+// host:
+//
+// A WATCH FACE (category: face), made from the Opcode example
+// analog_clock with the real time. It draws itself in its window:
+// face_analog_tick paints, face_analog_set_size says the window's size.
+// On the watch the face whose footer says `open: 1` is shown at start,
+// and a sideways swipe on it shows the next face (the desktop's `swipe`
+// key).
+//
+// The program is the data block `source` (Opcode: the IDE opens and
+// edits it there). The code below is what NEos's Opcode compiler made
+// from it, once, here: the watch only loads NB, it never compiles
+// Opcode for a face. After changing the source: `make shipped`; `make
+// check` fails while the code is not what the source compiles to.
+//
+// The time: clock_daysec() and clock_day() of the clock module (the
+// local time, -1 while it is not known); until then the time since
+// boot, and no date. The colours are the consts at the top of the
+// source.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 clock_daysec()
+// extern i32 host_time_ms()
+// extern i32 clock_day()
+// extern void host_draw_stroke(i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_circle(i32, i32, i32)
+// extern void host_draw_line(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global PI f32 0
+global BG_R f32 0
+global BG_G f32 0
+global BG_B f32 0
+global DIAL_R f32 0
+global DIAL_G f32 0
+global DIAL_B f32 0
+global MARK_R f32 0
+global MARK_G f32 0
+global MARK_B f32 0
+global HAND_R f32 0
+global HAND_G f32 0
+global HAND_B f32 0
+global SEC_R f32 0
+global SEC_G f32 0
+global SEC_B f32 0
+global DATE_R f32 0
+global DATE_G f32 0
+global DATE_B f32 0
+global W f32 0
+global H f32 0
+global hh f32 0
+global mm f32 0
+global ss f32 0
+global known f32 0
+global day f32 0
+
+global face_analog__ran 0
+export func face_analog__globals_init
+ pushf 3.14159265 global_set PI pushf 0 global_set BG_R pushf 0 global_set BG_G pushf 0 global_set BG_B pushf 16 global_set DIAL_R pushf 18 global_set DIAL_G pushf 34 global_set DIAL_B pushf 255 global_set MARK_R pushf 200 global_set MARK_G pushf 80 global_set MARK_B
+ pushf 225 global_set HAND_R pushf 228 global_set HAND_G pushf 240 global_set HAND_B pushf 255 global_set SEC_R pushf 80 global_set SEC_G pushf 60 global_set SEC_B pushf 200 global_set DATE_R pushf 205 global_set DATE_G pushf 220 global_set DATE_B pushf 410 global_set W
+ pushf 430 global_set H pushf 0 global_set hh pushf 0 global_set mm pushf 0 global_set ss pushf 0 global_set known pushf 0 global_set day
+end
+
+export func face_analog_init
+ push 0 pushf 10 call _an push 0 pushf 0 pushf 31599 call _as push 0 pushf 1 pushf 11415 call _as push 0 pushf 2 pushf 29671 call _as push 0 pushf 3 pushf 29647 call _as push 0
+ pushf 4 pushf 23497 call _as push 0 pushf 5 pushf 31183 call _as push 0 pushf 6 pushf 31215 call _as push 0 pushf 7 pushf 29257 call _as push 0 pushf 8 pushf 31727 call _as push 0
+ pushf 9 pushf 31695 call _as
+end
+
+export func face_analog_readtime
+
+local ds f32
+ call _rf call clock_daysec i2f set ds pushf 1 global_set known get ds pushf 0 flt if pushf 0 global_set known call _rf call host_time_ms i2f pushf 1000 fdiv call _fl pushf 86400 call _md set ds end get ds
+ pushf 3600 fdiv call _fl global_set hh get ds pushf 60 fdiv call _fl pushf 60 call _md global_set mm get ds call _fl pushf 60 call _md global_set ss call _rf call clock_day i2f global_set day
+end
+
+export func face_analog_glyph
+param d f32
+param x f32
+param y f32
+param s f32
+
+local g f32
+ push 0 get d call _ag set g
+local r f32
+ pushf 0 set r block loop get r pushf 5 flt eqz branch 1
+local k f32
+ pushf 0 set k block loop get k pushf 3 flt eqz branch 1 get g f2i pushf 14 get r pushf 3 fmul fsub get k fsub f2i shr push 1 and if get x get k
+ get s fmul fadd get y get r get s fmul fadd get s get s call _rc end get k pushf 1 fadd set k jump 0 end end get r pushf 1 fadd set r jump 0 end
+ end
+end
+
+export func face_analog_hand
+param cx f32
+param cy f32
+param a f32
+param hl f32
+param bk f32
+param w f32
+ get w f2i call _rf call host_draw_stroke get cx get a call _sn get bk fmul fsub get cy get a call _cs get bk fmul fadd get cx get a call _sn get hl fmul fadd get cy get a
+ call _cs get hl fmul fsub call _li push 1 call _rf call host_draw_stroke
+end
+
+export func face_analog_tick
+  global_get face_analog__ran
+  eqz
+  if
+  push 1
+  global_set face_analog__ran
+  call face_analog_init
+  end
+ call _tb call _gw i2f global_set W call _gh i2f global_set H
+call face_analog_readtime
+
+local cx f32
+ global_get W pushf 2 fdiv call _fl set cx
+local cy f32
+ global_get H pushf 2 fdiv call _fl set cy
+local R f32
+ global_get W pushf 2 fdiv global_get H pushf 2 fdiv fmin pushf 12 fsub call _fl set R global_get BG_R global_get BG_G global_get BG_B call _fi pushf 0 pushf 0 global_get W global_get H call _rc global_get DIAL_R global_get DIAL_G
+ global_get DIAL_B call _fi get cx get cy get R call _ci pushf 90 pushf 92 pushf 120 call _fi
+local i f32
+ pushf 0 set i block loop get i pushf 60 flt eqz branch 1 get i pushf 5 call _md pushf 0 fne if
+local a f32
+ get i global_get PI fmul pushf 2 fmul pushf 60 fdiv set a get cx get a call _sn get R pushf 8 fsub fmul fadd get cy get a call _cs get R pushf 8 fsub fmul fsub get cx
+ get a call _sn get R pushf 3 fsub fmul fadd get cy get a call _cs get R pushf 3 fsub fmul fsub call _li end get i pushf 1 fadd set i jump 0 end end push 4
+ call _rf call host_draw_stroke global_get MARK_R global_get MARK_G global_get MARK_B call _fi pushf 0 set i block loop get i pushf 12 flt eqz branch 1 get i global_get PI fmul pushf 2 fmul pushf 12 fdiv set a get cx
+ get a call _sn get R pushf 22 fsub fmul fadd get cy get a call _cs get R pushf 22 fsub fmul fsub get cx get a call _sn get R pushf 3 fsub fmul fadd get cy get a
+ call _cs get R pushf 3 fsub fmul fsub call _li get i pushf 1 fadd set i jump 0 end end push 1 call _rf call host_draw_stroke global_get known pushf 0 fne if
+local z f32
+ global_get day pushf 719468 fadd set z
+local doe f32
+ get z get z pushf 146097 fdiv call _fl pushf 146097 fmul fsub set doe
+local yoe f32
+ get doe get doe pushf 1460 fdiv call _fl fsub get doe pushf 36524 fdiv call _fl fadd get doe pushf 146096 fdiv call _fl fsub pushf 365 fdiv call _fl set yoe
+local doy f32
+ get doe pushf 365 get yoe fmul get yoe pushf 4 fdiv call _fl fadd get yoe pushf 100 fdiv call _fl fsub fsub set doy
+local mp f32
+ pushf 5 get doy fmul pushf 2 fadd pushf 153 fdiv call _fl set mp
+local d f32
+ get doy pushf 153 get mp fmul pushf 2 fadd pushf 5 fdiv call _fl fsub pushf 1 fadd set d
+local s f32
+ pushf 2 get R pushf 45 fdiv call _fl fmax set s
+local bx f32
+ get cx get R pushf 0.58 fmul fadd call _fl set bx
+local by f32
+ get cy get s pushf 4 fmul fsub call _fl set by pushf 40 pushf 44 pushf 70 call _fi get bx get by get s pushf 9 fmul get s pushf 8 fmul call _rc global_get DATE_R global_get DATE_G
+ global_get DATE_B call _fi get d pushf 10 fdiv call _fl get bx get s fadd get by get s fadd get s pushf 2 fdiv call _fl fadd get s
+call face_analog_glyph
+ get d pushf 10 call _md get bx get s pushf 5 fmul fadd get by get s fadd get s pushf 2 fdiv call _fl fadd get s
+call face_analog_glyph
+ end
+local ha f32
+ global_get hh pushf 12 call _md global_get mm pushf 60 fdiv fadd global_get PI fmul pushf 2 fmul pushf 12 fdiv set ha
+local ma f32
+ global_get mm global_get ss pushf 60 fdiv fadd global_get PI fmul pushf 2 fmul pushf 60 fdiv set ma
+local sa f32
+ global_get ss global_get PI fmul pushf 2 fmul pushf 60 fdiv set sa global_get HAND_R global_get HAND_G global_get HAND_B call _fi get cx get cy get ha get R pushf 0.5 fmul get R pushf 0.08 fmul pushf 6 get R
+ pushf 22 fdiv call _fl fmax
+call face_analog_hand
+ get cx get cy get ma get R pushf 0.78 fmul get R pushf 0.08 fmul pushf 4 get R pushf 34 fdiv call _fl fmax
+call face_analog_hand
+ global_get SEC_R global_get SEC_G global_get SEC_B call _fi get cx get cy get sa get R pushf 0.88 fmul get R pushf 0.18 fmul pushf 2
+call face_analog_hand
+ get cx get cy pushf 5 get R pushf 26 fdiv call _fl fmax call _ci global_get BG_R global_get BG_G global_get BG_B call _fi get cx get cy pushf 2 call _ci call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _sn -> f32
+param a f32
+local b f32
+get a  get a pushf 0.15915494 fmul pushf 0.5 fadd call _fl pushf 6.2831853 fmul  fsub  set a
+get a pushf 1.5707963 fgt
+if
+pushf 3.1415927 get a fsub set a
+end
+get a pushf -1.5707963 flt
+if
+pushf -3.1415927 get a fsub set a
+end
+get a get a fmul set b
+get b pushf 2.7557319e-6 fmul pushf -1.984127e-4 fadd
+get b fmul pushf 8.3333333e-3 fadd
+get b fmul pushf -0.16666667 fadd
+get b fmul pushf 1 fadd  get a fmul
+end
+
+
+func _cs -> f32
+param a f32
+get a pushf 1.5707963 fadd call _sn
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _ci
+param x f32
+param y f32
+param r f32
+call _ff
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get r f2i
+call host_draw_circle
+end
+
+
+func _li
+param a f32
+param b f32
+param c f32
+param d f32
+call _fk
+get a global_get _vx fsub f2i  get b global_get _vy fsub f2i
+get c global_get _vx fsub f2i  get d global_get _vy fsub f2i
+call host_draw_line
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func face_analog_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _ff
+call _rf
+global_get _qi  global_get _qf push 0 ge  and  global_get _qf global_get _qa ne  and
+if
+global_get _qf push 16 shr_u  global_get _qf push 8 shr_u push 255 and  global_get _qf push 255 and
+call host_draw_fill
+global_get _qf global_set _qa
+end
+end
+
+
+func _fk
+call _rf
+global_get _qi  global_get _qs push 0 ge  and  global_get _qs global_get _qb ne  and
+if
+global_get _qs push 16 shr_u  global_get _qs push 8 shr_u push 255 and  global_get _qs push 255 and
+call host_draw_stroke_color
+global_get _qs global_set _qb
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: face_analog
+//| // category: face
+//| // interval: 1000
+//| // bg: 0 0 0
+//| // park: 1
+//| // Hour, minute and second hands, the date at three o'clock
+//| const PI = 3.14159265
+//|
+//| // colours: background, dial, marks, hands, second hand, date
+//| const BG_R = 0
+//| const BG_G = 0
+//| const BG_B = 0
+//| const DIAL_R = 16
+//| const DIAL_G = 18
+//| const DIAL_B = 34
+//| const MARK_R = 255
+//| const MARK_G = 200
+//| const MARK_B = 80
+//| const HAND_R = 225
+//| const HAND_G = 228
+//| const HAND_B = 240
+//| const SEC_R = 255
+//| const SEC_G = 80
+//| const SEC_B = 60
+//| const DATE_R = 200
+//| const DATE_G = 205
+//| const DATE_B = 220
+//|
+//| let W = 410
+//| let H = 430
+//| let hh = 0
+//| let mm = 0
+//| let ss = 0
+//| let known = 0
+//| let day = 0
+//|
+//| // the tables: made once, at the first tick
+//| func init,
+//|   // a 3x5 font, 0 to 9: row by row from the top, 3 bits a row
+//|   array FONT 10
+//|   data FONT 31599 11415 29671 29647 23497 31183 31215 29257 31727 31695
+//| .
+//|
+//| // the time: hh mm ss, known, day (days since 1970)
+//| func readtime,
+//|   let ds = clock_daysec
+//|   known = 1
+//|   if ds < 0,
+//|     known = 0
+//|     ds = (floor (host_time_ms / 1000)) % 86400
+//|   .
+//|   hh = floor (ds / 3600)
+//|   mm = (floor (ds / 60)) % 60
+//|   ss = (floor ds) % 60
+//|   day = clock_day
+//| .
+//|
+//| // digit d of the font at x y, each dot s by s
+//| func glyph d x y s,
+//|   let g = get FONT d
+//|   for r 0 to 5,
+//|     for k 0 to 3,
+//|       if band (bshr g (14 - r * 3 - k)) 1,
+//|         rect (x + k * s) (y + r * s) s s
+//|       .
+//|     .
+//|   .
+//| .
+//|
+//| func hand cx cy a hl bk w,
+//|   stroke w
+//|   line (cx - sin a * bk) (cy + cos a * bk) (cx + sin a * hl) (cy - cos a * hl)
+//|   stroke 1
+//| .
+//|
+//| func tick,
+//|   W = width
+//|   H = height
+//|   readtime
+//|   let cx = floor (W / 2)
+//|   let cy = floor (H / 2)
+//|   let R = floor (min (W / 2) (H / 2) - 12)
+//|   fill BG_R BG_G BG_B
+//|   rect 0 0 W H
+//|   fill DIAL_R DIAL_G DIAL_B
+//|   circle cx cy R
+//|
+//|   // the marks: thin at the minutes, thick at the hours
+//|   fill 90 92 120
+//|   for i 0 to 60,
+//|     if i % 5 != 0,
+//|       let a = i * PI * 2 / 60
+//|       line (cx + sin a * (R - 8)) (cy - cos a * (R - 8)) (cx + sin a * (R - 3)) (cy - cos a * (R - 3))
+//|     .
+//|   .
+//|   stroke 4
+//|   fill MARK_R MARK_G MARK_B
+//|   for i 0 to 12,
+//|     let a = i * PI * 2 / 12
+//|     line (cx + sin a * (R - 22)) (cy - cos a * (R - 22)) (cx + sin a * (R - 3)) (cy - cos a * (R - 3))
+//|   .
+//|   stroke 1
+//|
+//|   // the date at three o'clock, in a box
+//|   if known,
+//|     let z = day + 719468
+//|     let doe = z - (floor (z / 146097)) * 146097
+//|     let yoe = floor ((doe - floor (doe / 1460) + floor (doe / 36524) - floor (doe / 146096)) / 365)
+//|     let doy = doe - (365 * yoe + floor (yoe / 4) - floor (yoe / 100))
+//|     let mp = floor ((5 * doy + 2) / 153)
+//|     let d = doy - floor ((153 * mp + 2) / 5) + 1
+//|     let s = max 2 (floor (R / 45))
+//|     let bx = floor (cx + R * 0.58)
+//|     let by = floor (cy - s * 4)
+//|     fill 40 44 70
+//|     rect bx by (s * 9) (s * 8)
+//|     fill DATE_R DATE_G DATE_B
+//|     glyph (floor (d / 10)) (bx + s) (by + s + floor (s / 2)) s
+//|     glyph (d % 10) (bx + s * 5) (by + s + floor (s / 2)) s
+//|   .
+//|
+//|   // the hands
+//|   let ha = ((hh % 12) + mm / 60) * PI * 2 / 12
+//|   let ma = (mm + ss / 60) * PI * 2 / 60
+//|   let sa = ss * PI * 2 / 60
+//|   fill HAND_R HAND_G HAND_B
+//|   hand cx cy ha (R * 0.5) (R * 0.08) (max 6 (floor (R / 22)))
+//|   hand cx cy ma (R * 0.78) (R * 0.08) (max 4 (floor (R / 34)))
+//|   fill SEC_R SEC_G SEC_B
+//|   hand cx cy sa (R * 0.88) (R * 0.18) 2
+//|   circle cx cy (max 5 (floor (R / 26)))
+//|   fill BG_R BG_G BG_B
+//|   circle cx cy 2
+//| .
+//|
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 0 0 0                            
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 1000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

@@ -1,0 +1,56 @@
+
+
+// translated from C by c2nb v8
+// source: test_chain.c
+
+
+// @func inc exported
+export func inc -> i32
+  param x
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  get x
+  push 1
+  add
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end
+
+// @func dbl exported
+export func dbl -> i32
+  param x
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  get x
+  push 2
+  mul
+  return
+  // @leaf — no calls, safe to inline
+  // @hotpatch — end of function
+end
+
+// @func chain exported
+export func chain -> i32
+  param x
+  // @hotpatch — start of function body
+  local _addr
+  local _val
+  local _valf f32
+  local _sw
+  get x
+  // @call — inc
+  call inc
+  // @call — dbl
+  call dbl
+  // @call — inc
+  call inc
+  return
+  // @hotpatch — end of function
+end

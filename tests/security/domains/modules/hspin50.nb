@@ -1,0 +1,34 @@
+// cas9: 1
+// name: hspin50m
+// version: 1
+// category: app
+// description: hostile (FOREIGN): sets its own instruction budget and spins in tick
+// format: nb
+// decoder: kernel
+// memory: 1
+
+// init:
+// tick: h50_tick
+//
+// Nothing here calls anything outside the module. The header's budget
+// (read from the module's own file) lifts the per-call limit from 50
+// million NB instructions to 2 billion, and the footer's `open: 1` makes
+// the desktop open its window at boot and tick it.
+
+export func h50_tick
+  local i
+  block loop
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+export func tick
+  call h50_tick
+end
+
+// cas10: 1
+// open: 1
+// interval: 33
+// w: 200
+// h: 100

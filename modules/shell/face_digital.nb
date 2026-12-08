@@ -1,0 +1,799 @@
+// cas9: 1
+// name: face_digital
+// version: 1
+// category: face
+// description: watch face: the time in big digits, the seconds and the date under them
+// format: nb
+// decoder: kernel
+// init: face_digital__globals_init
+// host:
+//
+// A WATCH FACE (category: face). It draws the time itself in its
+// window, as any Opcode program draws: face_digital_tick paints,
+// face_digital_set_size says the window's size. On the watch the face
+// whose footer says `open: 1` is shown at start, and a sideways swipe
+// on it shows the next face (the desktop's `swipe` key).
+//
+// The program is the data block `source` (Opcode: the IDE opens and
+// edits it there). The code below is what NEos's Opcode compiler made
+// from it, once, here: the watch only loads NB, it never compiles
+// Opcode for a face (that takes seconds there). After changing the
+// source: `make shipped` (opcodetest --emit); `make check` fails while
+// the code is not what the source compiles to.
+//
+// The time: clock_daysec() and clock_day() of the clock module (the
+// local time, -1 while it is not known); until then the time since
+// boot, labelled SINCE BOOT. The colours are the consts at the top of
+// the source.
+
+// ==== made by the Opcode compiler from the block `source`: make shipped ====
+// extern i32 clock_daysec()
+// extern i32 host_time_ms()
+// extern i32 clock_day()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_stroke_color(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern i32 host_draw_width()
+// extern i32 host_draw_height()
+// extern void host_draw_rects(i32, i32)
+// memory: 0002
+
+global BG_R f32 0
+global BG_G f32 0
+global BG_B f32 0
+global ON_R f32 0
+global ON_G f32 0
+global ON_B f32 0
+global OFF_R f32 0
+global OFF_G f32 0
+global OFF_B f32 0
+global SEC_R f32 0
+global SEC_G f32 0
+global SEC_B f32 0
+global DATE_R f32 0
+global DATE_G f32 0
+global DATE_B f32 0
+global W f32 0
+global H f32 0
+global hh f32 0
+global mm f32 0
+global ss f32 0
+global known f32 0
+global day f32 0
+global cr f32 0
+global cg f32 0
+global cb f32 0
+
+global face_digital__ran 0
+export func face_digital__globals_init
+ pushf 0 global_set BG_R pushf 0 global_set BG_G pushf 0 global_set BG_B pushf 120 global_set ON_R pushf 200 global_set ON_G pushf 255 global_set ON_B pushf 14 global_set OFF_R pushf 20 global_set OFF_G pushf 32 global_set OFF_B pushf 255 global_set SEC_R
+ pushf 140 global_set SEC_G pushf 60 global_set SEC_B pushf 200 global_set DATE_R pushf 205 global_set DATE_G pushf 220 global_set DATE_B pushf 410 global_set W pushf 430 global_set H pushf 0 global_set hh pushf 0 global_set mm pushf 0 global_set ss
+ pushf 0 global_set known pushf 0 global_set day pushf 0 global_set cr pushf 0 global_set cg pushf 0 global_set cb
+end
+
+export func face_digital_init
+ push 0 pushf 43 call _an push 0 pushf 0 pushf 31599 call _as push 0 pushf 1 pushf 11415 call _as push 0 pushf 2 pushf 29671 call _as push 0 pushf 3 pushf 29647 call _as push 0
+ pushf 4 pushf 23497 call _as push 0 pushf 5 pushf 31183 call _as push 0 pushf 6 pushf 31215 call _as push 0 pushf 7 pushf 29257 call _as push 0 pushf 8 pushf 31727 call _as push 0
+ pushf 9 pushf 31695 call _as push 0 pushf 10 pushf 1040 call _as push 0 pushf 11 pushf 0 call _as push 0 pushf 12 pushf 0 call _as push 0 pushf 13 pushf 0 call _as push 0
+ pushf 14 pushf 0 call _as push 0 pushf 15 pushf 0 call _as push 0 pushf 16 pushf 0 call _as push 0 pushf 17 pushf 11245 call _as push 0 pushf 18 pushf 27566 call _as push 0
+ pushf 19 pushf 14627 call _as push 0 pushf 20 pushf 27502 call _as push 0 pushf 21 pushf 31143 call _as push 0 pushf 22 pushf 31140 call _as push 0 pushf 23 pushf 14699 call _as push 0
+ pushf 24 pushf 23533 call _as push 0 pushf 25 pushf 29847 call _as push 0 pushf 26 pushf 4714 call _as push 0 pushf 27 pushf 23469 call _as push 0 pushf 28 pushf 18727 call _as push 0
+ pushf 29 pushf 24557 call _as push 0 pushf 30 pushf 27501 call _as push 0 pushf 31 pushf 11114 call _as push 0 pushf 32 pushf 27556 call _as push 0 pushf 33 pushf 11123 call _as push 0
+ pushf 34 pushf 27565 call _as push 0 pushf 35 pushf 14478 call _as push 0 pushf 36 pushf 29842 call _as push 0 pushf 37 pushf 23407 call _as push 0 pushf 38 pushf 23402 call _as push 0
+ pushf 39 pushf 23549 call _as push 0 pushf 40 pushf 23213 call _as push 0 pushf 41 pushf 23186 call _as push 0 pushf 42 pushf 29351 call _as push 1 pushf 57 call _an push 1 push 0
+string _s1 "SUNMONTUEWEDTHUFRISATJANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
+ push _s1 call _ad push 2 pushf 10 call _an push 2 pushf 0 pushf 63 call _as push 2 pushf 1 pushf 6 call _as push 2 pushf 2 pushf 91 call _as push 2 pushf 3 pushf 79
+ call _as push 2 pushf 4 pushf 102 call _as push 2 pushf 5 pushf 109 call _as push 2 pushf 6 pushf 125 call _as push 2 pushf 7 pushf 7 call _as push 2 pushf 8 pushf 127
+ call _as push 2 pushf 9 pushf 111 call _as
+end
+
+export func face_digital_readtime
+
+local ds f32
+ call _rf call clock_daysec i2f set ds pushf 1 global_set known get ds pushf 0 flt if pushf 0 global_set known call _rf call host_time_ms i2f pushf 1000 fdiv call _fl pushf 86400 call _md set ds end get ds
+ pushf 3600 fdiv call _fl global_set hh get ds pushf 60 fdiv call _fl pushf 60 call _md global_set mm get ds call _fl pushf 60 call _md global_set ss call _rf call clock_day i2f global_set day
+end
+
+export func face_digital_glyph
+param c f32
+param x f32
+param y f32
+param s f32
+
+local i f32
+ get c pushf 48 fsub set i get i pushf 0 fge get i pushf 42 fle and if
+local g f32
+ push 0 get i call _ag set g
+local r f32
+ pushf 0 set r block loop get r pushf 5 flt eqz branch 1
+local k f32
+ pushf 0 set k block loop get k pushf 3 flt eqz branch 1 get g f2i pushf 14 get r pushf 3 fmul fsub get k fsub f2i shr push 1 and if get x get k
+ get s fmul fadd get y get r get s fmul fadd get s get s call _rc end get k pushf 1 fadd set k jump 0 end end get r pushf 1 fadd set r jump 0 end
+ end end
+end
+
+export func face_digital_word -> f32
+param at f32
+param n f32
+param x f32
+param y f32
+param s f32
+
+local j f32
+ pushf 0 set j block loop get j get n flt eqz branch 1 push 1 get at get j fadd call _ag get x get y get s
+call face_digital_glyph
+ get x get s pushf 4 fmul fadd set x get j pushf 1 fadd set j jump 0 end end get x return pushf 0
+end
+
+export func face_digital_num2 -> f32
+param v f32
+param x f32
+param y f32
+param s f32
+ pushf 48 get v pushf 10 fdiv call _fl fadd get x get y get s
+call face_digital_glyph
+ pushf 48 get v pushf 10 call _md fadd get x get s pushf 4 fmul fadd get y get s
+call face_digital_glyph
+ get x get s pushf 8 fmul fadd return pushf 0
+end
+
+export func face_digital_seg
+param x f32
+param y f32
+param w f32
+param h f32
+param on f32
+ get on pushf 0 fne if global_get cr global_get cg global_get cb call _fi else global_get OFF_R global_get OFF_G global_get OFF_B call _fi end get x get y get w get h call _rc
+end
+
+export func face_digital_digit
+param d f32
+param x f32
+param y f32
+param w f32
+param h f32
+param t f32
+
+local m f32
+ push 2 get d call _ag set m
+local v f32
+ get h pushf 3 get t fmul fsub pushf 2 fdiv call _fl set v
+local g f32
+ pushf 2 set g get x get t fadd get g fadd get y get w pushf 2 get t fmul fsub pushf 2 get g fmul fsub get t get m f2i push 1 and i2f
+call face_digital_seg
+ get x get w fadd get t fsub get y get t fadd get g fadd get t get v get g fsub get m f2i push 2 and i2f
+call face_digital_seg
+ get x get w fadd get t fsub get y pushf 2 get t fmul fadd get v fadd get g fadd get t get v get g fsub get m f2i push 4 and i2f
+call face_digital_seg
+ get x get t fadd get g fadd get y get h fadd get t fsub get w pushf 2 get t fmul fsub pushf 2 get g fmul fsub get t get m f2i push 8 and i2f
+call face_digital_seg
+ get x get y pushf 2 get t fmul fadd get v fadd get g fadd get t get v get g fsub get m f2i push 16 and i2f
+call face_digital_seg
+ get x get y get t fadd get g fadd get t get v get g fsub get m f2i push 32 and i2f
+call face_digital_seg
+ get x get t fadd get g fadd get y get t fadd get v fadd get w pushf 2 get t fmul fsub pushf 2 get g fmul fsub get t get m f2i push 64 and i2f
+call face_digital_seg
+
+end
+
+export func face_digital_tick
+  global_get face_digital__ran
+  eqz
+  if
+  push 1
+  global_set face_digital__ran
+  call face_digital_init
+  end
+ call _tb call _gw i2f global_set W call _gh i2f global_set H
+call face_digital_readtime
+ global_get BG_R global_get BG_G global_get BG_B call _fi pushf 0 pushf 0 global_get W global_get H call _rc
+local dw f32
+ global_get W pushf 0.17 fmul global_get H pushf 0.14 fmul fmin call _fl set dw
+local dh f32
+ get dw pushf 1.75 fmul call _fl set dh
+local t f32
+ pushf 3 get dw pushf 6 fdiv call _fl fmax set t
+local gap f32
+ get dw pushf 5 fdiv call _fl set gap
+local cw f32
+ get t pushf 3 fmul set cw
+local tw f32
+ get dw pushf 4 fmul get gap pushf 2 fmul fadd get cw fadd set tw
+local x0 f32
+ global_get W get tw fsub pushf 2 fdiv call _fl set x0
+local y0 f32
+ global_get H pushf 2 fdiv get dh pushf 0.8 fmul fsub call _fl set y0 global_get ON_R global_set cr global_get ON_G global_set cg global_get ON_B global_set cb global_get hh pushf 10 fdiv call _fl get x0 get y0 get dw
+ get dh get t
+call face_digital_digit
+ global_get hh pushf 10 call _md get x0 get dw fadd get gap fadd get y0 get dw get dh get t
+call face_digital_digit
+
+local cx f32
+ get x0 get dw pushf 2 fmul fadd get gap fadd get t fadd set cx global_get ON_R global_get ON_G global_get ON_B call _fi get cx get y0 get dh pushf 0.3 fmul fadd call _fl get t get t
+ call _rc get cx get y0 get dh pushf 0.7 fmul fadd get t fsub call _fl get t get t call _rc
+local mx f32
+ get x0 get dw pushf 2 fmul fadd get gap fadd get cw fadd set mx global_get mm pushf 10 fdiv call _fl get mx get y0 get dw get dh get t
+call face_digital_digit
+ global_get mm pushf 10 call _md get mx get dw fadd get gap fadd get y0 get dw get dh get t
+call face_digital_digit
+
+local sw f32
+ get dw pushf 0.42 fmul call _fl set sw
+local sh f32
+ get sw pushf 1.75 fmul call _fl set sh
+local st f32
+ pushf 2 get sw pushf 5 fdiv call _fl fmax set st
+local sy f32
+ get y0 get dh fadd get gap fadd set sy global_get SEC_R global_set cr global_get SEC_G global_set cg global_get SEC_B global_set cb global_get ss pushf 10 fdiv call _fl get x0 get tw fadd get sw pushf 2 fmul fsub
+ get st fsub get sy get sw get sh get st
+call face_digital_digit
+ global_get ss pushf 10 call _md get x0 get tw fadd get sw fsub get sy get sw get sh get st
+call face_digital_digit
+
+local s f32
+ pushf 2 get dw pushf 17 fdiv call _fl fmax set s
+local dy f32
+ get sy get sh get s pushf 5 fmul fsub pushf 2 fdiv call _fl fadd set dy global_get DATE_R global_get DATE_G global_get DATE_B call _fi global_get known pushf 0 fne if
+local z f32
+ global_get day pushf 719468 fadd set z
+local doe f32
+ get z get z pushf 146097 fdiv call _fl pushf 146097 fmul fsub set doe
+local yoe f32
+ get doe get doe pushf 1460 fdiv call _fl fsub get doe pushf 36524 fdiv call _fl fadd get doe pushf 146096 fdiv call _fl fsub pushf 365 fdiv call _fl set yoe
+local doy f32
+ get doe pushf 365 get yoe fmul get yoe pushf 4 fdiv call _fl fadd get yoe pushf 100 fdiv call _fl fsub fsub set doy
+local mp f32
+ pushf 5 get doy fmul pushf 2 fadd pushf 153 fdiv call _fl set mp
+local d f32
+ get doy pushf 153 get mp fmul pushf 2 fadd pushf 5 fdiv call _fl fsub pushf 1 fadd set d
+local mo f32
+ get mp pushf 10 flt if get mp pushf 3 fadd else get mp pushf 9 fsub end set mo
+local x f32
+ global_get day pushf 4 fadd pushf 7 call _md pushf 3 fmul pushf 3 get x0 get dy get s
+call face_digital_word
+ set x get d get x get s pushf 4 fmul fadd get dy get s
+call face_digital_num2
+ set x pushf 21 get mo pushf 1 fsub pushf 3 fmul fadd pushf 3 get x get s pushf 4 fmul fadd get dy get s
+call face_digital_word
+ drop else pushf 83 get x0 get dy get s
+call face_digital_glyph
+ pushf 73 get x0 get s pushf 4 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 78 get x0 get s pushf 8 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 67 get x0 get s pushf 12 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 69 get x0 get s pushf 16 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 66 get x0 get s pushf 24 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 79 get x0 get s pushf 28 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 79 get x0 get s pushf 32 fmul fadd get dy get s
+call face_digital_glyph
+ pushf 84 get x0 get s pushf 36 fmul fadd get dy get s
+call face_digital_glyph
+ end call _te
+end
+
+
+func _md -> f32
+param a f32
+param b f32
+get a  get a get b fdiv f2i i2f get b fmul  fsub  get b fadd  set a
+get a  get a get b fdiv f2i i2f get b fmul  fsub
+end
+
+
+func _fl -> f32
+param a f32
+local b f32
+get a f2i i2f set b
+get b get a fgt
+if
+get b pushf 1 fsub set b
+end
+get b
+end
+
+
+func _al -> i32
+param n
+local p
+global_get _hp get n add global_get _hl gt
+if
+global_get _hl mem_size push 16 shl lt
+if
+mem_size push 16 shl global_set _hp
+end
+global_get _hp get n add push 65535 add push 16 shr_u mem_size sub mem_grow drop
+mem_size push 16 shl global_set _hl
+end
+global_get _hp set p
+global_get _hp get n add push 3 add push -4 and global_set _hp
+get p
+end
+
+
+func _an
+param a
+param b f32
+local n
+local c
+local t
+local p
+get b f2i set n
+get n push 0 lt
+if
+push 0 set n
+end
+push 1536 get a push 12 mul add set t
+get t load set p
+get t load 8 set c
+get p eqz  get c get n lt  or
+if
+get n set c
+get c push 16 lt
+if
+push 16 set c
+end
+get c push 2 shl call _al set p
+get t get p store
+get t get c store 8
+else
+block loop
+get c eqz branch 1
+get c push 1 sub set c
+get p get c push 2 shl add push 0 store
+jump 0
+end end
+end
+get t get n store 4
+end
+
+
+func _ag -> f32
+param a
+param b f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add fload return
+end
+pushf 0
+end
+
+
+func _as
+param a
+param b f32
+param v f32
+local i
+local t
+push 1536 get a push 12 mul add set t
+get b f2i set i
+get i get t load 8 lt_u
+if
+get t load get i push 2 shl add get v fstore
+end
+end
+
+
+func _fi
+param r f32
+param g f32
+param b f32
+global_get _qi
+if
+get r f2i push 255 and push 16 shl  get g f2i push 255 and push 8 shl  or  get b f2i push 255 and  or
+global_set _qf
+global_get _qf global_set _qs
+return
+end
+call _rf
+get r f2i get g f2i get b f2i call host_draw_fill
+get r f2i get g f2i get b f2i call host_draw_stroke_color
+end
+
+
+func _ad
+param a
+param o
+param s
+block loop
+get a  get o i2f  get s load8 i2f  call _as
+get s load8 eqz branch 1
+get s push 1 add set s
+get o push 1 add set o
+jump 0
+end end
+end
+
+
+func _rc
+param x f32
+param y f32
+param w f32
+param h f32
+local p
+global_get _qi  global_get _qf push 0 ge  and
+if
+global_get _qn push 512 ge
+if
+call _rf
+end
+global_get _qr eqz
+if
+push 10240 call _al global_set _qr
+end
+global_get _qr  global_get _qn push 20 mul  add set p
+get p  get x global_get _vx fsub f2i  store
+get p  get y global_get _vy fsub f2i  store 4
+get p  get w f2i  store 8
+get p  get h f2i  store 12
+get p  global_get _qf  store 16
+global_get _qn push 1 add global_set _qn
+return
+end
+call _rf
+get x global_get _vx fsub f2i  get y global_get _vy fsub f2i  get w f2i  get h f2i
+call host_draw_rect
+end
+
+
+func _gw -> i32
+global_get _ww
+if
+global_get _ww return
+end
+call _rf
+call host_draw_width
+end
+
+
+func _gh -> i32
+global_get _wh
+if
+global_get _wh return
+end
+call _rf
+call host_draw_height
+end
+
+
+export func face_digital_set_size
+param w
+param h
+get w global_set _ww
+get h global_set _wh
+end
+
+
+func _rf
+global_get _qn
+if
+global_get _qr global_get _qn call host_draw_rects
+global_get _qr  global_get _qn push 20 mul  add  push 4 sub  load  global_set _qa
+push 0 global_set _qn
+end
+end
+
+
+func _iv
+push -1 global_set _qf
+push -1 global_set _qs
+push -1 global_set _qa
+push -1 global_set _qb
+end
+
+
+func _tb
+call _rf
+call _iv
+push 0 global_set _qv
+push 1 global_set _qi
+end
+
+
+func _te
+call _rf
+push 0 global_set _qi
+end
+
+
+global _ww 0
+global _wh 0
+global _sd 305419896
+global _t0 0
+global _k 0
+global _kl 0
+global _kt 0
+global _lt 0
+global _ck 0
+global _pb 0
+global _cx 0
+global _cy 0
+global _ml 0
+global _mm 0
+global _rd 0
+global _fb 0
+global _fw 0
+global _fh 0
+global _dt f32 0.016
+global _mx f32 0
+global _my f32 0
+global _vx f32 0
+global _vy f32 0
+global _qi 0
+global _qf 0
+global _qs 0
+global _qa 0
+global _qb 0
+global _qn 0
+global _qr 0
+global _qt 0
+global _qv 0
+global _hp 4096
+global _hl 106496
+
+// data source
+//| // name: face_digital
+//| // category: face
+//| // interval: 1000
+//| // bg: 0 0 0
+//| // park: 1
+//| // The time in big digits, the seconds and the date under them
+//|
+//| // colours: the background, lit and unlit segments, the seconds, the date
+//| const BG_R = 0
+//| const BG_G = 0
+//| const BG_B = 0
+//| const ON_R = 120
+//| const ON_G = 200
+//| const ON_B = 255
+//| const OFF_R = 14
+//| const OFF_G = 20
+//| const OFF_B = 32
+//| const SEC_R = 255
+//| const SEC_G = 140
+//| const SEC_B = 60
+//| const DATE_R = 200
+//| const DATE_G = 205
+//| const DATE_B = 220
+//|
+//| let W = 410
+//| let H = 430
+//| let hh = 0
+//| let mm = 0
+//| let ss = 0
+//| let known = 0
+//| let day = 0
+//| let cr = 0
+//| let cg = 0
+//| let cb = 0
+//|
+//| // the tables: made once, at the first tick
+//| func init,
+//|   // a 3x5 font, 0 to Z: row by row from the top, 3 bits a row
+//|   array FONT 43
+//|   data FONT 31599 11415 29671 29647 23497 31183 31215 29257 31727 31695 1040 0 0 0 0 0 0 11245 27566 14627 27502 31143 31140 14699 23533 29847 4714 23469 18727 24557 27501 11114 27556 11123 27565 14478 29842 23407 23402 23549 23213 23186 29351
+//|   // the days from Sunday, then the months
+//|   array NAMES 57
+//|   data NAMES "SUNMONTUEWEDTHUFRISATJANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
+//|   // the segments of 0 to 9: 1 top, 2 top right, 4 bottom right,
+//|   // 8 bottom, 16 bottom left, 32 top left, 64 middle
+//|   array SEGS 10
+//|   data SEGS 63 6 91 79 102 109 125 7 127 111
+//| .
+//|
+//| // the time: hh mm ss, known, day (days since 1970)
+//| func readtime,
+//|   let ds = clock_daysec
+//|   known = 1
+//|   if ds < 0,
+//|     known = 0
+//|     ds = (floor (host_time_ms / 1000)) % 86400
+//|   .
+//|   hh = floor (ds / 3600)
+//|   mm = (floor (ds / 60)) % 60
+//|   ss = (floor ds) % 60
+//|   day = clock_day
+//| .
+//|
+//| // character c of the font at x y, each dot s by s
+//| func glyph c x y s,
+//|   let i = c - 48
+//|   if i >= 0 and i <= 42,
+//|     let g = get FONT i
+//|     for r 0 to 5,
+//|       for k 0 to 3,
+//|         if band (bshr g (14 - r * 3 - k)) 1,
+//|           rect (x + k * s) (y + r * s) s s
+//|         .
+//|       .
+//|     .
+//|   .
+//| .
+//|
+//| // n letters of NAMES from at, then the next character's x
+//| func word at n x y s,
+//|   for j 0 to n,
+//|     glyph (get NAMES (at + j)) x y s
+//|     x += s * 4
+//|   .
+//|   return x
+//| .
+//|
+//| // two digits of v
+//| func num2 v x y s,
+//|   glyph (48 + floor (v / 10)) x y s
+//|   glyph (48 + v % 10) (x + s * 4) y s
+//|   return x + s * 8
+//| .
+//|
+//| // one segment, lit in the colour cr cg cb or unlit
+//| func seg x y w h on,
+//|   if on,
+//|     fill cr cg cb
+//|   . else,
+//|     fill OFF_R OFF_G OFF_B
+//|   .
+//|   rect x y w h
+//| .
+//|
+//| // the digit d, w by h at x y, segments t thick
+//| func digit d x y w h t,
+//|   let m = get SEGS d
+//|   let v = floor ((h - 3 * t) / 2)
+//|   let g = 2
+//|   seg (x + t + g) y (w - 2 * t - 2 * g) t (band m 1)
+//|   seg (x + w - t) (y + t + g) t (v - g) (band m 2)
+//|   seg (x + w - t) (y + 2 * t + v + g) t (v - g) (band m 4)
+//|   seg (x + t + g) (y + h - t) (w - 2 * t - 2 * g) t (band m 8)
+//|   seg x (y + 2 * t + v + g) t (v - g) (band m 16)
+//|   seg x (y + t + g) t (v - g) (band m 32)
+//|   seg (x + t + g) (y + t + v) (w - 2 * t - 2 * g) t (band m 64)
+//| .
+//|
+//| func tick,
+//|   W = width
+//|   H = height
+//|   readtime
+//|   fill BG_R BG_G BG_B
+//|   rect 0 0 W H
+//|
+//|   // HH:MM, as wide as the screen allows (clear of its round corners)
+//|   let dw = floor (min (W * 0.17) (H * 0.14))
+//|   let dh = floor (dw * 1.75)
+//|   let t = max 3 (floor (dw / 6))
+//|   let gap = floor (dw / 5)
+//|   let cw = t * 3
+//|   let tw = dw * 4 + gap * 2 + cw
+//|   let x0 = floor ((W - tw) / 2)
+//|   let y0 = floor (H / 2 - dh * 0.8)
+//|   cr = ON_R
+//|   cg = ON_G
+//|   cb = ON_B
+//|   digit (floor (hh / 10)) x0 y0 dw dh t
+//|   digit (hh % 10) (x0 + dw + gap) y0 dw dh t
+//|   let cx = x0 + dw * 2 + gap + t
+//|   fill ON_R ON_G ON_B
+//|   rect cx (floor (y0 + dh * 0.3)) t t
+//|   rect cx (floor (y0 + dh * 0.7 - t)) t t
+//|   let mx = x0 + dw * 2 + gap + cw
+//|   digit (floor (mm / 10)) mx y0 dw dh t
+//|   digit (mm % 10) (mx + dw + gap) y0 dw dh t
+//|
+//|   // the seconds, small, under the minutes
+//|   let sw = floor (dw * 0.42)
+//|   let sh = floor (sw * 1.75)
+//|   let st = max 2 (floor (sw / 5))
+//|   let sy = y0 + dh + gap
+//|   cr = SEC_R
+//|   cg = SEC_G
+//|   cb = SEC_B
+//|   digit (floor (ss / 10)) (x0 + tw - sw * 2 - st) sy sw sh st
+//|   digit (ss % 10) (x0 + tw - sw) sy sw sh st
+//|
+//|   // the day and date, or how long since boot
+//|   let s = max 2 (floor (dw / 17))
+//|   let dy = sy + floor ((sh - s * 5) / 2)
+//|   fill DATE_R DATE_G DATE_B
+//|   if known,
+//|     // days to the calendar (the civil-from-days rule)
+//|     let z = day + 719468
+//|     let doe = z - (floor (z / 146097)) * 146097
+//|     let yoe = floor ((doe - floor (doe / 1460) + floor (doe / 36524) - floor (doe / 146096)) / 365)
+//|     let doy = doe - (365 * yoe + floor (yoe / 4) - floor (yoe / 100))
+//|     let mp = floor ((5 * doy + 2) / 153)
+//|     let d = doy - floor ((153 * mp + 2) / 5) + 1
+//|     let mo = pick (mp < 10) (mp + 3) (mp - 9)
+//|     let x = word (((day + 4) % 7) * 3) 3 x0 dy s
+//|     x = num2 d (x + s * 4) dy s
+//|     word (21 + (mo - 1) * 3) 3 (x + s * 4) dy s
+//|   . else,
+//|     // SINCE BOOT
+//|     glyph 83 x0 dy s
+//|     glyph 73 (x0 + s * 4) dy s
+//|     glyph 78 (x0 + s * 8) dy s
+//|     glyph 67 (x0 + s * 12) dy s
+//|     glyph 69 (x0 + s * 16) dy s
+//|     glyph 66 (x0 + s * 24) dy s
+//|     glyph 79 (x0 + s * 28) dy s
+//|     glyph 79 (x0 + s * 32) dy s
+//|     glyph 84 (x0 + s * 36) dy s
+//|   .
+//| .
+//|
+//| export tick
+// end source
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 0 0 0                            
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: source                         
+// interval: 1000                       
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

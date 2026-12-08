@@ -1,0 +1,554 @@
+// cas9: 1
+// name: calc
+// version: 2
+// category: app
+// description: simple two-operand calculator
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: calc_init
+// tick: calc_tick
+// key: calc_key
+// public: calc_init calc_tick calc_key
+// host:
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// The calculator keeps two operands, an operator and a result. After
+// every key it writes what it has as text into the working block
+// ~screen: a line of help, then the sum being typed. Its footer asks
+// for that block to be shown with a cursor after the last character.
+// It draws nothing itself.
+//
+// State (one word each):
+//   16 stage: 0 typing a, 1 typing b, 2 showing the result
+//   20 a   24 b   28 operator character   32 result   36 divide-by-zero
+//   40 set once the screen has been written
+
+const SHOWN 40
+const SCRATCH 1024
+const SCREEN 2048
+
+string SELF "calc"
+string BLOCK "~screen"
+string HELP "0-9  + - * /  = or Enter  c clears"
+string S_ERR "ERR"
+
+export func calc_init
+  call clear_all
+end
+
+func compute
+  local av
+  local bv
+  local opv
+  local r
+  push 20
+  load
+  set av
+  push 24
+  load
+  set bv
+  push 28
+  load
+  set opv
+  push 36
+  push 0
+  store
+  push 0
+  set r
+  get opv
+  push 43
+  eq
+  if
+    get av
+  get bv
+  add
+  set r
+  end
+  get opv
+  push 45
+  eq
+  if
+    get av
+  get bv
+  sub
+  set r
+  end
+  get opv
+  push 42
+  eq
+  if
+    get av
+  get bv
+  mul
+  set r
+  end
+  get opv
+  push 47
+  eq
+  if
+    get bv
+  eqz
+    if
+      push 36
+  push 1
+  store
+    else
+     get av
+  get bv
+  div
+  set r
+    end
+  end
+  push 32
+  get r
+  store
+  push 16
+  push 2
+  store
+end
+
+func push_digit
+  param d
+  local st
+  local v
+  local addr
+  push 16
+  load
+  set st
+  get st
+  push 2
+  eq
+  if
+    push 16
+  push 0
+  store
+    push 20
+  push 0
+  store
+    push 24
+  push 0
+  store
+    push 28
+  push 0
+  store
+    push 36
+  push 0
+  store
+    push 16
+  load
+  set st
+  end
+  push 20
+  set addr
+  get st
+  push 1
+  eq
+  if
+   push 24
+  set addr
+   end
+  get addr
+  load
+  set v
+  get v
+  push 10
+  mul
+  get d
+  add
+  set v
+  get addr
+  get v
+  store
+end
+
+func set_op
+  param op_ch
+  local st
+  push 16
+  load
+  set st
+  get st
+  push 2
+  eq
+  if
+    push 20
+  push 32
+  load
+  store
+    push 24
+  push 0
+   store
+    push 36
+  push 0
+   store
+  end
+  push 28
+  get op_ch
+  store
+  push 16
+  push 1
+  store
+end
+
+func clear_all
+  push 16
+  push 0
+  store
+  push 20
+  push 0
+  store
+  push 24
+  push 0
+  store
+  push 28
+  push 0
+  store
+  push 32
+  push 0
+  store
+  push 36
+  push 0
+  store
+end
+
+func handle_key -> i32
+  param ch
+  get ch
+  push 48
+  ge
+  get ch
+  push 57
+  le
+  and
+  if
+    get ch
+  push 48
+  sub
+  call push_digit
+    push 1
+  return
+  end
+  get ch
+  push 43
+  eq
+  if
+  push 43
+  call set_op
+  push 1
+  return
+  end
+  get ch
+  push 45
+  eq
+  if
+  push 45
+  call set_op
+  push 1
+  return
+  end
+  get ch
+  push 42
+  eq
+  if
+  push 42
+  call set_op
+  push 1
+  return
+  end
+  get ch
+  push 47
+  eq
+  if
+  push 47
+  call set_op
+  push 1
+  return
+  end
+  get ch
+  push 61
+  eq
+  if
+  call compute
+  push 1
+  return
+  end
+  get ch
+  push 10
+  eq
+  if
+  call compute
+  push 1
+  return
+  end
+  get ch
+  push 13
+  eq
+  if
+  call compute
+  push 1
+  return
+  end
+  get ch
+  push 99
+   eq
+  if
+  call clear_all
+  push 1
+  return
+  end
+  get ch
+  push 67
+   eq
+  if
+  call clear_all
+  push 1
+  return
+  end
+  push 0
+end
+
+func render_int -> i32
+  param off
+  param val
+  local i
+  local n
+  local p
+  local digit
+  local tmp
+  get val
+  eqz
+  if
+    get off
+  push 48
+  store8
+    get off
+  push 1
+  add
+  return
+  end
+  get val
+  push 0
+  lt
+  if
+    get off
+  push 45
+  store8
+    get off
+  push 1
+  add
+  set off
+    push 0
+  get val
+  sub
+  set val
+  end
+  push 0
+  set i
+  get val
+  set n
+  block
+  loop
+    get n
+  eqz
+  branch 1
+    get n
+  push 10
+  mod
+  set digit
+    push SCRATCH
+  push 512
+  add
+  get i
+  add
+    get digit
+  push 48
+  add
+  store8
+    get n
+  push 10
+  div
+  set n
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 0
+  set p
+  block
+  loop
+    get p
+  get i
+  ge
+  branch 1
+    push SCRATCH
+  push 512
+  add
+    get i
+  push 1
+  sub
+  get p
+  sub
+  add
+  load8
+  set tmp
+    get off
+  get p
+  add
+  get tmp
+  store8
+    get p
+  push 1
+  add
+  set p
+  jump 0
+  end
+  end
+  get off
+  get i
+  add
+end
+
+// copy a zero-terminated string; returns the address after the copy
+func put -> i32
+  param dst
+  param src
+  local c
+  block loop
+    get src  load8  set c
+    get c  eqz  branch 1
+    get dst  get c  store8
+    get dst  push 1  add  set dst
+    get src  push 1  add  set src
+    jump 0
+  end end
+  get dst
+end
+
+// Write the screen: the help line, a blank line, then "a op b = r".
+func render
+  local st
+  local p
+  push 16  load  set st
+  push SCREEN  push HELP  call put  set p
+  get p  push 10  store8
+  get p  push 1  add  push 10  store8
+  get p  push 2  add  set p
+  get p  push 20  load  call render_int  set p
+  get st  push 1  ge
+  if
+    get p  push 32  store8
+    get p  push 1  add  push 28  load  store8
+    get p  push 2  add  push 32  store8
+    get p  push 3  add  push 24  load  call render_int  set p
+  end
+  get st  push 2  eq
+  if
+    get p  push 32  store8
+    get p  push 1  add  push 61  store8
+    get p  push 2  add  push 32  store8
+    get p  push 3  add  set p
+    push 36  load  eqz
+    if
+      get p  push 32  load  call render_int  set p
+    else
+      get p  push S_ERR  call put  set p
+    end
+  end
+  push SELF  push BLOCK  push SCREEN  get p  push SCREEN  sub  call host_data_write  drop
+  push SHOWN  push 1  store
+end
+
+// Called before each paint. The screen only changes on a key, so this
+// writes it just once, for the first paint.
+export func calc_tick
+  push SHOWN  load
+  if
+    return
+  end
+  call render
+end
+
+// A key from the window: digits, + - * /, = or Enter, c to clear.
+// Returns 1 if the key was used.
+export func calc_key -> i32
+  param ch
+  local used
+  get ch  call handle_key  set used
+  get used
+  if
+    call render
+  end
+  get used
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 320                               
+// h: 110                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 1                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// keyboard: 1                          
+// park: 1                              

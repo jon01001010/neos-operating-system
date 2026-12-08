@@ -1,0 +1,22 @@
+# l fn SIG args: SIG = the result's letter, then one an argument (l 64-bit, i 32-bit)
+l fnv_text li 0
+l fnv_text li 1
+l fnv_text li 43
+l xs_seed ll 88172645463325252
+l xs_next l
+l xs_next l
+l xs_many li 100
+l xs_seed ll 0
+l xs_next l
+l utoa_check il 0
+l utoa_check il 18446744073709551615
+l utoa_check il 10000000000000000000
+l utoa_check il 1234567890123
+l itoa_check il -9223372036854775808
+l itoa_check il 9223372036854775807
+l itoa_check il -1
+l roundtrip ll 18446744073709551615
+l roundtrip ll 9876543210
+l splitmix ll 0
+l splitmix ll 1
+l splitmix ll -1

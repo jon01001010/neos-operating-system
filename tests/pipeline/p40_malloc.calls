@@ -1,0 +1,15 @@
+# p40: malloc free calloc realloc
+i many_small 10
+i many_small 400
+i big 40
+i big 200
+i big 600
+i mixed 1
+i mixed 99
+i grow 6
+i grow 15
+i zeros 100
+i zeros 5000
+i list 1000
+i many_small 300
+i edges 0

@@ -1,0 +1,255 @@
+// cas9: 1
+// name: deflate_test
+// version: 2
+// category: test
+// description: checks the deflate module; df_run_test returns 1111 when it works
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: df_run_test
+// host:
+// extern void df_set_in_byte(i32, i32)
+// extern void df_init_in(i32)
+// extern i32 df_inflate()
+// extern i32 df_out_byte(i32)
+// extern i32 df_out_len()
+// extern i32 df_adler()
+//
+// Four small DEFLATE streams, one for each kind of block, each unpacked
+// and compared with what it must give. The result is one digit per
+// case: 1000 stored + 100 fixed codes + 10 a copy from earlier output
+// + 1 dynamic codes.
+
+// a stored block holding 'hi': 01 02 00 fd ff 68 69
+func test_stored -> i32
+  push 0  push 1  call df_set_in_byte
+  push 1  push 2  call df_set_in_byte
+  push 2  push 0  call df_set_in_byte
+  push 3  push 253  call df_set_in_byte
+  push 4  push 255  call df_set_in_byte
+  push 5  push 104  call df_set_in_byte
+  push 6  push 105  call df_set_in_byte
+  push 7  call df_init_in
+  call df_inflate  push 2  ne
+  if
+    push 0
+    return
+  end
+  push 0  call df_out_byte  push 104  ne
+  if
+    push 0
+    return
+  end
+  push 1  call df_out_byte  push 105  ne
+  if
+    push 0
+    return
+  end
+  push 1
+end
+
+// fixed codes, the one letter 'a': 4b 04 00
+func test_fixed -> i32
+  push 0  push 75  call df_set_in_byte
+  push 1  push 4  call df_set_in_byte
+  push 2  push 0  call df_set_in_byte
+  push 3  call df_init_in
+  call df_inflate  push 1  ne
+  if
+    push 0
+    return
+  end
+  push 0  call df_out_byte  push 97  ne
+  if
+    push 0
+    return
+  end
+  push 1
+end
+
+// fixed codes with a copy, 'abcabcabc': 4b 4c 4a 4e 04 23 00
+func test_copy -> i32
+  push 0  push 75  call df_set_in_byte
+  push 1  push 76  call df_set_in_byte
+  push 2  push 74  call df_set_in_byte
+  push 3  push 78  call df_set_in_byte
+  push 4  push 4  call df_set_in_byte
+  push 5  push 35  call df_set_in_byte
+  push 6  push 0  call df_set_in_byte
+  push 7  call df_init_in
+  call df_inflate  push 9  ne
+  if
+    push 0
+    return
+  end
+  push 0  call df_out_byte  push 97  ne
+  if
+    push 0
+    return
+  end
+  push 1  call df_out_byte  push 98  ne
+  if
+    push 0
+    return
+  end
+  push 2  call df_out_byte  push 99  ne
+  if
+    push 0
+    return
+  end
+  push 3  call df_out_byte  push 97  ne
+  if
+    push 0
+    return
+  end
+  push 8  call df_out_byte  push 99  ne
+  if
+    push 0
+    return
+  end
+  push 1
+end
+
+// dynamic codes: 18 a, 6 b, 5 c, 3 d, 2 e, f, g (36 bytes)
+func test_dynamic -> i32
+  push 0  push 5  call df_set_in_byte
+  push 1  push 193  call df_set_in_byte
+  push 2  push 1  call df_set_in_byte
+  push 3  push 1  call df_set_in_byte
+  push 4  push 0  call df_set_in_byte
+  push 5  push 48  call df_set_in_byte
+  push 6  push 8  call df_set_in_byte
+  push 7  push 3  call df_set_in_byte
+  push 8  push 160  call df_set_in_byte
+  push 9  push 172  call df_set_in_byte
+  push 10  push 108  call df_set_in_byte
+  push 11  push 250  call df_set_in_byte
+  push 12  push 247  call df_set_in_byte
+  push 13  push 111  call df_set_in_byte
+  push 14  push 32  call df_set_in_byte
+  push 15  push 0  call df_set_in_byte
+  push 16  push 0  call df_set_in_byte
+  push 17  push 144  call df_set_in_byte
+  push 18  push 36  call df_set_in_byte
+  push 19  push 73  call df_set_in_byte
+  push 20  push 219  call df_set_in_byte
+  push 21  push 118  call df_set_in_byte
+  push 22  push 102  call df_set_in_byte
+  push 23  push 118  call df_set_in_byte
+  push 24  push 223  call df_set_in_byte
+  push 25  push 63  call df_set_in_byte
+  push 26  call df_init_in
+  call df_inflate  push 36  ne
+  if
+    push 0
+    return
+  end
+  push 0  call df_out_byte  push 97  ne
+  if
+    push 0
+    return
+  end
+  push 17  call df_out_byte  push 97  ne
+  if
+    push 0
+    return
+  end
+  push 18  call df_out_byte  push 98  ne
+  if
+    push 0
+    return
+  end
+  push 35  call df_out_byte  push 103  ne
+  if
+    push 0
+    return
+  end
+  push 1
+end
+
+export func df_run_test -> i32
+  local r
+  call test_stored  push 1000  mul  set r
+  get r  call test_fixed  push 100  mul  add  set r
+  get r  call test_copy  push 10  mul  add  set r
+  get r  call test_dynamic  add  set r
+  // the checksum of the last output, and a stream that ends too early
+  call df_adler  push -39776815  ne
+  if
+    push 0  set r
+  end
+  push 0  push 75  call df_set_in_byte
+  push 1  call df_init_in
+  call df_inflate  push 0  ge
+  if
+    push 0  set r
+  end
+  get r
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

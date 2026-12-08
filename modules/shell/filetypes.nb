@@ -1,0 +1,340 @@
+// cas9: 1
+// name: filetypes
+// version: 2
+// category: service
+// description: the one table of file types: which extensions are text, which a JPEG or PNG picture, so a file can become a module
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: filetypes_format
+// host:
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+//
+// ONE PLACE for "what is this file". Every file becomes a module (wrap.nb
+// makes it one); this table says what kind. Its footer:
+//   formats: text jpeg png       the formats, in the order asked
+//   text: txt md csv ...         the extensions of each
+//   jpeg: jpg jpeg jpe
+//   png: png
+//   lines: text                  formats kept as readable lines (a
+//                                document); every other one is a picture
+//                                kept as hex, drawn by the decoder module
+//                                of the format's name
+// filetypes_format(name, out, max): the format of a file name into out,
+// and 1 (lines) or 2 (a picture), 0 if its type is not in the table. A
+// new type: a word on a line here, or a new format and its decoder.
+
+const EXTB 128
+const VIEWB 160
+const LISTB 256
+const VNAME 768
+
+string SELF "filetypes"
+string K_FORMATS "formats"
+string K_LINES "lines"
+string DEF_FORMATS "text jpeg png"
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func lower -> i32
+  param c
+  get c  push 65  ge  get c  push 90  le  and
+  if
+    get c  push 32  add  return
+  end
+  get c
+end
+
+func mcopy0
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get d  get n  add  push 0  store8
+end
+
+// the extension of the C string s (after its last dot), lower case, in
+// EXTB; its length (0: none)
+func ext_of -> i32
+  param s
+  local i
+  local d
+  local n
+  push -1  set d
+  block loop
+    get s  get i  add  load8  eqz  branch 1
+    get s  get i  add  load8  push 46  eq
+    if
+      get i  set d
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get d  push 0  lt
+  if
+    push EXTB  push 0  store8
+    push 0  return
+  end
+  get d  push 1  add  set d
+  block loop
+    get s  get d  add  get n  add  load8  eqz  branch 1
+    get n  push 15  ge  branch 1
+    push EXTB  get n  add  get s  get d  add  get n  add  load8  call lower  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  push EXTB  get n  add  push 0  store8
+  get n
+end
+
+// 1 if the word list at l (words between spaces) holds the word at w (n long)
+func has_word -> i32
+  param l
+  param w
+  param n
+  local k
+  local i
+  local same
+  block loop
+    get l  load8  eqz  branch 1
+    get l  load8  push 32  eq
+    if
+      get l  push 1  add  set l
+      jump 1
+    end
+    push 0  set k
+    block loop
+      get l  get k  add  load8  eqz  branch 1
+      get l  get k  add  load8  push 32  eq  branch 1
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get k  get n  eq
+    if
+      push 1  set same
+      push 0  set i
+      block loop
+        get i  get n  ge  branch 1
+        get l  get i  add  load8  call lower  get w  get i  add  load8  ne
+        if
+          push 0  set same
+        end
+        get i  push 1  add  set i
+        jump 0
+      end end
+      get same
+      if
+        push 1  return
+      end
+    end
+    get l  get k  add  set l
+    jump 0
+  end end
+  push 0
+end
+
+// the format of the file name into out: 1 a document (lines), 2 a
+// picture (hex), 0 not in the table
+export func filetypes_format -> i32
+  param name
+  param out
+  param max
+  local n
+  local v
+  local k
+  get name  call ext_of  set n
+  get n  eqz
+  if
+    push 0  return
+  end
+  push SELF  push K_FORMATS  push VIEWB  push 90  call host_cas10_str  push 0  le
+  if
+    push VIEWB  push DEF_FORMATS  push DEF_FORMATS  call slen  call mcopy0
+  end
+  push VIEWB  set v
+  block loop
+    get v  load8  eqz  branch 1
+    get v  load8  push 32  eq
+    if
+      get v  push 1  add  set v
+      jump 1
+    end
+    push 0  set k
+    block loop
+      get v  get k  add  load8  eqz  branch 1
+      get v  get k  add  load8  push 32  eq  branch 1
+      get k  push 30  ge  branch 1
+      push VNAME  get k  add  get v  get k  add  load8  store8
+      get k  push 1  add  set k
+      jump 0
+    end end
+    push VNAME  get k  add  push 0  store8
+    push SELF  push VNAME  push LISTB  push 250  call host_cas10_str  push 0  gt
+    if
+      push LISTB  push EXTB  get n  call has_word
+      if
+        get k  get max  push 1  sub  ge
+        if
+          get max  push 1  sub  set k
+        end
+        get out  push VNAME  get k  call mcopy0
+        // lines or a picture
+        push SELF  push K_LINES  push LISTB  push 250  call host_cas10_str  push 0  le
+        if
+          push LISTB  push 0  store8
+        end
+        push LISTB  push VNAME  push VNAME  call slen  call has_word
+        if
+          push 1  return
+        end
+        push 2  return
+      end
+    end
+    get v  get k  add  set v
+    jump 0
+  end end
+  push 0
+end
+
+// data info
+//| File types to open (the person, 2026-12-01: "file type todo, jpeg,
+//| pdf, .txt, and others, what are the main?")
+//|
+//| HOW (one place per behaviour): a picture is already a module with
+//| `format: png` and `decoder: png`, and png.nb paints it. Each type
+//| below is the same: one decoder module, <type>_paint / <type>_text,
+//| and one table (this module, when built) from a file's extension to
+//| its decoder, asked by files, sdinspect and the desktop alike. A new
+//| type is then one decoder module and one line in the table.
+//| Decoders from existing sources (the rule: put parts together), C
+//| through clang -> WASM -> tools/pipeline -> NB, or written in NB
+//| where small. Small first: the watch has ~1.8 MB free.
+//|
+//| FIRST (most files people have; small decoders):
+//|   .txt .md .csv .log .json   plain text: winedit already shows text;
+//|                              only opening a card file as a view is
+//|                              missing (sdinspect reads it today)
+//|   .png                       DONE (png.nb; deflate/zlib modules)
+//|   .jpg .jpeg                 photos: TJpgDec (ChaN, BSD-style, made
+//|                              for small chips, ~3 KB working RAM,
+//|                              baseline JPEG; progressive needs more)
+//|   .gif                       small LZW decoder; animation later
+//|   .bmp                       trivial: a header and the pixels
+//|   .zip                       list and unpack: deflate is already a
+//|                              module (also the SD zip itself)
+//| NEXT:
+//|   .pdf                       text first: page streams are deflate
+//|                              (already here) with text operators;
+//|                              drawing pages (fonts, images, layout)
+//|                              is large (MuPDF: big and AGPL) and
+//|                              waits for the RAM (ramload) and the
+//|                              pipeline
+//|   .svg                       vector pictures and icons: nanosvg
+//|                              (zlib licence, small)
+//|   .webp                      common on the web: libwebp's decoder
+//|   .html                      the browser shows text pages today
+//|   .ttf .otf                  fonts: stb_truetype; also answers the
+//|                              text sizes between 8x16 steps (12, 14)
+//|   .docx .xlsx .odt           zip + XML: text only, after zip
+//| LATER / NOT NOW:
+//|   .wav .mp3                  no sound on the watch (speaker off);
+//|                              the Pi has none wired in NEos yet
+//|   .mp4 video                 too heavy for these chips
+//|
+//| Order proposed: text view of a card file -> jpeg -> zip -> bmp/gif
+//| -> pdf text -> svg -> ttf -> webp -> office text.
+//| BUILT (2026-12-01): the person: every file becomes a module, one
+//| file type. This table (footer) says the format; wrap.nb makes the
+//| module (text: lines in block text; pictures: hex in block image,
+//| the decoder named in the header: jpeg.nb, png.nb), from the card's
+//| DROP folder, a tap in the SD inspector, or tools/file2nb.py.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              
+// stub: File types left: zip, gif/bmp, pdf (text), svg, ttf, webp, progressive jpeg, large png (order in its notes)
+// formats: text jpeg png               
+// text: txt md csv log json ini cfg conf xml htm html c h py js sh
+// jpeg: jpg jpeg jpe                   
+// png: png                             
+// lines: text                          

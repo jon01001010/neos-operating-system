@@ -1,0 +1,93 @@
+// cas9: 1
+// name: program_text
+// version: 1
+// category: program
+// description: a program: text arguments, and a note written into its own file
+// format: plan
+// decoder: cortex
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A program. This file has no code: its steps are the data block
+// `program`, one per line, and the header names the cortex as the module
+// that runs and shows it. Open it and press r (or Enter) to run it.
+// "Text" arguments are copied into the called module's memory. The last
+// step writes a note into this file's own data block `memo` through
+// host_data_write, as any module keeps its data.
+
+// data program
+//| # text arguments are copied into the module that is called
+//| call str_len "hello, world"
+//| call atoi "2026"
+//| if 2026 call str_len "it is 2026"
+//| # a note kept in this program's own file (data block memo)
+//| call host_data_write "program_text" "memo" "written by a program" 20
+// end program
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 640                               
+// h: 260                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 0                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~run                      
+// data: program                        
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

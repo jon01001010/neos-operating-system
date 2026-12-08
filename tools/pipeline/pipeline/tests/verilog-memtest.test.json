@@ -1,0 +1,12 @@
+{
+  "name": "verilog-load-store-via-memtest",
+  "description": "Exercises NB load8/store8 ops in Verilog. memtest_sum_n(n) writes values 1..n to byte-addressed local memory, reads them back, sums them. Tests n=1,5,10 expecting 1, 15, 55. Validates that nb2verilog's load/store emit correct hardware (a per-function reg [7:0] mem[0:4095]). Closes the biggest reviewer-flagged gap in the silicon path.",
+  "pipeline": [
+    "cp memtest.nb tb_memtest.v $WORK/",
+    "node nbasm.js $WORK/memtest.nb > $WORK/memtest.json",
+    "node nb2verilog.js $WORK/memtest.json > $WORK/memtest.v",
+    "iverilog -o $WORK/tb_memtest.vvp $WORK/tb_memtest.v $WORK/memtest.v"
+  ],
+  "run": "vvp $WORK/tb_memtest.vvp",
+  "expect_stdout": "memtest-results: 3 pass, 0 fail"
+}

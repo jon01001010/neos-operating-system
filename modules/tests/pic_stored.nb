@@ -1,0 +1,152 @@
+// cas9: 1
+// name: pic_stored
+// version: 1
+// category: picture
+// description: test picture: RGB in stored DEFLATE blocks
+// format: png
+// decoder: png
+// memory: 1
+// init:
+// public:
+// host:
+//
+// A picture. This file has no code: the data block `image` is a PNG
+// file (20x14, RGB, 8 bits, 922 bytes) written as hexadecimal text, and
+// the header names the module that decodes and draws it. Made by
+// tools/png2nb.py.
+
+// data image
+//| 89504e470d0a1a0a0000000d49484452000000140000000e0802000000a0a6ab
+//| a700000361494441547801015603a9fc000000000c000718000e24001530001c
+//| 3c002348002a5400316000386c003f78004684004d9000549c005ba80062b400
+//| 69c00070cc0077d8007ee4008501000f1f0c00070c00070c00070c00070c0007
+//| 0c00070c00070c00070c00070c00070c00070c00070c00070c00070c00070c00
+//| 070c00070c00070c000702000f1f000f1f000f1f000f1f000f1f000f1f000f1f
+//| 000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f
+//| 1f000f1f000f1f03001e3e060813060813060813060813060813060813060813
+//| 0608130608130608130608130608130608130608130608130608130608130608
+//| 1306081304000f1f000007000007000007000007000007000007000007000007
+//| 0000070000070000070000070000070000070000070000070000070000070000
+//| 0700004b9b0c4ba2184ba9244bb0304bb73c4bbe484bc5544bcc604bd36c4bda
+//| 784be1844be8904bef9c4bf6a84bfdb44b04c04b0bcc4b12d84b19e44b200100
+//| 5aba0c00070c00070c00070c00070c00070c00070c00070c00070c00070c0007
+//| 0c00070c00070c00070c00070c00070c00070c00070c00070c000702000f1f00
+//| 0f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f
+//| 000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f0300448c06081306
+//| 0813060893060893060893060813060813060813060813060813060813060813
+//| 06081306081306081306081306081306081306081304000f1f00000700001f00
+//| 0007000007000007000007000007000007000007000007000007000007000007
+//| 000007000007000007000007000007000007000096360c963d18964424964b30
+//| 96523c965948966054966760966e6c967578967c84968390968a9c9691a89698
+//| b4969fc096a6cc96add896b4e496bb0100a5550c00070c00070c00070c00070c
+//| 00070c00070c00070c00070c00070c00070c00070c00070c00070c00070c0007
+//| 0c00070c00070c00070c000702000f1f000f1f000f1f000f1f000f1f000f1f00
+//| 0f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f000f1f
+//| 000f1f000f1f000f1f0300695906081306081306081306081306081306081306
+//| 0813060813060813060813060813060813060813060813060813060813060893
+//| 0608930608930d4066551fbd37db0000000049454e44ae426082
+// end image
+
+// data expect
+//| 000000ff0c0007ff18000eff240015ff30001cff3c0023ff48002aff540031ff
+//| 600038ff6c003fff780046ff84004dff900054ff9c005bffa80062ffb40069ff
+//| c00070ffcc0077ffd8007effe40085ff000f1fff0c0f26ff180f2dff240f34ff
+//| 300f3bff3c0f42ff480f49ff540f50ff600f57ff6c0f5eff780f65ff840f6cff
+//| 900f73ff9c0f7affa80f81ffb40f88ffc00f8fffcc0f96ffd80f9dffe40fa4ff
+//| 001e3eff0c1e45ff181e4cff241e53ff301e5aff3c1e61ff481e68ff541e6fff
+//| 601e76ff6c1e7dff781e84ff841e8bff901e92ff9c1e99ffa81ea0ffb41ea7ff
+//| c01eaeffcc1eb5ffd81ebcffe41ec3ff002d5dff0c2d64ff182d6bff242d72ff
+//| 302d79ff3c2d80ff482d87ff542d8eff602d95ff6c2d9cff782da3ff842daaff
+//| 902db1ff9c2db8ffa82dbfffb42dc6ffc02dcdffcc2dd4ffd82ddbffe42de2ff
+//| 003c7cff0c3c83ff183c8aff243c91ff303c98ff3c3c9fff483ca6ff543cadff
+//| 603cb4ff6c3cbbff783cc2ff843cc9ff903cd0ff9c3cd7ffa83cdeffb43ce5ff
+//| c03cecffcc3cf3ffd83cfaffe43c01ff004b9bff0c4ba2ff184ba9ff244bb0ff
+//| 304bb7ff3c4bbeff484bc5ff544bccff604bd3ff6c4bdaff784be1ff844be8ff
+//| 904befff9c4bf6ffa84bfdffb44b04ffc04b0bffcc4b12ffd84b19ffe44b20ff
+//| 005abaff0c5ac1ff185ac8ff245acfff305ad6ff3c5addff485ae4ff545aebff
+//| 605af2ff6c5af9ff785a00ff845a07ff905a0eff9c5a15ffa85a1cffb45a23ff
+//| c05a2affcc5a31ffd85a38ffe45a3fff0069d9ff0c69e0ff1869e7ff2469eeff
+//| 3069f5ff3c69fcff486903ff54690aff606911ff6c6918ff78691fff846926ff
+//| 90692dff9c6934ffa8693bffb46942ffc06949ffcc6950ffd86957ffe4695eff
+//| 0078f8ff0c78ffff187806ff24780dff307814ff3c781bff487822ff547829ff
+//| 607830ff6c7837ff78783eff847845ff90784cff9c7853ffa8785affb47861ff
+//| c07868ffcc786fffd87876ffe4787dff008717ff0c871eff188725ff24872cff
+//| 308733ff3c873aff488741ff548748ff60874fff6c8756ff78875dff848764ff
+//| 90876bff9c8772ffa88779ffb48780ffc08787ffcc878effd88795ffe4879cff
+//| 009636ff0c963dff189644ff24964bff309652ff3c9659ff489660ff549667ff
+//| 60966eff6c9675ff78967cff849683ff90968aff9c9691ffa89698ffb4969fff
+//| c096a6ffcc96adffd896b4ffe496bbff00a555ff0ca55cff18a563ff24a56aff
+//| 30a571ff3ca578ff48a57fff54a586ff60a58dff6ca594ff78a59bff84a5a2ff
+//| 90a5a9ff9ca5b0ffa8a5b7ffb4a5beffc0a5c5ffcca5ccffd8a5d3ffe4a5daff
+//| 00b474ff0cb47bff18b482ff24b489ff30b490ff3cb497ff48b49eff54b4a5ff
+//| 60b4acff6cb4b3ff78b4baff84b4c1ff90b4c8ff9cb4cfffa8b4d6ffb4b4ddff
+//| c0b4e4ffccb4ebffd8b4f2ffe4b4f9ff00c393ff0cc39aff18c3a1ff24c3a8ff
+//| 30c3afff3cc3b6ff48c3bdff54c3c4ff60c3cbff6cc3d2ff78c3d9ff84c3e0ff
+//| 90c3e7ff9cc3eeffa8c3f5ffb4c3fcffc0c303ffccc30affd8c311ffe4c318ff
+// end expect
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 204                               
+// h: 174                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: image expect                   
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

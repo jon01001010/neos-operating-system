@@ -1,0 +1,752 @@
+// cas9: 1
+// name: doc
+// version: 1
+// category: service
+// description: one way for every editor to keep its work: New, the draft, save as a module of its own, open again for editing
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// budget: 200000000
+// public: doc_new doc_open doc_module doc_block doc_due doc_save_as doc_list doc_files doc_free_name
+// host:
+// extern i32 host_data_read_at(i32, i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern void host_cas10_put(i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_kmod_index(i32)
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_card_read(i32, i32, i32, i32, i32)
+// extern i32 host_card_append(i32, i32, i32, i32)
+// extern i32 host_card_rescan()
+// extern i32 host_time_ms()
+// extern i32 host_providers(i32)
+// extern i32 clock_date(out, i32)
+//
+// ONE PLACE FOR SAVING (the person, 2026-12-06: "New opens new - begin
+// edit - auto save dirty to the spreadsheet.nb, only after save as would
+// it create a new module, before that it would live in the
+// spreadsheet.nb"; "a saved as would still need to be editable by the
+// main program"; "allow for more than the 3 programs, it will be used
+// more"). Any editor (a spreadsheet, a word processor, the IDE, ones not
+// written yet) keeps its work the same way, through this module:
+//
+//   New            doc_new(ed): the work is the editor's own block
+//                  `draft`, emptied. Nothing new on the card.
+//   editing        the editor writes its work, when doc_due says so,
+//                  into doc_module(ed) / doc_block(ed) with
+//                  host_data_write, and reads it with host_data_read_at
+//                  (the editor's own calls: no 4 KB cut between modules)
+//   Save as NAME   doc_save_as(ed, NAME): a module of its own in
+//                  MODULES, the work in its block, `made_by: ED` and
+//                  `decoder: ED` in its header; from then on the editor
+//                  edits that module, and the draft is emptied
+//   open again     the desktop opens such a module through its decoder:
+//                  ED_launch(name) calls doc_open(ed, name) and opens
+//                  the editor's window; doc_list(ed, i) lists them
+//   Open           doc_files(ed, out, max): the files the editor can
+//                  open, a `[ name ]` row each (the person, 2026-12-07:
+//                  "a word program having made a file should show the
+//                  files on disk that it can open"); row i is
+//                  doc_list(ed, i). The editor shows them when its Open
+//                  button is pressed.
+//
+// Which module an editor is on is its own footer key `doc_edit` (empty:
+// the draft). Per editor, in its own footer (defaults here):
+//   doc_block      the block the work lives in, in a saved module (text)
+//   doc_category   the category of a saved module (document)
+//   doc_view       how a saved module shows (show text: read; text
+//                  text: typed into, a note of its own)
+//   doc_decoder    the module that opens a saved one (the editor;
+//                  kernel: it opens as itself)
+//   doc_group      the group (a folder on the desktop) every saved one
+//                  goes in (the person, 2026-12-06: "a group heading for
+//                  apps that save/export their files"); default
+//                  EDITOR_files
+//   doc_draft      its own block the draft lives in (draft; the IDE:
+//                  source, the block its window shows)
+// made_by is read from a module's header, else its footer (the IDE's
+// compiled programs carry it there).
+// Footer here: block, category, save_ms (doc_due: written this long
+// after the last change; 2000).
+// A saved module without its editor still shows its work as text (view:
+// show text). Names: small letters, digits and _, a letter first, at
+// most 20. NEVER TWO OF ONE NAME (2026-12-07, the person: "in an
+// editor it would say name is taken, but dropped on the desktop for
+// conversion it would just add the date"): Save as refuses a taken name
+// (-2, said in the editor's status line); a dropped file (wrap.nb, via
+// doc_free_name) gets the date, text-20261207, then -2 ... -9 after it
+// (no clock: text-copy, text-copy-2 ...; footer no_date); the file is 8.3 (6 letters, a digit, .NB). ONE place for it:
+// doc_free_name, which wrap.nb asks for the files it makes.
+
+const NAMEB 64
+const TGT 128
+const BLK 192
+const SBLK 224
+const NEWN 256
+const FILEB 320
+const DATEB 800
+const TMP 352
+const CAT 448
+const S_ON 512
+const S_DRAFT 516   // 1 the work was a saved module, 0 the draft
+const ED_B 576
+const IN 1024
+const IN_MAX 4096
+const OUTB 8192
+const OUT_FLUSH 12288
+
+string SELF "doc"
+string K_NODATE "no_date"
+string D_NODATE "copy"
+string CARD_DIR "MODULES"
+string K_EDIT "doc_edit"
+string K_BLOCK "doc_block"
+string K_CAT "doc_category"
+string K_FBLOCK "block"
+string K_FCAT "category"
+string K_SAVE "save_ms"
+string K_MADE "made_by"
+string DRAFT "draft"
+string K_DRAFT "doc_draft"
+const DB 640
+const VIEWB 672
+const DECB 704
+const GRPB 736
+string D_TEXT "text"
+string D_DOC "document"
+string D_NAME "doc"
+string EMPTY ""
+string NB_EXT ".NB"
+string H1 "// cas9: 1~// name: "
+string H2 "~// version: 1~// category: "
+string H3 "~// description: made with "
+string H4 "~// format: nb~// decoder: "
+string H5 "~// made_by: "
+string H6 "~// memory: 1~// init:~// public:~// host:~//~// Made by doc.nb for its editor: the work is the data block below;~// the editor opens it again for editing.~~// data "
+string LP "//| "
+string E1 "// end "
+string F1 "~~// cas10: 1~// open: 0~// icon_show: 0~// group: "
+string F1V "~// view: "
+string F1D "~// data: "
+string K_VIEW "doc_view"
+string K_FVIEW "saved_view"
+string D_VIEW "show text"
+string K_DEC "doc_decoder"
+string K_FDEC "saved_decoder"
+string K_GRP "doc_group"
+string D_FILES "_files"
+string F_DATE "clock_date"
+string ST_BLK "~status"
+string ST_TAKEN "the name is taken: "
+string ST_SAVED "saved as "
+string RO "[ "
+string RC " ]"
+const FL 20000
+const FN 24200
+string EMPTY2 ""
+string F2 "~// wrap: 1~// word_wrap: 1~// cursor: 0~// buttons: 0~"
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func scpy -> i32
+  param d
+  param s
+  local n
+  block loop
+    get d  get n  add  get s  get n  add  load8  store8
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// copy at most max-1 bytes and a 0; the length
+func scpyn -> i32
+  param d
+  param s
+  param max
+  local n
+  block loop
+    get n  get max  push 1  sub  ge  branch 1
+    get s  get n  add  load8  eqz  branch 1
+    get d  get n  add  get s  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get max  push 0  gt
+  if
+    get d  get n  add  push 0  store8
+  end
+  get n
+end
+
+func seq -> i32
+  param a
+  param b
+  local i
+  block loop
+    get a  get i  add  load8  get b  get i  add  load8  ne
+    if
+      push 0  return
+    end
+    get a  get i  add  load8  eqz  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// a footer string of the editor, else this module's, else the default
+func key_str
+  param ed
+  param key
+  param fkey
+  param dflt
+  param out
+  get ed  get key  get out  push 24  call host_cas10_str  push 0  gt
+  if
+    return
+  end
+  push SELF  get fkey  get out  push 24  call host_cas10_str  push 0  gt
+  if
+    return
+  end
+  get out  get dflt  call scpy  drop
+end
+
+// where the editor's work is now: TGT (the module) and BLK (the block).
+// 1 a saved module, 0 the draft (the editor's own block `draft`).
+func target -> i32
+  param ed
+  get ed  push K_EDIT  push TGT  push 64  call host_cas10_str  push 0  gt
+  if
+    push TGT  call host_kmod_index  push 0  ge
+    if
+      get ed  push K_BLOCK  push K_FBLOCK  push D_TEXT  push BLK  call key_str
+      push 1  return
+    end
+  end
+  push TGT  get ed  push 64  call scpyn  drop
+  get ed  push K_DRAFT  push DRAFT  push DRAFT  push BLK  call key_str
+  push 0
+end
+
+// New: the work is the draft again, emptied.
+export func doc_new -> i32
+  param ed
+  get ed  push K_EDIT  push EMPTY  call host_cas10_put
+  get ed  push K_DRAFT  push DRAFT  push DRAFT  push DB  call key_str
+  get ed  push DB  push IN  push 0  call host_data_write  drop
+  push 0
+end
+
+// Open NAME for editing: 1 done, 0 no such module (or not one of this
+// kind: no block for the work). NAME the editor itself: its draft.
+export func doc_open -> i32
+  param ed
+  param name
+  get name  get ed  call seq
+  if
+    get ed  push K_EDIT  push EMPTY  call host_cas10_put
+    push 1  return
+  end
+  get name  call host_kmod_index  push 0  lt
+  if
+    push 0  return
+  end
+  get ed  push K_BLOCK  push K_FBLOCK  push D_TEXT  push BLK  call key_str
+  get name  push BLK  push 0  push IN  push 1  call host_data_read_at  push 0  lt
+  if
+    push 0  return
+  end
+  push NEWN  get name  push 32  call scpyn  drop
+  get ed  push K_EDIT  push NEWN  call host_cas10_put
+  push 1
+end
+
+// The module the work is in now (the editor itself while a draft).
+export func doc_module -> i32
+  param ed
+  param out
+  param max
+  get ed  call target  drop
+  get out  push TGT  get max  call scpyn
+end
+
+// The block the work is in now (draft, or the editor's doc_block).
+export func doc_block -> i32
+  param ed
+  param out
+  param max
+  get ed  call target  drop
+  get out  push BLK  get max  call scpyn
+end
+
+// 1 when work changed at last_ms should be written now (save_ms after
+// the last change: typing goes on unwritten, a pause writes it).
+export func doc_due -> i32
+  param last_ms
+  call host_time_ms  get last_ms  sub  push SELF  push K_SAVE  push 2000  call host_cas10_get  ge
+end
+
+// ── the module file being written: OUTB, sent in pieces ──
+func flush
+  push S_ON  load
+  if
+    push CARD_DIR  push FILEB  push OUTB  push S_ON  load  call host_card_append  drop
+  end
+  push S_ON  push 0  store
+end
+
+func oc
+  param c
+  push OUTB  push S_ON  load  add  get c  store8
+  push S_ON  push S_ON  load  push 1  add  store
+  push S_ON  load  push OUT_FLUSH  ge
+  if
+    call flush
+  end
+end
+
+func os
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  call oc
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+// a fixed piece of the module's text: each ~ a new line
+func oh
+  param s
+  block loop
+    get s  load8  eqz  branch 1
+    get s  load8  push 126  eq
+    if
+      push 10  call oc
+    else
+      get s  load8  call oc
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+// ── names ──
+// NAMEB -> NEWN: small letters, digits, other characters _, at most
+// 20, a letter first; nothing usable: "doc"
+func clean_name
+  local i
+  local n
+  local c
+  block loop
+    get i  push 20  ge  branch 1
+    push NAMEB  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 65  ge  get c  push 90  le  and
+    if
+      get c  push 32  add  set c
+    end
+    get c  push 97  ge  get c  push 122  le  and  get c  push 48  ge  get c  push 57  le  and  or  eqz
+    if
+      push 95  set c
+    end
+    get n  eqz  get c  push 97  lt  and
+    if
+      push NEWN  push 100  store8
+      push 1  set n
+    end
+    push NEWN  get n  add  get c  store8
+    get n  push 1  add  set n
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push NEWN  get n  add  push 0  store8
+  get n  eqz
+  if
+    push NEWN  push D_NAME  call scpy  drop
+  end
+end
+
+// a free module name (NEWN as it is; taken: -DATE, then -DATE-2 ...
+// -DATE-9; with no clock -copy, -copy-2 ... -copy-9) and a free file for it (FILEB:
+// its first 6 letters, upper case, a digit, .NB)
+func free_names -> i32
+  local n
+  local k
+  local i
+  local c
+  local p
+  push NEWN  call slen  set n
+  push DATEB  push 0  store8
+  push F_DATE  call host_providers
+  if
+    push DATEB  push 16  call clock_date  push 0  lt
+    if
+      push DATEB  push 0  store8
+    end
+  end
+  // no clock (no time known, or no clock module): a word of its own in
+  // the date's place (footer no_date, copy), never a bare number
+  push DATEB  load8  eqz
+  if
+    push SELF  push K_NODATE  push DATEB  push 16  call host_cas10_str  push 1  lt
+    if
+      push DATEB  push D_NODATE  call scpy  drop
+    end
+  end
+  push 0  set k
+  block loop
+    get k  push 9  gt
+    if
+      push 0  return
+    end
+    push NEWN  get n  add  set p
+    get p  push 0  store8
+    get k
+    if
+      push DATEB  load8
+      if
+        get p  push 45  store8
+        get p  push 1  add  push DATEB  call scpy  set c
+        get p  get c  add  push 1  add  set p
+      end
+      get k  push 2  ge
+      if
+        get p  push 45  store8
+        get p  push 1  add  get k  push 48  add  store8
+        get p  push 2  add  push 0  store8
+      end
+    end
+    push NEWN  call host_kmod_index  push 0  lt  branch 1
+    get k  push 1  add  set k
+    jump 0
+  end end
+  // its file: the first 6 letters, a digit not taken, .NB
+  push 0  set i
+  block loop
+    get i  push 6  ge  branch 1
+    push NEWN  get i  add  load8  set c
+    get c  eqz  branch 1
+    get c  push 97  ge
+    if
+      get c  push 32  sub  set c
+    end
+    get c  push 45  eq
+    if
+      push 95  set c
+    end
+    push FILEB  get i  add  get c  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set k
+  block loop
+    get k  push 9  gt  branch 1
+    push FILEB  get i  add  push 48  get k  add  store8
+    push FILEB  get i  add  push 1  add  push NB_EXT  call scpy  drop
+    push CARD_DIR  push FILEB  push 0  push IN  push 1  call host_card_read  push 0  lt
+    if
+      push 1  return
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push 0
+end
+
+// A free name for a new module made from `want` (cleaned as a saved
+// one's: small letters, digits, _; taken: the date after it) and a free
+// 8.3 file in MODULES for it. 1 found, 0 none.
+export func doc_free_name -> i32
+  param want
+  param name
+  param nmax
+  param file
+  param fmax
+  push NAMEB  get want  push 32  call scpyn  drop
+  call clean_name
+  call free_names  eqz
+  if
+    push 0  return
+  end
+  get name  push NEWN  get nmax  call scpyn  drop
+  get file  push FILEB  get fmax  call scpyn  drop
+  push 1
+end
+
+// the work (TGT / BLK), each line "//| " and the line, CR dropped
+func body -> i32
+  local k
+  local i
+  local b
+  local off
+  local open
+  block loop
+    push TGT  push BLK  get off  push IN  push IN_MAX  call host_data_read_at  set k
+    get k  push 0  le  branch 1
+    push 0  set i
+    block loop
+      get i  get k  ge  branch 1
+      push IN  get i  add  load8  set b
+      get open  eqz
+      if
+        push LP  call os
+        push 1  set open
+      end
+      get b  push 10  eq
+      if
+        push 10  call oc
+        push 0  set open
+      else
+        get b  push 13  ne
+        if
+          get b  call oc
+        end
+      end
+      get i  push 1  add  set i
+      jump 0
+    end end
+    get off  get k  add  set off
+    jump 0
+  end end
+  get open
+  if
+    push 10  call oc
+  end
+  get k  push 0  lt
+  if
+    push -1  return
+  end
+  push 0
+end
+
+// words + a name into the editor's block ~status (its status line)
+func say
+  param w
+  param nm
+  local n
+  push TMP  get w  call scpy  set n
+  push TMP  get n  add  get nm  call scpy  get n  add  set n
+  push ED_B  push ST_BLK  push TMP  get n  call host_data_write  drop
+end
+
+// Save as NAME: the work now (the draft or the module open) becomes a
+// module of its own; the editor edits it from then on, the draft is
+// emptied. 1 made (doc_module says its name), -2 the name is taken
+// (nothing made; there are never two modules of one name), 0 no free
+// file, -1 the card could not take it. Either way the editor's block
+// ~status says it (`status: ~status` in its footer shows it).
+export func doc_save_as -> i32
+  param ed
+  param name
+  push NAMEB  get name  push 32  call scpyn  drop
+  push ED_B  get ed  push 32  call scpyn  drop
+  push S_DRAFT  push ED_B  call target  store
+  push ED_B  push K_BLOCK  push K_FBLOCK  push D_TEXT  push SBLK  call key_str
+  push ED_B  push K_CAT  push K_FCAT  push D_DOC  push CAT  call key_str
+  push ED_B  push K_VIEW  push K_FVIEW  push D_VIEW  push VIEWB  call key_str
+  push ED_B  push K_DEC  push K_FDEC  push ED_B  push DECB  call key_str
+  push ED_B  push K_GRP  push GRPB  push 24  call host_cas10_str  push 0  le
+  if
+    push GRPB  push ED_B  push 16  call scpyn  drop
+    push GRPB  call slen  push GRPB  add  push D_FILES  call scpy  drop
+  end
+  call clean_name
+  // never two with one name: in an editor a taken name is refused and
+  // said in the editor's status line (block ~status: footer status)
+  push NEWN  call host_kmod_index  push 0  ge
+  if
+    push ST_TAKEN  push NEWN  call say
+    push -2  return
+  end
+  call free_names  eqz
+  if
+    push 0  return
+  end
+  push S_ON  push 0  store
+  push H1  call oh  push NEWN  call os
+  push H2  call oh  push CAT  call os
+  push H3  call oh  push ED_B  call os
+  push H4  call oh  push DECB  call os
+  push H5  call oh  push ED_B  call os
+  push H6  call oh  push SBLK  call os  push 10  call oc
+  call body  push 0  lt
+  if
+    push S_ON  push 0  store
+    push -1  return
+  end
+  push E1  call os  push SBLK  call os
+  push F1  call oh  push GRPB  call os
+  push F1V  call oh  push VIEWB  call os
+  push F1D  call oh  push SBLK  call os
+  push F2  call oh
+  call flush
+  call host_card_rescan  drop
+  push NEWN  call host_kmod_index  push 0  lt
+  if
+    push -1  return
+  end
+  push ED_B  push K_EDIT  push NEWN  call host_cas10_put
+  push ST_SAVED  push NEWN  call say
+  push S_DRAFT  load  eqz
+  if
+    push ED_B  push K_DRAFT  push DRAFT  push DRAFT  push DB  call key_str
+    push ED_B  push DB  push IN  push 0  call host_data_write  drop
+  end
+  push 1
+end
+
+// The files this editor can open, a `[ name ]` row each (a line ends
+// each row), at most max bytes: the length.
+export func doc_files -> i32
+  param ed
+  param out
+  param max
+  local i
+  local n
+  push FL  push 0  store8
+  block loop
+    get n  push 3900  ge  branch 1
+    get ed  get i  push FN  push 40  call doc_list  push 0  lt  branch 1
+    push FL  get n  add  push RO  call scpy  drop
+    push FL  call slen  set n
+    push FL  get n  add  push FN  call scpy  drop
+    push FL  call slen  set n
+    push FL  get n  add  push RC  call scpy  drop
+    push FL  call slen  set n
+    push FL  get n  add  push 10  store8
+    get n  push 1  add  set n
+    push FL  get n  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get out  push FL  get max  call scpyn
+end
+
+// The i-th module made by this editor (made_by: ED), for an Open list:
+// its name's length, -1 past the last.
+export func doc_list -> i32
+  param ed
+  param i
+  param out
+  param max
+  local k
+  local n
+  local c
+  call host_kmod_count  set n
+  block loop
+    get k  get n  ge  branch 1
+    get k  push TMP  push 63  call host_kmod_name  set c
+    get c  push 0  gt
+    if
+      push TMP  get c  add  push 0  store8
+      push CAT  push 0  store8
+      push TMP  push K_MADE  push CAT  push 32  call host_cas9_get  push 0  le
+      if
+        push TMP  push K_MADE  push CAT  push 32  call host_cas10_str  drop
+      end
+      push CAT  load8
+      if
+        push CAT  get ed  call seq
+        if
+          get i  eqz
+          if
+            get out  push TMP  get max  call scpyn  return
+          end
+          get i  push 1  sub  set i
+        end
+      end
+    end
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push -1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// block: text                          
+// category: document                   
+// save_ms: 2000                        
+// draft: draft                         
+// no_date: copy                        

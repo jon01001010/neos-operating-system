@@ -1,0 +1,178 @@
+// cas9: 1
+// name: limits
+// version: 0
+// category: stub
+// description: the default maxima: clamps (calls a second), call depth, memory, functions, drawing; measured, proposed
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Limits: the default maxima (clamps and the rest)
+//| Written 2026-11-29. Clamps were left open because nothing had been
+//| measured. Measured in QEMU (800x480), three 30 s phases: a busy desktop
+//| (5 animated examples, ide, paint, clock, bargraph, sysinfo open), fast
+//| typing (~33 keys/s), the mouse moving all the time with clicks.
+//|
+//| Peak calls MADE in one second (the mouse phase is the worst):
+//|   frame 7419  winedit 6296  desktop 3616  icon 3152  folder 1682
+//|   taskbar 1029  scroller 770  wallpaper 645  guard 576  watchdog 560
+//|   sysinfo 150  terminal 35  ide 27  png 10  clock 8  todo 8  bargraph 7
+//| Not measured: an animating app (the examples did not tick while
+//| hidden). Measure one before closing this. The Pi may run faster than
+//| QEMU here, so the margins below are about 4x.
+//|
+//| What a clamp sets: a level (open, limited, own, hard), a budget (calls
+//| a second while limited; a call over it fails at once) and, for hard,
+//| an allow list (32 names). The guard sets them per module and moves a
+//| module new -> proving (30 s, no refusal) -> trusted (300 s and 1000
+//| calls, no refusal) -> open.
+//|
+//| Proposed defaults (guard footer):
+//|   new_clamp       limited   new_budget 1000 calls/s (sysinfo peaks 150)
+//|   proving_clamp   limited   budget 2000 calls/s
+//|   trusted         open (the shell modules need up to ~7400 calls/s)
+//|   keep proving_after_seconds 30, trusted_after_seconds 300,
+//|   trusted_after_calls 1000
+//|   FOREIGN/forge modules: stay limited however long they run (they are
+//|   given no function anyway; this caps what they cost)
+//|
+//| APPLIED 2026-11-29 (with the security fixes):
+//|   call depth 32 per core (and 128 KB of stack always kept) in the
+//|   kernel; normal use measured at 9
+//|   a module outside the system: at most 1000 calls/s whatever its
+//|   clamp (kernel), 256 pages, all such modules together 1024 pages,
+//|   512 functions; its own budget:/open:/unload: ignored; its init
+//|   held until something first calls it
+//|   drawing: stroke width 64, far-off lines clipped, circle/rrect/
+//|   polygon loops walk only what can be seen
+//| NOT applied, on purpose: the guard's new_clamp stays open for the
+//| system's own modules (a new shell module from an update needs up to
+//| ~7400 calls/s); the floor above covers everything not the system's.
+//| Still to measure: an animating app.
+//|
+//| The other limits (not clamps), proposed:
+//|   call depth across modules   32 (kernel; today none: the stack runs
+//|                               into .bss)
+//|   instructions per call       50,000,000 as now (nb_runtime.c); a
+//|                               module's own `budget:` honoured only for
+//|                               system modules
+//|   memory per module           1024 pages (64 MB) for system modules as
+//|                               now (doom needs it); 256 pages (16 MB) for
+//|                               new and FOREIGN ones; largest declared
+//|                               today: claudeapi 32, png 28, relay 24
+//|   memory per domain           512 pages for any domain not the system
+//|   functions per module        512 for new and FOREIGN (largest today:
+//|                               genesis_opcode 133, desktop 111)
+//|   open: / unload: no          honoured only for system modules
+//|   drawing                     stroke width at most 64; coordinates
+//|                               clipped to the screen (plus a margin)
+//|                               before any loop; polygon points capped
+//|   bridge buffers              4096 bytes each as now, cleared before use
+//|   network                     4 connections as now; an owner each
+//|
+//| The kernel's tables (DONE 2026-11-29): they grow, made for 5000
+//| installed modules. Before: fixed arrays, 2 MB at boot (1024 modules,
+//| 16384 functions, 2048 module ids ever made). Now they start small
+//| (256 modules, 2048 functions, hash 4096) and double as needed, up to
+//| 8192 modules and 131072 functions loaded at once. Names are found by
+//| hash: module by name, function by module and name, and function by
+//| name alone (kernel_provider used to read every function). Function
+//| entries never move once made; unloading one module unlinks only its
+//| own. The "who called whom" bits grow per module. Tested in make check:
+//| 5000 modules with 7 functions each, half unloaded and loaded again
+//| (1.7 s on the build machine).
+//| Today at boot: 260 modules, 1478 functions; every module on the card
+//| is loaded at boot. With 5000 installed, most would not be running:
+//| the next step is loading on demand (the watch plan: read watch), so
+//| only what is opened or called takes memory. Still linear, fine for
+//| now: the shell's app list (find_app_by_name), kernel_list_functions.
+//|
+//| Background work (2026-11-29): runs on a call or when something is
+//| dirty, not on a timer sweep.
+//|   desktop pump: wakes on keys, the pointer, or the time a window asked
+//|   for; guard, watchdog, canary: on change (host_on_change counters)
+//|   power flags: were read from the firmware every second; now only
+//|   when host_input_stat(15) is asked (sysinfo open), at most twice a
+//|   second; a change is said on serial when it is seen
+//|   USB counters for sysinfo: copied when asked, not on every poll
+//|   core balance (4-core kernel only): every 2 s, now only if a module
+//|   that may move ran meanwhile; an idle system is not looked over
+//|   left as is: reading the USB keyboard and mouse (the hardware has to
+//|   be asked), the cas10 save after typing goes quiet (dirty only)
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Limits: applied (depth 32, FOREIGN memory/functions/calls); still to measure an animating app

@@ -1,0 +1,262 @@
+// cas9: 1
+// name: rings
+// version: 0
+// category: stub
+// description: modular security: only a tiny kernel and modules; rings (EL1 kernel, EL0 modules), a domain each, five controlled places
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Modular security: the kernel and modules, nothing else
+//| Written 2026-11-29 (the person: "kernel and modules only, rings and
+//| domains, shrink the surface to only a few areas that can be
+//| controlled"). The design under the hardening plan; still to decide.
+//| Threat model as in hardening: attacks through software only.
+//|
+//| THE IDEA
+//| Two kinds of code and no third:
+//| - the kernel: small, trusted, the only code at EL1 (the processor's
+//|   privileged level)
+//| - modules: everything else, at EL0 (user level), each in a domain
+//|   with its own memory map, trusted only as far as its domain allows
+//| Today the network stack, TLS, the SD card's file system and USB are C
+//| inside the kernel, and about six times more C than NEos's own (lwIP
+//| 26k lines, Mbed TLS 100k, USB 8k, against about 22k of NEos C). The
+//| aim is that none of it stays there.
+//|
+//| THE RINGS
+//|   EL1  the kernel: the five controlled places below, nothing else
+//|   EL0  modules: one memory map per domain (its own page tables, an
+//|        ASID each); a module sees only its domain's pages
+//|   in a module: the NB bounds checks of the interpreter and the native
+//|        compiler, as now: a second wall inside the first
+//| EL2 and EL3 are left unused (the firmware's; NEos drops to EL1).
+//|
+//| THE FIVE CONTROLLED PLACES (the only places security is decided)
+//| 1 The call gate. Every call from one module to another is an SVC
+//|   into the kernel: the domain and share check (as now in
+//|   kernel_call_prep), arguments and buffers copied (as the bridge does
+//|   now), depth and budget counted. No other way between domains.
+//| 2 The memory map. Page tables per domain, written only by the kernel:
+//|   a domain's own pages; code pages execute-only, data pages never
+//|   executable (W^X); guard pages below stacks; a page shared only by an
+//|   explicit grant (the screen buffer for the desktop, nothing else).
+//| 3 Grants. Hardware pages (a device's registers) mapped into exactly
+//|   one driver's domain; its interrupts delivered to that domain as
+//|   events. DMA is the hole: the Pi 3 has no IOMMU, so a device told a
+//|   bus address writes there whatever domain asked. So devices that DMA
+//|   (the USB controller's channels, the DMA engine, the SD controller
+//|   if it uses DMA) are started by a small kernel service that checks
+//|   the buffer belongs to the caller's domain; the driver never writes
+//|   a DMA address register itself (its register page is mapped without
+//|   those registers, or the kernel owns the page and the driver asks).
+//| 4 The loader. The only way code enters: text -> checker -> compiler
+//|   -> pages mapped execute-only into the module's domain. The domain is
+//|   decided here and only here (MODULES the system's, FOREIGN a fresh
+//|   domain, the forge the system's, a connection a temporary domain).
+//|   With EL0 the compiler need not be trusted: a bug in it, or hostile
+//|   text that tricks it, makes code that still runs only in that
+//|   module's own domain. So the checker and compiler can themselves run
+//|   as a module at EL0; the kernel only maps the bytes they produce.
+//| 5 Events and time. The kernel routes events (keys, the timer, a
+//|   device's interrupt, data for a connection) to the domain they
+//|   belong to. No module reads hardware it was not granted; no module
+//|   polls another.
+//| What stays C at EL1: those five, the boot, the timer and the mailbox.
+//| Goal: a kernel small enough to read in a day (a few thousand lines).
+//|
+//| THE DOMAINS (least privilege: each calls only what its row allows)
+//|   system      the desktop, terminal, shell modules
+//|   usb         the USB host driver (grant: the USB controller; DMA by
+//|               the kernel's service); gives key and mouse events
+//|   storage     the SD driver and FAT (grant: the SD controller); the
+//|               only one that touches the card; others ask it for their
+//|               own files (host_data_* goes through it)
+//|   wifi        cyw43 (grant: the SDIO controller); frames in and out
+//|   net         lwIP: may call wifi (frames) and deliver data to the
+//|               owner of a connection; nothing else
+//|   tls         Mbed TLS: may call net for its own connections only
+//|   conn N      conntemp: one temporary domain per connection, the only
+//|               way a module reaches the network
+//|   agent       the agent (agentdomain): reads freely, every change
+//|               asks the person (as now)
+//|   foreign N   a module from elsewhere: a fresh domain, no function
+//|   web N       a page's content, when pages ever run anything
+//| A bug in lwIP then owns the net domain only: it can send frames and
+//| hand data to connection owners, nothing more; it cannot write a file,
+//| read a key, touch the screen or reach another domain.
+//|
+//| MOVING THE C OUT (existing parts, no rewrite)
+//| lwIP, Mbed TLS, FAT and the USB HID parsing compiled by clang to
+//| WebAssembly, and WebAssembly to NB by tools/pipeline (it already takes
+//| WASM). They become NB modules like the rest: the rule "never shipped
+//| compiled, always readable" kept (generated NB, but text), and they get
+//| the inner wall (bounds checks) for free. Then the C in NEos is the
+//| kernel alone.
+//|
+//| WHAT COMES OUT (counted 2026-11-29, lines of C in kernel8.img, the
+//| CherryUSB build: about 157k in all):
+//|   1 network   lwIP 25,950 + glue neos_net.c 537          -> net
+//|   2 TLS       Mbed TLS 100,091 + ca_roots.c 465            -> tls
+//|   3 USB       CherryUSB 4,377 + neos_usb.c 593 + pi_kbd,
+//|               pi_mouse, keymap 916 (LdB 3,761 in its build) -> usb
+//|               (starting a transfer stays a small kernel service:
+//|               the controller does DMA)
+//|   4 storage   FAT 620 + pi_emmc 856 + pi_sdhost 760 + pi_block 97
+//|               -> storage (the kernel keeps a tiny read-only card
+//|               reader to load the first modules, storage among them)
+//|   5 drawing   host_draw.c 1,410 -> a module drawing into the screen
+//|               buffer it is granted
+//|   6 services  the other host_*.c, about 4,250 (persist, plan,
+//|               clipboard, kreg, input, audio, log, time ...): most
+//|               become modules, a few stay as thin kernel calls
+//|   7 the shell shell_host.c 4,384 (footers, data blocks, the update
+//|               merge, loading): all but the loading itself
+//|   8 the NB toolchain  nb/*.c 5,476 (parser, checker, compiler,
+//|               interpreter) -> the loader domain at EL0
+//| Already out: the wifi driver (cyw43.nb, sdio.nb), ip.nb, everything
+//| on the desktop.
+//| What stays at EL1: arch 349, kernel.c 1,839 (the call gate and the
+//| domains), the timer 65, the mailbox 128, the screen setup 140, lib
+//| 316, the boot part of kernel_main, plus the new gate, page tables,
+//| grants, DMA service and event routing: about 5k lines in all.
+//|
+//| THE COSTS
+//| - A call between domains becomes an exception and a copy (around a
+//|   microsecond on the A53). Calls inside a domain stay direct. The
+//|   desktop's drawing (7000+ calls a second measured) is batched (as
+//|   host_draw_rects already shows) or the screen buffer is granted to
+//|   the desktop's domain.
+//| - A module that needs another's memory gets a copy, never a pointer
+//|   (as now).
+//| - Generated NB from C is larger and slower than the C; the native
+//|   compiler makes up much of it.
+//|
+//| THE ORDER (each step leaves NEos working). Modules before kernel
+//| changes (the person, 2026-11-29): what a module can do is done in a
+//| module first; the kernel changes only where a module cannot.
+//| 1 lwIP out of the kernel into an NB module (clang -> WASM ->
+//|   tools/pipeline), still at EL1 but behind the NB bounds checks:
+//|   the network is the threat model's way in, and this needs no
+//|   kernel change beyond dropping the C and keeping the frame calls
+//| 2 Mbed TLS the same way, then FAT and the USB HID report parsing
+//| 3 the agent, conntemp and the rest of the domain map in modules
+//|   (who may call whom: shares the kernel already checks)
+//| Then the kernel steps, each as small as it can be:
+//| 4 W^X at EL1 (hardening step 1): the memory map already exists
+//| 5 the call gate behind SVC, still all at EL1: one path, measured
+//| 6 EL0 and page tables for FOREIGN modules first, the system's
+//|   modules once it is measured
+//| 7 the loader (checker and compiler) into its own EL0 domain
+//| 8 storage, wifi, usb into their domains, the DMA service with them
+//| What is left at EL1 is the kernel and nothing else.
+//|
+//| MAYBE, STILL BEING THOUGHT ON (the person, 2026-11-30): can a module
+//| be the trampoline? Not decided; written so the idea is not lost.
+//| What kernel_call_prep does on every call splits in two:
+//|   decisions   1 routing: which module provides this function name
+//|               2 visibility: can the caller's domain see it (shares)
+//|               3 budget: is the caller within its clamps
+//|               4 placement: which core the callee runs on
+//|   enforcing   5 take the lock, switch to the callee's memory and
+//|               domain, run it, copy the result back
+//| 1-4 could be a module; 5 cannot:
+//|   - a trampoline module would itself need a trampoline to be called
+//|     (chicken and egg);
+//|   - "every call is checked" holds only if the checker sits outside
+//|     what it checks: a replaceable router that any bug or a swapped
+//|     copy could take over could redirect every call; and with EL0
+//|     (above) a module cannot switch domains or page tables at all.
+//| The shape it would take: the kernel keeps a tiny fixed gate that
+//| reads a decision table and does 5, and never changes. One router
+//| module (the system's domain, protected, unload: no) writes the
+//| table: names to providers, shares, budgets, cores, aliases, version
+//| swaps. Asking an interpreted module on every call is far too slow,
+//| so the gate reads the table and asks the router only on a miss: one
+//| general hook ("on a miss, ask the router"), the kind of kernel
+//| change the working rule allows (a mechanism once, not a feature).
+//| The same hook is what ramload needs: load a module on its first
+//| call becomes the router's job. This is the microkernel split
+//| (mechanism in the kernel, policy outside: L4, seL4).
+//| Open questions: who checks the router itself (the loader, signed
+//| text?); what happens if the router is stopped (the gate keeps the
+//| last table, system calls still work); how the table is handed over
+//| (shared page read-only to the gate, or calls); boot order (the gate
+//| needs a table before the router runs: a fixed first one).
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Rings: a tiny kernel at EL1, every module at EL0 in its own domain

@@ -1,0 +1,158 @@
+// cas9: 1
+// name: register
+// version: 2
+// category: service
+// description: gives a newly registered module its Cas10 parameters
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: register_module
+// host:
+// extern i32 defaults_count()
+// extern i32 defaults_key(i32, out, i32)
+// extern i32 defaults_value(i32, out, i32)
+// extern void host_cas10_default(i32, i32, i32)
+// extern i32 host_providers(i32)
+// extern i32 host_dirty_seq()
+//
+// Called once for every module as it is registered, at boot and
+// whenever one is loaded later. The module receives every default
+// (defaults_count, defaults_key, defaults_value: functions called by
+// name, wherever the defaults are kept) that its own file does not set.
+// Every file carries the full set, so this matters for a module loaded
+// since (one typed into the IDE); the kernel puts each default in its
+// place in the order the defaults are offered. Receiving a default does
+// not count as a change, so nothing is saved because of it; the next
+// time the module's file is saved, it is written with the rest. Until
+// a module provides the defaults, nothing is given.
+//
+// The defaults are asked for once and kept here, until anything that
+// will be saved changes (host_dirty_seq): at boot every module is
+// registered, and asking for each default again for each one would
+// make the boot slower.
+
+// the kept defaults: how many (plus one, 0 none kept), the change count
+// they were read at, and the table: names of KEY_SZ, values of VAL_SZ
+// (room for the longest, 79 characters)
+const ST_N 512
+const ST_SEQ 516
+const KEYS 1024
+const KEY_SZ 32
+const VALS 8192
+const VAL_SZ 100
+const MAXD 120
+
+string F_COUNT "defaults_count"
+
+// read the defaults into the table, unless it is still current
+func refresh
+  local n
+  local i
+  local seq
+  call host_dirty_seq  set seq
+  push ST_N  load  push 0  gt  push ST_SEQ  load  get seq  eq  and
+  if
+    return
+  end
+  call defaults_count  set n
+  get n  push MAXD  gt
+  if
+    push MAXD  set n
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get i  push KEYS  get i  push KEY_SZ  mul  add  push 30  call defaults_key  drop
+    get i  push VALS  get i  push VAL_SZ  mul  add  push VAL_SZ  call defaults_value  drop
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push ST_N  get n  push 1  add  store
+  // reading the defaults changes nothing that is saved
+  push ST_SEQ  call host_dirty_seq  store
+end
+
+export func register_module
+  param name
+  local n
+  local i
+  push F_COUNT  call host_providers  push 1  ne
+  if
+    return
+  end
+  call refresh
+  push ST_N  load  push 1  sub  set n
+  block loop
+    get i  get n  ge  branch 1
+    get name  push KEYS  get i  push KEY_SZ  mul  add  push VALS  get i  push VAL_SZ  mul  add  call host_cas10_default
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

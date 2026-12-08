@@ -1,0 +1,182 @@
+// cas9: 1
+// name: todo
+// version: 2
+// category: system
+// description: lists every module that is still a stub
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: todo_tick
+// public: todo_tick
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// A module is unfinished if its Cas10 footer has a `stub` line; the text
+// of that line says what it needs. This module gathers them into a
+// working block, one "name<tab>what it needs" per line, and its footer
+// asks for that block to be shown. It draws nothing itself.
+
+const S_MODS 0
+const NAME 64
+const OUT 1024
+const ROWS 8192
+const ROWS_MAX 6000
+
+string SELF "todo"
+string BLOCK "~list"
+string K_STUB "stub"
+string HEAD " still to do"
+string NONE "Nothing left to do."
+
+func scpy -> i32
+  param dst
+  param src
+  local n
+  local c
+  block loop
+    get src  get n  add  load8  set c
+    get dst  get n  add  get c  store8
+    get c  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// Rebuild the list. Called before each paint; does the work only when
+// the set of modules has changed.
+export func todo_tick
+  local n
+  local i
+  local l
+  local v
+  local o
+  local count
+  local h
+  call host_kmod_count  set n
+  get n  push S_MODS  load  eq
+  if
+    return
+  end
+  push S_MODS  get n  store
+
+  // one row per stub: "name<tab>what it needs"
+  block loop
+    get i  get n  ge  branch 1
+    get o  push ROWS_MAX  ge  branch 1
+    get i  push NAME  push 23  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAME  get l  add  push 0  store8
+      push NAME  push K_STUB  push ROWS  get o  add  get l  add  push 1  add  push 60  call host_cas10_str  set v
+      get v  push 0  ge
+      if
+        push ROWS  get o  add  push NAME  call scpy  drop
+        push ROWS  get o  add  get l  add  push 9  store8
+        get o  get l  add  push 1  add  get v  add  set o
+        push ROWS  get o  add  push 10  store8
+        get o  push 1  add  set o
+        get count  push 1  add  set count
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+
+  get count  eqz
+  if
+    push SELF  push BLOCK  push NONE  push NONE_len  call host_data_write  drop
+    return
+  end
+
+  // heading, a blank line, then the rows
+  get count  push 9  gt
+  if
+    push OUT  get count  push 10  div  push 48  add  store8
+    push 1  set h
+  end
+  push OUT  get h  add  get count  push 10  mod  push 48  add  store8
+  get h  push 1  add  set h
+  push OUT  get h  add  push HEAD  call scpy  get h  add  set h
+  push OUT  get h  add  push 10  store8
+  push OUT  get h  add  push 1  add  push 10  store8
+  get h  push 2  add  set h
+  push 0  set i
+  block loop
+    get i  get o  ge  branch 1
+    push OUT  get h  add  get i  add  push ROWS  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push SELF  push BLOCK  push OUT  get h  get o  add  push 1  sub  call host_data_write  drop
+end
+
+// cas10: 1
+// open: 1                              
+// x: 104                               
+// y: 296                               
+// w: 476                               
+// h: 148                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 5                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~list                     
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

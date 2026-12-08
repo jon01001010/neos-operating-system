@@ -1,0 +1,662 @@
+// cas9: 1
+// name: files
+// version: 1
+// category: system
+// description: browse the modules, which are the files
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: files_tick
+// key: files_key
+// click: files_click
+// public: files_tick files_key files_click
+// host:
+// extern i32 host_kmod_count()
+// extern i32 host_kmod_name(i32, i32, i32)
+// extern i32 host_cas9_get(i32, i32, i32, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_cas10_str(i32, i32, i32, i32)
+// extern i32 host_mod_lines(i32)
+// extern i32 host_mod_line(i32, i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 list_key(i32, i32, i32)
+// extern i32 list_tap(i32, i32, i32)
+//
+// The file system is the set of modules: every .nb file that is loaded
+// is one file. This module lists them, sorted by name, with what each
+// file's Cas9 header says about it, how many lines it has and which
+// data blocks it saves. Enter opens the selected file's text, exactly
+// as it would be written to the card.
+//
+//   list:  Up/Down select   Left/Right a page   Enter read the file
+//          a letter jumps to the first name that starts with it
+//   text:  Up/Down a line   Left/Right a page   Enter or Esc back
+//
+// Every file is a button (winedit draws a line starting with `[` as a
+// row of buttons, `button_rows` text rows tall; the chosen one `[> ]`):
+// a click reads that file; Back in the text goes back to the list (the
+// person, 2026-11-30: "any selection becomes a button").
+//
+// It draws nothing: files_tick writes the rows that fit the window into
+// the working block ~screen, and the footer asks for that to be shown.
+
+const S_P 0
+const S_LS 4
+const S_COLS 8
+const S_LIM 12
+const S_ROWS 16
+const S_MODS 20
+const S_N 24
+const S_SEL 28
+const S_TOP 32
+const S_MODE 36
+const S_LINE 40
+// how many text rows a button takes (footer button_rows, 3)
+const S_BR 44
+
+const NAME 64
+const TMP 128
+const SWAP 192
+const LINE 256
+const NAMES 4096
+const NAME_SZ 32
+const NAMES_MAX 370
+const OUT 16384
+const OUT_MAX 24000
+
+string SELF "files"
+string BLOCK "~screen"
+string K_W "w"
+string K_H "h"
+string K_FONT "font_size"
+string K_NAME "name"
+string K_CAT "category"
+string K_VER "version"
+string K_DATA "data"
+string K_BR "button_rows"
+string T_FILES "Files  "
+string T_KEYS "   Up/Down a-z: select  Enter: read"
+string T_OF " of "
+string T_NB ".nb  "
+string T_BACK "[ Back ]  "
+string T_V "  v"
+string T_LINES " lines"
+string T_NONE "-"
+
+// ── writing the screen text ──────────────────────────────────────────
+// The text is built in OUT one character at a time. A line never grows
+// past the width of the window, so one line of text is one row.
+
+// the window's size in characters, from this module's own footer
+func begin
+  local w
+  local h
+  local k
+  // 0 is automatic: the size the desktop gives a window by default
+  push SELF  push K_W  push 0  call host_cas10_get  set w
+  get w  eqz
+  if
+    push 360  set w
+  end
+  push SELF  push K_H  push 0  call host_cas10_get  set h
+  get h  eqz
+  if
+    push 264  set h
+  end
+  push SELF  push K_FONT  push 8  call host_cas10_get  push 8  div  set k
+  get k  push 1  lt
+  if
+    push 1  set k
+  end
+  get w  push 28  sub  get k  push 8  mul  div  set w
+  get w  push 20  lt
+  if
+    push 20  set w
+  end
+  get w  push 200  gt
+  if
+    push 200  set w
+  end
+  get h  push 36  sub  get k  push 16  mul  div  set h
+  get h  push 5  lt
+  if
+    push 5  set h
+  end
+  push S_COLS  get w  store
+  push S_ROWS  get h  store
+  push SELF  push K_BR  push 3  call host_cas10_get  set k
+  get k  push 1  lt
+  if
+    push 1  set k
+  end
+  push S_BR  get k  store
+  push S_P  push OUT  store
+  push S_LS  push OUT  store
+  push S_LIM  push OUT  push OUT_MAX  add  store
+end
+
+func ch
+  param c
+  push S_P  load  push S_LIM  load  ge
+  if
+    return
+  end
+  get c  push 10  ne  push S_P  load  push S_LS  load  sub  push S_COLS  load  ge  and
+  if
+    return
+  end
+  push S_P  load  get c  store8
+  push S_P  push S_P  load  push 1  add  store
+  get c  push 10  eq
+  if
+    push S_LS  push S_P  load  store
+  end
+end
+
+func str
+  param a
+  local c
+  block loop
+    get a  load8  set c
+    get c  eqz  branch 1
+    get c  push 32  lt
+    if
+      push 32  set c
+    end
+    get c  call ch
+    get a  push 1  add  set a
+    jump 0
+  end end
+end
+
+func num
+  param n
+  local div
+  local started
+  local d
+  get n  push 0  lt
+  if
+    push 45  call ch
+    push 0  get n  sub  set n
+  end
+  push 1000000000  set div
+  block loop
+    get div  eqz  branch 1
+    get n  get div  div  push 10  mod  set d
+    get d  get started  or  get div  push 1  eq  or
+    if
+      get d  push 48  add  call ch
+      push 1  set started
+    end
+    get div  push 10  div  set div
+    jump 0
+  end end
+end
+
+// spaces up to column `col` of the current line
+func pad
+  param col
+  local cur
+  push S_P  load  push S_LS  load  sub  set cur
+  block loop
+    get cur  get col  ge  branch 1
+    push 32  call ch
+    get cur  push 1  add  set cur
+    jump 0
+  end end
+end
+
+// hand the finished text to the kernel as the working block
+func finish
+  local n
+  push S_P  load  push OUT  sub  set n
+  get n  push 0  gt
+  if
+    push S_P  load  push 1  sub  load8  push 10  eq
+    if
+      get n  push 1  sub  set n
+    end
+  end
+  push SELF  push BLOCK  push OUT  get n  call host_data_write  drop
+end
+
+// ── the list of files ────────────────────────────────────────────────
+func scmp -> i32
+  param a
+  param b
+  local ca
+  local cb
+  block loop
+    get a  load8  set ca
+    get b  load8  set cb
+    get ca  get cb  ne  branch 1
+    get ca  eqz  branch 1
+    get a  push 1  add  set a
+    get b  push 1  add  set b
+    jump 0
+  end end
+  get ca  get cb  sub
+end
+
+func name_at -> i32
+  param i
+  push NAMES  get i  push NAME_SZ  mul  add
+end
+
+func swap_names
+  param a
+  param b
+  local i
+  local t
+  block loop
+    get i  push NAME_SZ  ge  branch 1
+    get a  get i  add  load8  set t
+    get a  get i  add  get b  get i  add  load8  store8
+    get b  get i  add  get t  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// Gather the name of every module that has a file (an NB module with a
+// Cas9 header; the kernel's own C services have none), then sort them.
+func gather
+  local n
+  local i
+  local j
+  local l
+  local count
+  local best
+  call host_kmod_count  set n
+  push S_MODS  get n  store
+  block loop
+    get i  get n  ge  branch 1
+    get count  push NAMES_MAX  ge  branch 1
+    get i  push NAME  push 31  call host_kmod_name  set l
+    get l  push 0  gt
+    if
+      push NAME  get l  add  push 0  store8
+      push NAME  push K_NAME  push TMP  push 60  call host_cas9_get  push 0  ge
+      if
+        push 0  set j
+        block loop
+          get j  get l  gt  branch 1
+          get count  call name_at  get j  add  push NAME  get j  add  load8  store8
+          get j  push 1  add  set j
+          jump 0
+        end end
+        get count  push 1  add  set count
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_N  get count  store
+  // selection sort by name
+  push 0  set i
+  block loop
+    get i  get count  push 1  sub  ge  branch 1
+    get i  set best
+    get i  push 1  add  set j
+    block loop
+      get j  get count  ge  branch 1
+      get j  call name_at  get best  call name_at  call scmp  push 0  lt
+      if
+        get j  set best
+      end
+      get j  push 1  add  set j
+      jump 0
+    end end
+    get best  get i  ne
+    if
+      get i  call name_at  get best  call name_at  call swap_names
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// a letter jumps to the first name that starts with it
+func jump_to
+  param k
+  local i
+  local n
+  push S_N  load  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  call name_at  load8  get k  eq
+    if
+      push S_SEL  get i  store
+      jump 2
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// one header field of module m, or "-" when it has none
+func field
+  param m
+  param key
+  push TMP  push 0  store8
+  get m  get key  push TMP  push 60  call host_cas9_get  push 1  lt
+  if
+    push T_NONE  call str
+  else
+    push TMP  call str
+  end
+end
+
+func list_paint
+  local n
+  local body
+  local sel
+  local top
+  local i
+  local m
+  push S_N  load  set n
+  // every file is written: the window scrolls (the scroller), and
+  // winedit keeps the chosen one ([> name]) in view
+  get n  set body
+  // keep the selection inside the list
+  push S_SEL  load  set sel
+  get sel  get n  ge
+  if
+    get n  push 1  sub  set sel
+  end
+  get sel  push 0  lt
+  if
+    push 0  set sel
+  end
+  push S_SEL  get sel  store
+  push 0  set top
+
+  push T_FILES  call str
+  get n  push 0  gt
+  if
+    get sel  push 1  add  call num
+  else
+    push 0  call num
+  end
+  push T_OF  call str
+  get n  call num
+  push T_KEYS  call str
+  get top  set i
+  block loop
+    get i  get n  ge  branch 1
+    get i  get top  sub  get body  ge  branch 1
+    get i  call name_at  set m
+    // [name] (the chosen one [> name]), then what its header says
+    push 10  call ch
+    push 91  call ch
+    get i  get sel  eq
+    if
+      push 62  call ch
+      push 32  call ch
+    end
+    get m  call str
+    push 93  call ch
+    push 32  call ch
+    push 32  call ch
+    get m  push K_CAT  call field
+    push T_V  call str
+    get m  push K_VER  call field
+    push 32  call ch
+    push 32  call ch
+    get m  call host_mod_lines  call num
+    push T_LINES  call str
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the text of the selected file, with line numbers
+func text_paint
+  local m
+  local total
+  local body
+  local first
+  local r
+  local ln
+  local got
+  push S_SEL  load  call name_at  set m
+  get m  call host_mod_lines  set total
+  get total  push 0  lt
+  if
+    push 0  set total
+  end
+  push S_ROWS  load  push S_BR  load  sub  push 1  call imax  set body
+  push S_LINE  load  set first
+  get first  get total  get body  sub  gt
+  if
+    get total  get body  sub  set first
+  end
+  get first  push 0  lt
+  if
+    push 0  set first
+  end
+  push S_LINE  get first  store
+
+  push T_BACK  call str
+  get m  call str
+  push T_NB  call str
+  get first  push 1  add  call num
+  push 45  call ch
+  get first  get body  add  set ln
+  get ln  get total  gt
+  if
+    get total  set ln
+  end
+  get ln  call num
+  push 47  call ch
+  get total  call num
+  block loop
+    get r  get body  ge  branch 1
+    get m  get first  get r  add  push LINE  push 250  call host_mod_line  set got
+    get got  push 0  lt  branch 1
+    push 10  call ch
+    get first  get r  add  push 1  add  set ln
+    get ln  push 1000  lt
+    if
+      push 32  call ch
+    end
+    get ln  push 100  lt
+    if
+      push 32  call ch
+    end
+    get ln  push 10  lt
+    if
+      push 32  call ch
+    end
+    get ln  call num
+    push 32  call ch
+    push LINE  call str
+    get r  push 1  add  set r
+    jump 0
+  end end
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+// A click on a line of the window (row 0 the first; col the button):
+// in the list a file's button reads it, in the text Back goes back.
+export func files_click
+  param col
+  param row
+  local i
+  push S_MODE  load
+  if
+    get row  eqz  get col  eqz  and
+    if
+      push S_MODE  push 0  store
+    end
+    return
+  end
+  get row  push 1  lt  get col  push 0  ne  or
+  if
+    return
+  end
+  get row  push 1  push S_N  load  call list_tap  set i
+  get i  push 0  ge
+  if
+    push S_SEL  get i  store
+    push S_MODE  push 1  store
+    push S_LINE  push 0  store
+  end
+end
+
+// Called before each paint.
+export func files_tick
+  call begin
+  call host_kmod_count  push S_MODS  load  ne
+  if
+    call gather
+  end
+  push S_MODE  load  push S_N  load  push 0  gt  and
+  if
+    call text_paint
+  else
+    call list_paint
+  end
+  call finish
+end
+
+// A key typed in the window. Only the position changes here; the tick
+// that follows keeps it in range and rebuilds the text.
+export func files_key -> i32
+  param k
+  local r
+  local page
+  push S_ROWS  load  push 3  sub  set page
+  push S_MODE  load  eqz
+  if
+    push S_ROWS  load  push 1  sub  push S_BR  load  div  set page
+  end
+  get page  push 1  lt
+  if
+    push 1  set page
+  end
+  push S_MODE  load
+  if
+    get k  push 1  eq
+    if
+      push S_LINE  push S_LINE  load  push 1  sub  store
+    end
+    get k  push 2  eq
+    if
+      push S_LINE  push S_LINE  load  push 1  add  store
+    end
+    get k  push 3  eq
+    if
+      push S_LINE  push S_LINE  load  get page  add  store
+    end
+    get k  push 4  eq
+    if
+      push S_LINE  push S_LINE  load  get page  sub  store
+    end
+    get k  push 13  eq  get k  push 10  eq  or  get k  push 27  eq  or
+    if
+      push S_MODE  push 0  store
+    end
+  else
+    // the list's keys are the list module's; Left/Right are its pages
+    get k  push 3  eq
+    if
+      push 259  set k
+    end
+    get k  push 4  eq
+    if
+      push 258  set k
+    end
+    push S_SEL  load  push S_N  load  get k  call list_key  set r
+    get r  push 0  ge
+    if
+      push S_SEL  get r  store
+    end
+    get r  push -2  eq
+    if
+      push S_MODE  push 1  store
+      push S_LINE  push 0  store
+    end
+    get k  push 32  gt  get k  push 127  lt  and
+    if
+      get k  call jump_to
+    end
+  end
+  push 1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 480                               
+// h: 300                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

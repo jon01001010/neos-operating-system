@@ -1,0 +1,481 @@
+// cas9: 1
+// name: keyboard
+// version: 1
+// category: service
+// description: the on-screen keyboard: draws the keys and says which one a tap is on
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: keyboard_height keyboard_draw keyboard_hit
+// host:
+// extern void button_draw(str, i32, i32, i32, i32, i32)
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_rrect(i32, i32, i32, i32, i32)
+// extern void host_draw_str(i32, i32, i32)
+// extern void host_draw_text_scale(i32)
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+//
+// The keyboard for a screen with no keys (a watch, a touch screen). It
+// draws nothing on its own: the desktop shows it under a window that
+// takes text when that window is tapped, and hands it the taps:
+//   keyboard_height(screen_h)   how tall it wants to be
+//   keyboard_draw(x, y, w, h, inset)  the keys in that area, kept
+//                               inset pixels from its sides (a screen's
+//                               rounded corners); the background fills it
+//   keyboard_hit(x, y)          the key code of the key there (a letter,
+//                               8 backspace, 13 enter, 32 space), 0 for
+//                               a key it handles itself (shift, the
+//                               123/abc page), -2 hide, -3 paste,
+//                               -1 none
+// The codes are the ones a real keyboard gives, so whatever takes keys
+// (winedit's text views, a module's key function) takes these.
+//
+// Two pages: letters (shift: the next letter a capital) and numbers
+// and signs. On the numbers page shift's place is `paste` (-3): the
+// desktop types what the paste module holds (text sent from a phone). The bottom row: 123/abc, space, ok (Enter), v (hide).
+//
+// Its look is this file's footer (parameters, set from its parameter
+// window, settings or screenfit):
+//   height       percent of the screen's height (40)
+//   font_size    the labels' size: 8 normal, 16 double (the shared
+//                default from settings unless set here)
+//   key_color    the keys; bg behind them; label_color the labels
+//   btn_radius   the keys' corners (the button module draws the keys)
+//   gap          space between keys
+//   inset_rows   how many rows, from the bottom, keep the inset (a
+//                screen's rounded corners reach only the lowest rows;
+//                the rows above use the full width: wider keys). 4 = all
+
+const PAGE 0
+const SHIFT 4
+const KX 8
+const KY 12
+const KW 16
+const KH 20
+const LBL 64
+const IN 24
+
+string SELF "keyboard"
+string R0A "qwertyuiop"
+string R1A "asdfghjkl"
+string R2A "zxcvbnm"
+string R0B "1234567890"
+string R1B "-_/:;()&@'"
+string R2B ".,?!*+="
+string L_SHIFT "^"
+string L_PASTE "paste"
+string L_DEL "<-"
+string L_123 "123"
+string L_ABC "abc"
+string L_SPACE "space"
+string L_OK "ok"
+string L_HIDE "v"
+string K_KEYC "key_color"
+string K_LABEL "label_color"
+string K_BG "bg"
+string K_FONT "font_size"
+string K_HEIGHT "height"
+string K_RAD "btn_radius"
+string K_GAP "gap"
+string K_INR "inset_rows"
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+func num -> i32
+  param k
+  param i
+  param d
+  push SELF  get k  get i  get d  call host_cas10_num
+end
+
+func ink
+  param k
+  param r
+  param g
+  param b
+  get k  push 0  get r  call num
+  get k  push 1  get g  call num
+  get k  push 2  get b  call num
+  call host_draw_fill
+end
+
+// the labels' whole text size: font_size / 8, 1 to 4
+func tscale -> i32
+  local s
+  push K_FONT  push 0  push 8  call num  push 8  div  set s
+  get s  push 1  lt
+  if
+    push 1  set s
+  end
+  get s  push 4  gt
+  if
+    push 4  set s
+  end
+  get s
+end
+
+// row r's left edge and width: the inset only on the lowest inset_rows
+func row_in -> i32
+  param r
+  get r  push 4  push K_INR  push 0  push 4  call num  sub  ge
+  if
+    push IN  load  return
+  end
+  push 0
+end
+
+func rx_of -> i32
+  param r
+  push KX  load  get r  call row_in  add
+end
+
+func rw_of -> i32
+  param r
+  push KW  load  get r  call row_in  push 2  mul  sub
+end
+
+// row r (0-2) of the page shown
+func row_str -> i32
+  param r
+  push PAGE  load
+  if
+    get r  eqz
+    if
+      push R0B  return
+    end
+    get r  push 1  eq
+    if
+      push R1B  return
+    end
+    push R2B  return
+  end
+  get r  eqz
+  if
+    push R0A  return
+  end
+  get r  push 1  eq
+  if
+    push R1A  return
+  end
+  push R2A
+end
+
+// the character of a key: shifted letters are capitals
+func ch_of -> i32
+  param c
+  push SHIFT  load  push PAGE  load  eqz  and  get c  push 97  ge  and  get c  push 122  le  and
+  if
+    get c  push 32  sub  return
+  end
+  get c
+end
+
+func draw_key
+  param x
+  param y
+  param w
+  param h
+  param lab
+  local g
+  local s
+  local n
+  push K_GAP  push 0  push 4  call num  set g
+  push K_KEYC  push 52  push 58  push 80  call ink
+  push SELF  get x  get g  push 2  div  add  get y  get g  push 2  div  add
+  get w  get g  sub  get h  get g  sub  push 12  call button_draw
+  push K_LABEL  push 236  push 240  push 252  call ink
+  call tscale  set s
+  get lab  call slen  set n
+  get n  push 8  mul  get s  mul  get w  push 4  sub  gt
+  if
+    push 1  set s
+  end
+  get s  call host_draw_text_scale
+  get x  get w  get n  push 8  mul  get s  mul  sub  push 2  div  add
+  get y  get h  push 16  get s  mul  sub  push 2  div  add
+  get lab  call host_draw_str
+  push 1  call host_draw_text_scale
+end
+
+// one key of a row string: its character as the label
+func draw_char
+  param x
+  param y
+  param w
+  param h
+  param c
+  push LBL  get c  call ch_of  store8
+  push LBL  push 1  add  push 0  store8
+  get x  get y  get w  get h  push LBL  call draw_key
+end
+
+export func keyboard_height -> i32
+  param sh
+  local h
+  get sh  push K_HEIGHT  push 0  push 40  call num  mul  push 100  div  set h
+  get h  push 120  lt
+  if
+    push 120  set h
+  end
+  get h
+end
+
+export func keyboard_draw
+  param x
+  param y
+  param w
+  param h
+  param inset
+  local rh
+  local kw
+  local i
+  local n
+  local s
+  local off
+  push K_BG  push 14  push 16  push 24  call ink
+  get x  get y  get w  get h  call host_draw_rect
+  get inset  push 0  gt  get inset  push 2  mul  get w  lt  and  eqz
+  if
+    push 0  set inset
+  end
+  push IN  get inset  store
+  push KX  get x  store
+  push KY  get y  store
+  push KW  get w  store
+  push KH  get h  store
+  get h  push 4  div  set rh
+  // rows 0 and 1: the characters, centred
+  push 0  set i
+  block loop
+    get i  push 2  ge  branch 1
+    get i  call rx_of  set x
+    get i  call rw_of  set w
+    get w  push 10  div  set kw
+    get i  call row_str  set s
+    get s  call slen  set n
+    get w  get n  get kw  mul  sub  push 2  div  set off
+    push 0  set n
+    block loop
+      get s  get n  add  load8  eqz  branch 1
+      get x  get off  add  get n  get kw  mul  add  get y  get i  get rh  mul  add  get kw  get rh
+      get s  get n  add  load8  call draw_char
+      get n  push 1  add  set n
+      jump 0
+    end end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // row 2: shift, the characters, backspace
+  push 2  call rx_of  set x
+  push 2  call rw_of  set w
+  get w  push 10  div  set kw
+  push L_SHIFT  set s
+  push PAGE  load
+  if
+    push L_PASTE  set s
+  end
+  get x  get y  get rh  push 2  mul  add  get kw  push 3  mul  push 2  div  get rh  get s  call draw_key
+  push 2  call row_str  set s
+  push 0  set n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get x  get kw  push 3  mul  push 2  div  add  get n  get kw  mul  add
+    get y  get rh  push 2  mul  add  get kw  get rh  get s  get n  add  load8  call draw_char
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get x  get kw  push 17  mul  push 2  div  add  get y  get rh  push 2  mul  add
+  get w  get kw  push 17  mul  push 2  div  sub  get rh  push L_DEL  call draw_key
+  // row 3: 123/abc, space, ok, hide
+  push 3  call rx_of  set x
+  push 3  call rw_of  set w
+  get w  push 10  div  set kw
+  push L_123  set s
+  push PAGE  load
+  if
+    push L_ABC  set s
+  end
+  get x  get y  get rh  push 3  mul  add  get kw  push 3  mul  push 2  div  get rh  get s  call draw_key
+  get x  get kw  push 3  mul  push 2  div  add  get y  get rh  push 3  mul  add  get kw  push 11  mul  push 2  div  get rh  push L_SPACE  call draw_key
+  get x  get kw  push 7  mul  add  get y  get rh  push 3  mul  add  get kw  push 3  mul  push 2  div  get rh  push L_OK  call draw_key
+  get x  get kw  push 17  mul  push 2  div  add  get y  get rh  push 3  mul  add  get w  get kw  push 17  mul  push 2  div  sub  get rh  push L_HIDE  call draw_key
+end
+
+export func keyboard_hit -> i32
+  param x
+  param y
+  local rx
+  local ry
+  local rh
+  local rw
+  local kw
+  local row
+  local s
+  local n
+  local off
+  local c
+  get x  push KX  load  sub  set rx
+  get y  push KY  load  sub  set ry
+  get rx  push 0  lt  get ry  push 0  lt  or  get rx  push KW  load  ge  or  get ry  push KH  load  ge  or
+  if
+    push -1  return
+  end
+  push KH  load  push 4  div  set rh
+  get ry  get rh  div  set row
+  get row  push 3  gt
+  if
+    push 3  set row
+  end
+  // the row's own left edge and width (the inset only on the lowest rows)
+  get x  get row  call rx_of  sub  set rx
+  get row  call rw_of  set rw
+  get rx  push 0  lt  get rx  get rw  ge  or
+  if
+    push -1  return
+  end
+  get rw  push 10  div  set kw
+  get row  push 2  lt
+  if
+    get row  call row_str  set s
+    get s  call slen  set n
+    get rw  get n  get kw  mul  sub  push 2  div  set off
+    get rx  get off  sub  set rx
+    get rx  push 0  lt
+    if
+      push -1  return
+    end
+    get rx  get kw  div  set c
+    get c  get n  ge
+    if
+      push -1  return
+    end
+    get s  get c  add  load8  call ch_of  set c
+    push SHIFT  push 0  store
+    get c  return
+  end
+  get row  push 2  eq
+  if
+    get rx  get kw  push 3  mul  push 2  div  lt
+    if
+      push PAGE  load
+      if
+        push -3  return
+      end
+      push SHIFT  push SHIFT  load  eqz  store
+      push 0  return
+    end
+    get rx  get kw  push 17  mul  push 2  div  ge
+    if
+      push 8  return
+    end
+    get rx  get kw  push 3  mul  push 2  div  sub  get kw  div  set c
+    push 2  call row_str  set s
+    get c  get s  call slen  ge
+    if
+      push -1  return
+    end
+    get s  get c  add  load8  call ch_of  set c
+    push SHIFT  push 0  store
+    get c  return
+  end
+  get rx  get kw  push 3  mul  push 2  div  lt
+  if
+    push PAGE  push PAGE  load  eqz  store
+    push SHIFT  push 0  store
+    push 0  return
+  end
+  get rx  get kw  push 7  mul  lt
+  if
+    push 32  return
+  end
+  get rx  get kw  push 17  mul  push 2  div  lt
+  if
+    push 13  return
+  end
+  push -2
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 14 16 24                         
+// bg_top: 12 18 40                     
+// bg_bot: 26 48 98                     
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// picture: angel                       
+// band: 8                              
+// height: 40                           
+// key_color: 52 58 80                  
+// btn_radius: 6                        
+// gap: 4                               
+// inset_rows: 4                        

@@ -1,0 +1,146 @@
+// cas9: 1
+// name: pointer
+// version: 1
+// category: service
+// description: the shape of the mouse pointer
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// unload: no
+// public: pointer_shape
+// host:
+// extern i32 button_touch()
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 host_pointer(i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+//
+// The data block "shape" is the pointer, one row of text per row of
+// pixels: # is white, . is black, anything else lets the screen show
+// through. The top-left corner is the point that clicks. Edit the rows
+// to change the pointer (up to 24 wide and 32 tall).
+//
+// The kernel draws the pointer; it asks for the shape by function name:
+//   pointer_shape(dst, max)   the block's text at dst (at most max
+//                             bytes); returns its length
+// It asks at boot and again whenever the pointer's source changes (a
+// mouse, a touch: host_pointer(4) is 1 or 2). On touch there is nothing
+// to point with, so the shape given is blank (a space: the screen shows
+// through) and the pointer is gone until the mouse moves again.
+// Footer keys (parameters):
+//   hide_on_touch: 1   blank on touch (0: the pointer stays)
+//   show: 1            0: never shown, mouse or not
+
+string SELF "pointer"
+string BLOCK "shape"
+
+string K_SHOW "show"
+string K_HIDE_TOUCH "hide_on_touch"
+
+export func pointer_shape -> i32
+  param dst
+  param max
+  local hide
+  push SELF  push K_SHOW  push 1  call host_cas10_get  eqz  set hide
+  push SELF  push K_HIDE_TOUCH  push 1  call host_cas10_get
+  call button_touch  and
+  if
+    push 1  set hide
+  end
+  get hide  get max  push 1  ge  and
+  if
+    // blank: one space, the screen shows through
+    get dst  push 32  store8
+    push 1  return
+  end
+  push SELF  push BLOCK  get dst  get max  call host_data_read
+end
+
+// data shape
+//|.
+//|..
+//|.#.
+//|.##.
+//|.###.
+//|.####.
+//|.#####.
+//|.######.
+//|.#######.
+//|.########.
+//|.#########.
+//|.######.....
+//|.###.##.
+//|.##. .##.
+//|.#.  .##.
+//|..    .##.
+//|      .##.
+//|       ..
+// end shape
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: shape                          
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// show: 1                              
+// hide_on_touch: 1                     

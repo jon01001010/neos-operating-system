@@ -1,0 +1,17 @@
+{
+  "name": "factorial-with-broken-nbasm-should-fail",
+  "description": "Negative test: PASSES when the broken nbasm correctly fails to produce 720. Confirms the test runner can detect failures.",
+  "pipeline": [
+    "node cpu_asm.js --module=cpu_mem examples-module-cpu/factorial.asm > $WORK/cpu_mem.nb",
+    "cp examples-module-cpu/cpu_regs.nb examples-module-cpu/cpu_alu.nb examples-module-cpu/cpu_fetch.nb examples-module-cpu/cpu_exec.nb examples-module-cpu/cpu_stack.nb examples-module-cpu/cpu_flags.nb examples-module-cpu/cpu_trace.nb examples-module-cpu/cpu_breakpoint.nb examples-module-cpu/cpu_step.nb examples-module-cpu/cpu_debug.nb examples-module-cpu/cpu_ctl.nb examples-module-cpu/cpu_zzz_demo.nb $WORK/",
+    "for m in cpu_regs cpu_alu cpu_fetch cpu_exec cpu_stack cpu_flags cpu_trace cpu_breakpoint cpu_step cpu_debug cpu_ctl cpu_zzz_demo cpu_mem; do node nbasm_broken.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/cpu_alu.json $WORK/cpu_breakpoint.json $WORK/cpu_ctl.json $WORK/cpu_debug.json $WORK/cpu_exec.json $WORK/cpu_fetch.json $WORK/cpu_flags.json $WORK/cpu_mem.json $WORK/cpu_regs.json $WORK/cpu_stack.json $WORK/cpu_step.json $WORK/cpu_trace.json $WORK/cpu_zzz_demo.json",
+  "expect_lines": [
+    56576,
+    720,
+    56577,
+    0
+  ],
+  "invert": true
+}

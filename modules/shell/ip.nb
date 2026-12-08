@@ -1,0 +1,246 @@
+// cas9: 1
+// name: ip
+// version: 1
+// category: service
+// description: the IP network over wifi: lwIP in the kernel, frames carried between it and the wifi chip, DHCP for an address
+// format: nb
+// decoder: kernel
+// memory: 1
+// budget: 2000000000
+// init:
+// public: ip_start ip_pump ip_state ip_text
+// host:
+// extern i32 wl_state()
+// extern i32 wl_mac(out, i32)
+// extern i32 wl_send(buf, i32)
+// extern i32 wl_recv(out, i32)
+// extern i32 host_net_up(i32)
+// extern i32 host_net_input(i32, i32)
+// extern i32 host_net_output(i32, i32)
+// extern i32 host_net_poll()
+// extern i32 host_net_ip(i32)
+// extern i32 host_time_ms()
+// extern void term_print(buf, i32)
+//
+// lwIP (the IP stack: ARP, IPv4, DHCP, DNS, TCP) runs in the kernel and
+// never calls the wifi module: this module carries the frames, wl_recv
+// -> host_net_input and host_net_output -> wl_send, and runs lwIP's
+// timers (ip_pump). Nothing runs on its own yet: frames move while
+// something pumps (ip_start, and a module waiting on TCP).
+//   ip_start()      after the wifi joined: the interface up, DHCP;
+//                    waits up to 15 s and prints the address: 1 or 0
+//   ip_pump(ms)     move frames for ms milliseconds: 1 if there is an address
+//   ip_state()      1 if there is an address
+// Modules use TCP with the kernel's host_tcp_open/state/write/read/close,
+// calling ip_pump while they wait.
+
+const S_UP 8
+const MAC 64
+const LINE 256
+const NUMB 512
+const FR 1024
+
+string M_NOWIFI "ip: the wifi is not connected (join a network first)"
+string M_NOADDR "ip: no address from DHCP yet"
+string M_ADDR "ip: address "
+string M_GW "  gateway "
+
+func say
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get s  get n  call term_print
+end
+
+// ip (first octet lowest) as dotted text at LINE+off: the new end
+func dotted -> i32
+  param ip
+  param off
+  local i
+  local v
+  local d
+  block loop
+    get i  push 4  ge  branch 1
+    get ip  get i  push 8  mul  shr_u  push 255  and  set v
+    get v  push 100  ge
+    if
+      push LINE  get off  add  get v  push 100  div_u  push 48  add  store8
+      get off  push 1  add  set off
+    end
+    get v  push 10  ge
+    if
+      push LINE  get off  add  get v  push 10  div_u  push 10  rem_u  push 48  add  store8
+      get off  push 1  add  set off
+    end
+    push LINE  get off  add  get v  push 10  rem_u  push 48  add  store8
+    get off  push 1  add  set off
+    get i  push 3  lt
+    if
+      push LINE  get off  add  push 46  store8
+      get off  push 1  add  set off
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get off
+end
+
+func cpy -> i32
+  param s
+  param off
+  block loop
+    get s  load8  eqz  branch 1
+    push LINE  get off  add  get s  load8  store8
+    get off  push 1  add  set off
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get off
+end
+
+export func ip_pump -> i32
+  param ms
+  local t
+  local n
+  call host_time_ms  set t
+  block loop
+    push FR  push 1600  call wl_recv  set n
+    get n  push 0  gt
+    if
+      push FR  get n  call host_net_input  drop
+    end
+    block loop
+      push FR  push 1600  call host_net_output  set n
+      get n  push 0  le  branch 1
+      push FR  get n  call wl_send  drop
+      jump 0
+    end end
+    call host_net_poll  drop
+    call host_time_ms  get t  sub  get ms  ge  branch 1
+    jump 0
+  end end
+  call host_net_poll  set n
+  push S_UP  get n  store
+  get n
+end
+
+// the address as text (192.168.1.5) into out: its length, 0 if none
+export func ip_text -> i32
+  param out
+  param max
+  local n
+  push S_UP  load  eqz
+  if
+    push 0  return
+  end
+  push 0  call host_net_ip  push 0  call dotted  set n
+  get n  get max  gt
+  if
+    get max  set n
+  end
+  push 0  set max
+  block loop
+    get max  get n  ge  branch 1
+    get out  get max  add  push LINE  get max  add  load8  store8
+    get max  push 1  add  set max
+    jump 0
+  end end
+  get n
+end
+
+export func ip_state -> i32
+  push S_UP  load
+end
+
+export func ip_start -> i32
+  local n
+  call wl_state  push 3  ne
+  if
+    push M_NOWIFI  call say
+    push 0  return
+  end
+  push MAC  push 6  call wl_mac  drop
+  push MAC  call host_net_up  drop
+  push 15000  call ip_pump  set n
+  get n  eqz
+  if
+    push M_NOADDR  call say
+    push 0  return
+  end
+  push M_ADDR  push 0  call cpy  set n
+  push 0  call host_net_ip  get n  call dotted  set n
+  push M_GW  get n  call cpy  set n
+  push 1  call host_net_ip  get n  call dotted  set n
+  push LINE  get n  call term_print
+  push 1
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

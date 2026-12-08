@@ -1,0 +1,535 @@
+// name: cpu_exec
+// version: 2
+// category: cpu
+// description: instruction decode + execute for the module-CPU
+// public: cpu_exec_step
+// memory: 1
+// requires:
+// init:
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose instruction decode + execute for the module-CPU
+//
+// extern i32  cpu_fetch_next()
+// extern i32  cpu_fetch_next16()
+// extern i32  cpu_fetch_pc()
+// extern void cpu_fetch_set_pc(i32)
+// extern i32  cpu_regs_get(i32)
+// extern void cpu_regs_set(i32, i32)
+// extern i32  cpu_alu_add(i32, i32)
+// extern i32  cpu_alu_sub(i32, i32)
+// extern i32  cpu_alu_mul(i32, i32)
+// extern i32  cpu_alu_div(i32, i32)
+// extern i32  cpu_alu_mod(i32, i32)
+// extern i32  cpu_alu_and(i32, i32)
+// extern i32  cpu_alu_or(i32, i32)
+// extern i32  cpu_alu_xor(i32, i32)
+// extern i32  cpu_alu_shl(i32, i32)
+// extern i32  cpu_alu_shr(i32, i32)
+// extern void cpu_stack_push(i32)
+// extern i32  cpu_stack_pop()
+// extern void cpu_flags_set_zn(i32)
+// extern void cpu_flags_set_zncv(i32, i32, i32)
+// extern i32  cpu_flags_z()
+// extern i32  cpu_flags_n()
+// extern i32  cpu_flags_c()
+// extern void cpu_trace_record(i32, i32)
+// extern i32  cpu_bp_check(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_exec — instruction decode + execute, full ISA
+// ══════════════════════════════════════════════════════════════════════
+//
+// ISA summary:
+//   0x0       HALT             1 byte
+//   0x1|r     LDI r, imm8      2 bytes
+//   0x2|r     MOV r, rs        2 bytes  (next: rs)
+//   0x3|r     ADD r, rs        2 bytes
+//   0x4|r     SUB r, rs        2 bytes
+//   0x5|r     PRT r            1 byte
+//   0x6       JMP imm16        3 bytes  (next: lo, hi)
+//   0x7|r     JNZ r, imm16     3 bytes
+//   0x80      CALL imm16       3 bytes
+//   0x90      RET              1 byte
+//   0xA|r     PUSH r           1 byte
+//   0xB|r     POP r            1 byte
+//   0xC|r     ALU2 r, rs, sub  3 bytes  (sub: 0=MUL 1=DIV 2=MOD 3=AND 4=OR 5=XOR 6=SHL 7=SHR)
+//   0xD|r     CMP r, rs        2 bytes  (sets ZNCV)
+//   0xE0      Jcc imm16        4 bytes  (cc: 0=EQ 1=NE 2=LT 3=GT 4=LE 5=GE)
+//   0xF|r     MEM r, addr, sub 4 bytes  (sub: 0=LOAD 1=STORE)
+
+export func cpu_exec_step -> i32
+  local op
+  local reg
+  local opcode
+  local imm
+  local rs
+  local v
+  local v2
+  local sub
+  local cc
+  local addr
+  local a
+  local b
+  local cur_pc
+
+  // Capture PC BEFORE fetching, so we have the instruction's address.
+  call cpu_fetch_pc
+  set cur_pc
+
+  // Breakpoint check: if pc matches an active breakpoint, halt
+  // without advancing. Run can be resumed by clearing the bp and
+  // calling cpu_exec_step again.
+  get cur_pc
+  call cpu_bp_check
+  if
+    push 0
+    return
+  end
+
+  // op = cpu_fetch_next()
+  call cpu_fetch_next
+  set op
+
+  // Record (pc, op) in the trace ring buffer. cpu_trace_record is a
+  // no-op when tracing is disabled, so this is cheap.
+  get cur_pc
+  get op
+  call cpu_trace_record
+
+  // opcode = (op >> 4) & 0xF
+  get op
+  push 4
+  shr
+  push 0xF
+  and
+  set opcode
+
+  // reg = op & 0xF
+  get op
+  push 0xF
+  and
+  set reg
+
+  // ─── 0x0 HALT ───────────────────────────────────────────────────
+  get opcode
+  eqz
+  if
+    push 0
+    return
+  end
+
+  // ─── 0x1 LDI r, imm8 ───────────────────────────────────────────
+  get opcode
+  push 0x1
+  eq
+  if
+    call cpu_fetch_next
+    set imm
+    get reg
+    get imm
+    call cpu_regs_set
+    push 1
+    return
+  end
+
+  // ─── 0x2 MOV r, rs ─────────────────────────────────────────────
+  get opcode
+  push 0x2
+  eq
+  if
+    call cpu_fetch_next
+    set rs
+    get rs
+    call cpu_regs_get
+    set v
+    get reg
+    get v
+    call cpu_regs_set
+    push 1
+    return
+  end
+
+  // ─── 0x3 ADD r, rs ─────────────────────────────────────────────
+  get opcode
+  push 0x3
+  eq
+  if
+    call cpu_fetch_next
+    set rs
+    get reg
+    call cpu_regs_get
+    get rs
+    call cpu_regs_get
+    call cpu_alu_add
+    set v
+    get reg
+    get v
+    call cpu_regs_set
+    push 1
+    return
+  end
+
+  // ─── 0x4 SUB r, rs ─────────────────────────────────────────────
+  get opcode
+  push 0x4
+  eq
+  if
+    call cpu_fetch_next
+    set rs
+    get reg
+    call cpu_regs_get
+    get rs
+    call cpu_regs_get
+    call cpu_alu_sub
+    set v
+    get reg
+    get v
+    call cpu_regs_set
+    push 1
+    return
+  end
+
+  // ─── 0x5 PRT r ─────────────────────────────────────────────────
+  get opcode
+  push 0x5
+  eq
+  if
+    get reg
+    call cpu_regs_get
+    call host_print
+    push 1
+    return
+  end
+
+  // ─── 0x6 JMP imm16 ─────────────────────────────────────────────
+  get opcode
+  push 0x6
+  eq
+  if
+    call cpu_fetch_next16
+    set imm
+    get imm
+    call cpu_fetch_set_pc
+    push 1
+    return
+  end
+
+  // ─── 0x7 JNZ r, imm16 ──────────────────────────────────────────
+  get opcode
+  push 0x7
+  eq
+  if
+    call cpu_fetch_next16
+    set imm
+    get reg
+    call cpu_regs_get
+    set v
+    get v
+    eqz
+    if
+    else
+      get imm
+      call cpu_fetch_set_pc
+    end
+    push 1
+    return
+  end
+
+  // ─── 0x8 CALL imm16 ────────────────────────────────────────────
+  // Push current PC (after fetching the imm16), then jump.
+  get opcode
+  push 0x8
+  eq
+  if
+    call cpu_fetch_next16
+    set imm
+    // push return address = current PC
+    call cpu_fetch_pc
+    call cpu_stack_push
+    // jump to imm
+    get imm
+    call cpu_fetch_set_pc
+    push 1
+    return
+  end
+
+  // ─── 0x9 RET ───────────────────────────────────────────────────
+  get opcode
+  push 0x9
+  eq
+  if
+    call cpu_stack_pop
+    set imm
+    get imm
+    call cpu_fetch_set_pc
+    push 1
+    return
+  end
+
+  // ─── 0xA PUSH r ────────────────────────────────────────────────
+  get opcode
+  push 0xA
+  eq
+  if
+    get reg
+    call cpu_regs_get
+    call cpu_stack_push
+    push 1
+    return
+  end
+
+  // ─── 0xB POP r ─────────────────────────────────────────────────
+  get opcode
+  push 0xB
+  eq
+  if
+    call cpu_stack_pop
+    set v
+    get reg
+    get v
+    call cpu_regs_set
+    push 1
+    return
+  end
+
+  // ─── 0xC ALU2 r, rs, sub ───────────────────────────────────────
+  get opcode
+  push 0xC
+  eq
+  if
+    call cpu_fetch_next
+    set rs
+    call cpu_fetch_next
+    set sub
+    // a = regs[r], b = regs[rs]
+    get reg
+    call cpu_regs_get
+    set a
+    get rs
+    call cpu_regs_get
+    set b
+    // dispatch by sub
+    get sub
+    eqz
+    if
+      get a
+      get b
+      call cpu_alu_mul
+      set v
+    else
+      get sub
+      push 1
+      eq
+      if
+        get a
+        get b
+        call cpu_alu_div
+        set v
+      else
+        get sub
+        push 2
+        eq
+        if
+          get a
+          get b
+          call cpu_alu_mod
+          set v
+        else
+          get sub
+          push 3
+          eq
+          if
+            get a
+            get b
+            call cpu_alu_and
+            set v
+          else
+            get sub
+            push 4
+            eq
+            if
+              get a
+              get b
+              call cpu_alu_or
+              set v
+            else
+              get sub
+              push 5
+              eq
+              if
+                get a
+                get b
+                call cpu_alu_xor
+                set v
+              else
+                get sub
+                push 6
+                eq
+                if
+                  get a
+                  get b
+                  call cpu_alu_shl
+                  set v
+                else
+                  // default: SHR
+                  get a
+                  get b
+                  call cpu_alu_shr
+                  set v
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    // regs[reg] = v
+    get reg
+    get v
+    call cpu_regs_set
+    push 1
+    return
+  end
+
+  // ─── 0xD CMP r, rs — sets flags ────────────────────────────────
+  get opcode
+  push 0xD
+  eq
+  if
+    call cpu_fetch_next
+    set rs
+    get reg
+    call cpu_regs_get
+    set a
+    get rs
+    call cpu_regs_get
+    set b
+    // result = a - b
+    get a
+    get b
+    sub
+    set v
+    get a
+    get b
+    get v
+    call cpu_flags_set_zncv
+    push 1
+    return
+  end
+
+  // ─── 0xE Jcc imm16 ─────────────────────────────────────────────
+  get opcode
+  push 0xE
+  eq
+  if
+    call cpu_fetch_next
+    set cc
+    call cpu_fetch_next16
+    set imm
+    // Determine whether condition is true
+    // cc: 0=EQ(Z=1) 1=NE(Z=0) 2=LT(N=1) 3=GT(Z=0&N=0) 4=LE(Z=1|N=1) 5=GE(N=0)
+    push 0
+    set v2          // v2 = "should jump"
+    get cc
+    eqz
+    if
+      call cpu_flags_z
+      set v2
+    else
+      get cc
+      push 1
+      eq
+      if
+        call cpu_flags_z
+        eqz
+        set v2
+      else
+        get cc
+        push 2
+        eq
+        if
+          call cpu_flags_n
+          set v2
+        else
+          get cc
+          push 3
+          eq
+          if
+            call cpu_flags_z
+            eqz
+            call cpu_flags_n
+            eqz
+            and
+            set v2
+          else
+            get cc
+            push 4
+            eq
+            if
+              call cpu_flags_z
+              call cpu_flags_n
+              or
+              set v2
+            else
+              get cc
+              push 5
+              eq
+              if
+                call cpu_flags_n
+                eqz
+                set v2
+              end
+            end
+          end
+        end
+      end
+    end
+    get v2
+    eqz
+    if
+    else
+      get imm
+      call cpu_fetch_set_pc
+    end
+    push 1
+    return
+  end
+
+  // ─── 0xF MEM r, addr, sub ──────────────────────────────────────
+  get opcode
+  push 0xF
+  eq
+  if
+    call cpu_fetch_next
+    set sub
+    call cpu_fetch_next16
+    set addr
+    get sub
+    eqz
+    if
+      // LOAD: regs[r] = mem[addr]
+      get addr
+      load
+      set v
+      get reg
+      get v
+      call cpu_regs_set
+    else
+      // STORE: mem[addr] = regs[r]
+      get addr
+      get reg
+      call cpu_regs_get
+      store
+    end
+    push 1
+    return
+  end
+
+  // Unknown opcode — halt defensively
+  push 0
+end

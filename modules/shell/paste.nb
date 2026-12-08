@@ -1,0 +1,718 @@
+// cas9: 1
+// name: paste
+// version: 1
+// category: app
+// description: text from a phone: open it, scan its QR code (or open the address it shows) on a phone on the same wifi, paste, then Copy (the keyboard's paste key types it) or Send to chat
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// tick: paste_tick
+// click: paste_click
+// public: paste_tick paste_click paste_char paste_len paste_draw_line
+// host:
+// extern i32 net_listen(i32)
+// extern i32 net_accept(i32)
+// extern i32 net_read(i32, out, i32)
+// extern i32 net_write(i32, buf, i32)
+// extern i32 net_close(i32)
+// extern i32 net_addr(out, i32)
+// extern i32 host_random()
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_time_ms()
+// extern i32 host_providers(i32)
+// extern i32 power_hold(i32)
+// extern i32 http_head_end(buf, i32)
+// extern i32 http_head_num(buf, i32, str)
+// extern i32 http_target(buf, i32, out, i32)
+// extern i32 http_reply(i32, str, i32, out, i32)
+// extern i32 qr_make(str)
+// extern i32 qr_draw(i32, i32, i32, i32)
+// extern i32 desktop_open(str)
+// extern void chat_say(buf, i32)
+//
+// (The person, 2026-12-01, after typing the API key on the watch: "thats
+// impossible need a copy paste option".) The watch has nothing to copy
+// from; a phone does. Open this window and the watch serves one small
+// page on its own address (port 80, footer `port`):
+//     http://192.168.1.50/K7M2QX
+// Open that on a phone on the same wifi, paste into the box, Send. The
+// text is held here (this module's memory only, never written to the
+// card: it may be a key), and the keyboard's `paste` key (on its 123
+// page) types it into whatever window takes text: chat's [ Key ], wifi's
+// password, notes. [ Clear ] forgets it; a restart forgets it too.
+//
+// Safety (the threat model: attacks through software over the network):
+// - It listens only while this window is open and shown (espnet's
+//   listener closes itself when nobody asks for 5 s). One connection at
+//   a time; one that says nothing for 3 s is dropped for the next.
+// - The page is only at the random path: 6 characters from 32 (30 bits,
+//   the hardware RNG), new each time the window opens. Anything else
+//   gets "not here". The path stays while the window is open (the
+//   phone sends again and again); [ New code ] or opening again changes it.
+// - Plain HTTP on the local wifi (WPA2 encrypts the air between the
+//   phone and the router). Nothing is sent back but a short page.
+// ONE DOOR FOR TEXT (2026-12-05, the person: "a qr creator for the
+// direct connection. A sort of p2p"): the window shows the address as a
+// QR code too (qr.nb, drawn in the window's text as a drawn line:
+// winedit calls paste_draw_line; footer qr_rows, its height in text
+// rows), so the phone's camera opens it; phone and watch talk directly
+// over the local wifi, no server between. The page has two buttons:
+// [ Copy ] keeps the text here (the paste key), [ Send to chat ] keeps
+// it and sends it to the agent as a line typed in chat (chat_say; chat
+// is opened). The Pi (or anything) can post to the same page.
+// The HTTP (the request's head, its Content-Length and target, the
+// reply's head) is http.nb's, as every module's; the page is this one's.
+
+const S_PH 8
+const S_LH 12
+const S_C 16
+const S_HAVE 20
+const S_DUE 24
+const S_CLIPN 28
+const S_HDR 32
+// buffers (below 40960: the string constants start there)
+const CODEB 64
+const ADDRB 96
+const STAT 128
+const REQ 4096
+const REQ_MAX 8000
+const CLIP 12288
+const CLIP_MAX 4000
+const OUT 16384
+const SCR 24576
+const TGT 192
+// the page's address as text (the QR code's text), 0 if none yet
+const URLB 2048
+
+const PH_START 0
+const PH_WAIT 1
+const PH_READ 2
+const WAIT_MS 3000
+
+string SELF "paste"
+string BLOCK "~screen"
+string K_PORT "port"
+string ALPHA "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+string F_LISTEN "net_listen"
+string F_HOLD "power_hold"
+string C_HTML "text/html; charset=utf-8"
+string C_TEXT "text/plain"
+string H_CLEN "content-length"
+string F_QR "qr_make"
+string F_CHAT "chat_say"
+string F_OPEN "desktop_open"
+string CHAT "chat"
+string K_QR "qr_rows"
+string B_NO "not here"
+string P_TOP "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>NEos paste</title><body style='font:18px sans-serif;margin:16px'>"
+string P_FORM "<p>Paste or type here.</p><form method=post action='?copy' enctype=text/plain><textarea name=t rows=8 style='width:100%;font:16px monospace' autofocus></textarea><p><button style='font:20px sans-serif;padding:10px 24px'>Copy</button> <button formaction='?chat' style='font:20px sans-serif;padding:10px 24px'>Send to chat</button></p><p>Copy: the watch keeps it for its paste key. Send to chat: the agent gets it.</p></form>"
+string P_GOT1 "<p>The watch has it: "
+string P_GOT2 " characters. On the watch: the keyboard's 123 page, paste.</p>"
+string P_CHAT1 "<p>Sent to chat: "
+string P_CHAT2 " characters. The answer is on the watch.</p>"
+string P_NOCHAT "<p>No chat here; the watch keeps the text for its paste key.</p>"
+string T_TITLE "Paste from a phone"
+string T_OPEN "On a phone on the same wifi, scan or open:"
+string T_HTTP "http://"
+string T_NOADDR "(no wifi address yet: join wifi first)"
+string T_HELD "Held: "
+string T_CHARS " characters, starting "
+string T_NONE "Nothing held yet."
+string T_USE "Then on the keyboard's 123 page: paste."
+string T_BTNS "[ Clear ]  [ New code ]"
+string M_WAIT "Waiting for the phone."
+string M_GOT "Got it from the phone."
+string M_CHAT "Sent to chat."
+string M_CANNOT "This device cannot listen (no espnet)."
+string M_NOLISTEN "Could not listen (port taken?)."
+string M_CLEARED "Cleared."
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// copy the string s to d, 0 at the end: its length
+func scpy -> i32
+  param d
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get d  get n  add  get s  get n  add  load8  store8
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get d  get n  add  push 0  store8
+  get n
+end
+
+// v in decimal at d: its length
+func putnum -> i32
+  param d
+  param v
+  local n
+  local t
+  get v  push 10  ge
+  if
+    get d  get v  push 10  div  call putnum  set n
+  end
+  get d  get n  add  get v  push 10  mod  push 48  add  store8
+  get n  push 1  add
+end
+
+func status
+  param s
+  push STAT  get s  call scpy  drop
+end
+
+func lower -> i32
+  param c
+  get c  push 65  ge  get c  push 90  le  and
+  if
+    get c  push 32  add  return
+  end
+  get c
+end
+
+func new_code
+  local i
+  local r
+  // one 32-bit draw, 5 bits a character (as receive.nb does)
+  call host_random  set r
+  block loop
+    get i  push 6  ge  branch 1
+    push CODEB  get i  add  push ALPHA  get r  push 31  and  add  load8  store8
+    get r  push 5  shr_u  set r
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push CODEB  push 6  add  push 0  store8
+end
+
+func say_all
+  param s
+  push S_C  load  get s  get s  call slen  call net_write  drop
+end
+
+// a reply's head (http.nb writes it): status, the page's type, its length
+func reply
+  param st
+  param ctype
+  param len
+  local n
+  get st  get ctype  get len  push SCR  push 512  call http_reply  set n
+  push S_C  load  push SCR  get n  call net_write  drop
+end
+
+func finish
+  push S_C  load  call net_close  drop
+  push S_PH  push PH_WAIT  store
+end
+
+// where the request's head ends in REQ (its blank line), 0 if it has
+// not all come (http.nb reads it; the bridge carries 4 KB)
+func hdr_end -> i32
+  push REQ  push S_HAVE  load  push 4096  call imin  call http_head_end
+end
+
+// the request names this window's path: "/CODE", then nothing or ?
+func path_ok -> i32
+  param he
+  local i
+  local c
+  push REQ  get he  push TGT  push 64  call http_target  drop
+  push TGT  load8  push 47  ne
+  if
+    push 0  return
+  end
+  block loop
+    get i  push 6  ge  branch 1
+    push TGT  get i  add  push 1  add  load8  call lower
+    push CODEB  get i  add  load8  call lower  ne
+    if
+      push 0  return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push TGT  push 7  add  load8  set c
+  get c  eqz  get c  push 63  eq  or
+end
+
+// the body (text/plain: "t=" then the text, CRLF at the end) into CLIP:
+// "\r\n" becomes "\n", blanks at both ends dropped
+func take
+  param b
+  param n
+  local i
+  local k
+  local c
+  get n  push 2  ge
+  if
+    push REQ  get b  add  load8  push 116  eq
+    push REQ  get b  add  push 1  add  load8  push 61  eq  and
+    if
+      get b  push 2  add  set b
+      get n  push 2  sub  set n
+    end
+  end
+  block loop
+    get i  get n  ge  branch 1
+    get k  push CLIP_MAX  ge  branch 1
+    push REQ  get b  add  get i  add  load8  set c
+    get c  push 13  ne
+    if
+      push CLIP  get k  add  get c  store8
+      get k  push 1  add  set k
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  // blanks at the end
+  block loop
+    get k  eqz  branch 1
+    push CLIP  get k  add  push 1  sub  load8  push 32  gt  branch 1
+    get k  push 1  sub  set k
+    jump 0
+  end end
+  // blanks at the start
+  push 0  set i
+  block loop
+    get i  get k  ge  branch 1
+    push CLIP  get i  add  load8  push 32  gt  branch 1
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 0  set c
+  block loop
+    get c  get i  add  get k  ge  branch 1
+    push CLIP  get c  add  push CLIP  get c  add  get i  add  load8  store8
+    get c  push 1  add  set c
+    jump 0
+  end end
+  push S_CLIPN  get k  get i  sub  store
+end
+
+// one whole request: answer it
+func answer
+  param he
+  local len
+  local p
+  local chat
+  push REQ  load8  push 80  eq
+  if
+    get he  call path_ok  eqz
+    if
+      push 404  push C_TEXT  push B_NO_len  call reply
+      push B_NO  call say_all
+      call finish
+      return
+    end
+    push REQ  get he  push H_CLEN  call http_head_num  push 0  call imax  set len
+    push S_HAVE  load  get he  get len  add  lt
+    push S_HAVE  load  push REQ_MAX  lt  and
+    if
+      return
+    end
+    get he  push S_HAVE  load  get he  sub  get len  call imin  call take
+    // /CODE?chat: [ Send to chat ] (/CODE?copy: [ Copy ])
+    push TGT  push 7  add  load8  push 63  eq
+    push TGT  push 8  add  load8  push 99  eq  and
+    push TGT  push 9  add  load8  push 104  eq  and  set chat
+    push OUT  push P_TOP  call scpy  set p
+    get chat
+    if
+      push F_CHAT  call host_providers
+      if
+        push F_OPEN  call host_providers
+        if
+          push CHAT  call desktop_open  drop
+        end
+        push CLIP  push S_CLIPN  load  call chat_say
+        push OUT  get p  add  push P_CHAT1  call scpy  get p  add  set p
+        push OUT  get p  add  push S_CLIPN  load  call putnum  get p  add  set p
+        push OUT  get p  add  push P_CHAT2  call scpy  get p  add  set p
+      else
+        push 0  set chat
+        push OUT  get p  add  push P_NOCHAT  call scpy  get p  add  set p
+      end
+    else
+      push OUT  get p  add  push P_GOT1  call scpy  get p  add  set p
+      push OUT  get p  add  push S_CLIPN  load  call putnum  get p  add  set p
+      push OUT  get p  add  push P_GOT2  call scpy  get p  add  set p
+    end
+    // the form again under it: the next text goes the same way (the
+    // address stays while the window is open; [ New code ] changes it)
+    push OUT  get p  add  push P_FORM  call scpy  get p  add  set p
+    push 200  push C_HTML  get p  call reply
+    push OUT  call say_all
+    call finish
+    push M_GOT  call status
+    get chat
+    if
+      push M_CHAT  call status
+    end
+    return
+  end
+  get he  call path_ok
+  if
+    push 200  push C_HTML  push P_TOP_len  push P_FORM_len  add  call reply
+    push P_TOP  call say_all
+    push P_FORM  call say_all
+  else
+    push 404  push C_TEXT  push B_NO_len  call reply
+    push B_NO  call say_all
+  end
+  call finish
+end
+
+func imax -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get a  return
+  end
+  get b
+end
+
+func imin -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get a  return
+  end
+  get b
+end
+
+func pump
+  local i
+  local k
+  local he
+  block loop
+    get i  push 8  ge  branch 1
+    push 0  set k
+    push REQ_MAX  push S_HAVE  load  sub  push 0  gt
+    if
+      push S_C  load  push REQ  push S_HAVE  load  add  push REQ_MAX  push S_HAVE  load  sub  call net_read  set k
+    end
+    get k  push 0  lt
+    if
+      call finish
+      return
+    end
+    get k  eqz  branch 1
+    push S_HAVE  push S_HAVE  load  get k  add  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+  call hdr_end  set he
+  get he
+  if
+    get he  call answer
+    return
+  end
+  push S_HAVE  load  push REQ_MAX  ge
+  call host_time_ms  push S_DUE  load  sub  push 0  gt  or
+  if
+    call finish
+  end
+end
+
+func accept
+  local c
+  push S_LH  load  call net_accept  set c
+  get c  push -2  eq
+  if
+    push S_PH  push PH_START  store
+    return
+  end
+  get c  push 0  lt
+  if
+    return
+  end
+  push S_C  get c  store
+  push S_HAVE  push 0  store
+  push S_DUE  call host_time_ms  push WAIT_MS  add  store
+  push S_PH  push PH_READ  store
+end
+
+func listen
+  local h
+  push F_LISTEN  call host_providers  eqz
+  if
+    push M_CANNOT  call status
+    return
+  end
+  push SELF  push K_PORT  push 80  call host_cas10_get  call net_listen  set h
+  get h  push 0  le
+  if
+    push M_NOLISTEN  call status
+    return
+  end
+  push S_LH  get h  store
+  push S_PH  push PH_WAIT  store
+  push STAT  load8  eqz
+  if
+    push M_WAIT  call status
+  end
+end
+
+// the page's address in URLB ("" without a wifi address)
+func make_url
+  local n
+  local i
+  push URLB  push 0  store8
+  push ADDRB  push 20  call net_addr  set n
+  get n  push 0  gt
+  if
+    push ADDRB  get n  add  push 0  store8
+    push URLB  push T_HTTP  call scpy  set i
+    push URLB  get i  add  push ADDRB  call scpy  get i  add  set i
+    push SELF  push K_PORT  push 80  call host_cas10_get  set n
+    get n  push 80  ne
+    if
+      push URLB  get i  add  push 58  store8
+      push URLB  get i  add  push 1  add  get n  call putnum  get i  add  push 1  add  set i
+    end
+    push URLB  get i  add  push 47  store8
+    push URLB  get i  add  push 1  add  push CODEB  call scpy  drop
+  end
+end
+
+func show
+  local p
+  local n
+  local i
+  push OUT  push T_BTNS  call scpy  set p
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  call make_url
+  // the QR code of it first (what the phone scans): a drawn line (byte
+  // 2, its rows), paste_draw_line
+  push URLB  load8  push 0  ne  push F_QR  call host_providers  push 0  ne  and
+  if
+    push OUT  get p  add  push 2  store8
+    get p  push 1  add  set p
+    push OUT  get p  add  push SELF  push K_QR  push 9  call host_cas10_get  push 1  call imax  call putnum  get p  add  set p
+    push OUT  get p  add  push 10  store8
+    get p  push 1  add  set p
+  end
+  push OUT  get p  add  push T_TITLE  call scpy  get p  add  set p
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push OUT  get p  add  push T_OPEN  call scpy  get p  add  set p
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push URLB  load8
+  if
+    push OUT  get p  add  push URLB  call scpy  get p  add  set p
+  else
+    push OUT  get p  add  push T_NOADDR  call scpy  get p  add  set p
+  end
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push OUT  get p  add  push STAT  call scpy  get p  add  set p
+  push OUT  get p  add  push 10  store8
+  get p  push 1  add  set p
+  push S_CLIPN  load
+  if
+    push OUT  get p  add  push T_HELD  call scpy  get p  add  set p
+    push OUT  get p  add  push S_CLIPN  load  call putnum  get p  add  set p
+    push OUT  get p  add  push T_CHARS  call scpy  get p  add  set p
+    // the first 6 characters only (it may be a key)
+    push 0  set i
+    block loop
+      get i  push 6  ge  get i  push S_CLIPN  load  ge  or  branch 1
+      push CLIP  get i  add  load8  set n
+      get n  push 32  lt
+      if
+        push 32  set n
+      end
+      push OUT  get p  add  get n  store8
+      get p  push 1  add  set p
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push OUT  get p  add  push 46  store8
+    push OUT  get p  add  push 1  add  push 46  store8
+    push OUT  get p  add  push 2  add  push 46  store8
+    push OUT  get p  add  push 3  add  push 10  store8
+    get p  push 4  add  set p
+    push OUT  get p  add  push T_USE  call scpy  get p  add  set p
+  else
+    push OUT  get p  add  push T_NONE  call scpy  get p  add  set p
+  end
+  push SELF  push BLOCK  push OUT  get p  call host_data_write  drop
+end
+
+// while the window is shown: the screen stays on, the listener is asked
+// (so it stays), a request is read and answered
+export func paste_tick
+  push F_HOLD  call host_providers
+  if
+    push 10  call power_hold  drop
+  end
+  push CODEB  load8  eqz
+  if
+    call new_code
+  end
+  push S_PH  load  push PH_START  eq
+  if
+    call listen
+  end
+  push S_PH  load  push PH_WAIT  eq
+  if
+    call accept
+  end
+  push S_PH  load  push PH_READ  eq
+  if
+    call pump
+  end
+  call show
+end
+
+func clear
+  local i
+  block loop
+    get i  push CLIP_MAX  ge  branch 1
+    push CLIP  get i  add  push 0  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push S_CLIPN  push 0  store
+end
+
+// the window's drawn line (winedit asks): the QR code of the address
+export func paste_draw_line
+  param x
+  param y
+  param w
+  param h
+  param line
+  push URLB  load8  eqz
+  if
+    return
+  end
+  push F_QR  call host_providers  eqz
+  if
+    return
+  end
+  push URLB  call qr_make  push 0  le
+  if
+    return
+  end
+  get x  get y  get w  get h  call qr_draw  drop
+end
+
+export func paste_click
+  param col
+  param row
+  // the buttons are the first line
+  get row
+  if
+    return
+  end
+  get col  eqz
+  if
+    call clear
+    push M_CLEARED  call status
+  else
+    call new_code
+    push M_WAIT  call status
+  end
+  call show
+end
+
+// what the keyboard's paste key types: the i-th character held, 0 past
+// the end
+export func paste_char -> i32
+  param i
+  get i  push 0  lt  get i  push S_CLIPN  load  ge  or
+  if
+    push 0  return
+  end
+  push CLIP  get i  add  load8
+end
+
+export func paste_len -> i32
+  push S_CLIPN  load
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 120 96 200               
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map: 000007E01C381FF8100813C8100813E8100813C8100810081FF8000000000000
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 250                        
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// port: 80                             
+// qr_rows: 9                           

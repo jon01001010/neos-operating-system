@@ -1,0 +1,178 @@
+// cas9: 1
+// name: epoch
+// version: 1
+// category: library
+// description: date time from millisecond timestamps
+// format: nb
+// decoder: kernel
+// public: epoch_year epoch_month epoch_day epoch_hour epoch_min epoch_sec epoch_dow epoch_from_ms
+// memory: 1
+// init:
+// host:
+export func epoch_from_ms
+  param ms
+  push 0
+  get ms
+  push 1000
+  div
+  store
+end
+export func epoch_sec -> i32
+  param ms
+  get ms
+  push 1000
+  div
+  push 60
+  mod
+end
+export func epoch_min -> i32
+  param ms
+  get ms
+  push 60000
+  div
+  push 60
+  mod
+end
+export func epoch_hour -> i32
+  param ms
+  get ms
+  push 3600000
+  div
+  push 24
+  mod
+end
+export func epoch_dow -> i32
+  param ms
+  get ms
+  push 86400000
+  div
+  push 4
+  add
+  push 7
+  mod
+end
+export func epoch_day -> i32
+  param ms
+  local days
+  local y
+  local m
+  local d
+  local diy
+  get ms
+  push 86400000
+  div
+  set days
+  get days
+  push 365
+  div
+  push 1970
+  add
+  set y
+  get days
+  push 365
+  mod
+  push 1
+  add
+  set d
+  get d
+  push 31
+  gt
+  if
+    get d
+    push 31
+    sub
+    set d
+  end
+  get d
+end
+export func epoch_month -> i32
+  param ms
+  local days
+  get ms
+  push 86400000
+  div
+  set days
+  get days
+  push 365
+  mod
+  push 30
+  div
+  push 1
+  add
+end
+export func epoch_year -> i32
+  param ms
+  get ms
+  push 86400000
+  div
+  push 365
+  div
+  push 1970
+  add
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

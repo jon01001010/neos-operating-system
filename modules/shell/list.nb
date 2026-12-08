@@ -1,0 +1,205 @@
+// cas9: 1
+// name: list
+// version: 1
+// category: service
+// description: a list with a chosen item: which keys move the choice and which take it, one place for every module's lists
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public: list_key list_tap
+// host:
+// extern i32 host_cas10_num(i32, i32, i32, i32)
+//
+// ONE PLACE PER BEHAVIOUR (the person, 2026-12-02: "it is all supposed
+// to be universal"). A list with a chosen item is drawn by winedit: each
+// item a line, written whole (every item, never only the ones that fit),
+// the chosen one `[> label]` (a button row) or a line starting with `>`
+// (footer chosen_line: 1); winedit keeps the chosen one in view through
+// the scroller. What moves the choice and what takes it is here, so the
+// keys are the same in every list and a change is a footer key of this
+// module. The module keeps only its items and which one is chosen.
+//
+//   list_key(sel, n, key) -> what the key does in a list of n items
+//       >= 0  the chosen item now (Up, Down, Home, End, Page Up, Page
+//             Down; the same item for a key that does not move it)
+//       -1    not a list key (the caller's: a letter, Left/Right ...)
+//       -2    Enter: take the chosen item
+//       -3    Esc: back (or close)
+//   list_tap(row, first, n) -> the item a tap or click on line `row`
+//       of the window chose, when the items start at line `first`; -1
+//       if no item is there
+//
+// Parked between uses (park: 1: the watch holds no RAM for it until a
+// key or a paint asks; it keeps nothing between calls).
+//
+// Footer keys:
+//   page   items a Page Up / Page Down moves (8)
+//   wrap   1: Up on the first goes to the last and Down on the last to
+//          the first; 0 (the default) stops there (the wheel and a held
+//          key do not run round)
+
+string SELF "list"
+string K_PAGE "page"
+string K_WRAP "wrap"
+
+export func list_key -> i32
+  param sel
+  param n
+  param k
+  local s
+  local w
+  get k  push 13  eq  get k  push 10  eq  or
+  if
+    push -2  return
+  end
+  get k  push 27  eq
+  if
+    push -3  return
+  end
+  get n  push 1  lt
+  if
+    get k  push 1  eq  get k  push 2  eq  or  get k  push 255  gt  get k  push 260  lt  and  or
+    if
+      push 0  return
+    end
+    push -1  return
+  end
+  get sel  set s
+  get k  push 1  eq
+  if
+    get s  push 1  sub  set s
+  else
+  get k  push 2  eq
+  if
+    get s  push 1  add  set s
+  else
+  get k  push 256  eq
+  if
+    push 0  set s
+  else
+  get k  push 257  eq
+  if
+    get n  push 1  sub  set s
+  else
+  get k  push 258  eq
+  if
+    get s  push SELF  push K_PAGE  push 0  push 8  call host_cas10_num  sub  set s
+    get s  push 0  lt
+    if
+      push 0  set s
+    end
+  else
+  get k  push 259  eq
+  if
+    get s  push SELF  push K_PAGE  push 0  push 8  call host_cas10_num  add  set s
+    get s  get n  ge
+    if
+      get n  push 1  sub  set s
+    end
+  else
+    push -1  return
+  end
+  end
+  end
+  end
+  end
+  end
+  push SELF  push K_WRAP  push 0  push 0  call host_cas10_num  set w
+  get s  push 0  lt
+  if
+    push 0  set s
+    get w
+    if
+      get n  push 1  sub  set s
+    end
+  end
+  get s  get n  ge
+  if
+    get n  push 1  sub  set s
+    get w
+    if
+      push 0  set s
+    end
+  end
+  get s
+end
+
+export func list_tap -> i32
+  param row
+  param first
+  param n
+  get row  get first  lt  get row  get first  sub  get n  ge  or
+  if
+    push -1  return
+  end
+  get row  get first  sub
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 0                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// page: 8                              
+// park: 1                              

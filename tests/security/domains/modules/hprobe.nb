@@ -1,0 +1,25 @@
+// cas9: 1
+// name: hprobe
+// version: 1
+// category: test
+// description: hostile probe: control (its own functions work from its domain)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+
+func helper -> i32
+  push 77
+end
+
+export func probe_self -> i32
+  push 5
+end
+
+export func t_own -> i32
+  call helper
+end
+
+export func t_own_export -> i32
+  call probe_self
+end

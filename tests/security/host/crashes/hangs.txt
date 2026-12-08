@@ -1,0 +1,6 @@
+seed 1: hang in host_draw_rect_stroke: *** HANG (>5s) in: host_draw.host_draw_rect_stroke(-2147483647, 262142, 4096, 95)
+seed 1: hang in host_draw_line: *** HANG (>5s) in: host_draw.host_draw_line(542689039, 32769, 32768, 65537)
+seed 1: hang in host_draw_poly: *** HANG (>5s) in: host_draw.host_draw_poly(8192, 23, 65536, 262145, 2304)
+seed 1: hang in host_draw_circle: *** HANG (>5s) in: host_draw.host_draw_circle(262143, 512, 262143)
+seed 1: hang in host_draw_rrect: *** HANG (>5s) in: host_draw.host_draw_rrect(65536, 262080, 8192, 262080, 1305099835)
+seed 1: hang in host_draw_circle_stroke: *** HANG (>5s) in: host_draw.host_draw_circle_stroke(511, 1280, 2147483647)

@@ -1,0 +1,131 @@
+// cas9: 1
+// name: forgeexport
+// version: 0
+// category: stub
+// description: the forge's SAVE keeps the program's source, and a module can be exported from the Pi and imported into another
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Forge: export and import
+//|
+//| Today SAVE in the forge (ide.nb, host_load_source) makes the
+//| program a module with its own file on the card (MODULES/name.nb):
+//| it is there after a restart. What is written is the compiled NB
+//| (an Opcode program's functions renamed name_...), not what was
+//| typed: the Opcode text is not kept, so it cannot be opened in the
+//| forge again and edited as it was written.
+//|
+//| 1 Keep the source
+//|   The saved file also carries the program as typed, in a data
+//|   block `source` (as the examples do: format opcode, decoder ide).
+//|   Opening the module in the forge puts that text in the editor;
+//|   SAVE again replaces the module.
+//|
+//| 1b SAVE AS and CREATE (wanted 2026-11-25). Today the forge has
+//|   NEW RUN STOP SAVE, and SAVE takes the name from a `// name:`
+//|   line in the text (else userN): there is no asking for a name.
+//|   - SAVE AS: the status line asks for a name, Enter saves under
+//|     it (the `// name:` line written or changed in the text); a
+//|     name that is another module the forge did not make is refused
+//|   - CREATE (NEW with a name): a new program already named, with a
+//|     starting template (init, tick), so SAVE needs no question
+//|   - OPEN: a module the forge made is put back in the editor from
+//|     its kept source (item 1)
+//|   - the terminal the same way: `new NAME` collects the lines that
+//|     follow until a line `.`, then makes the module and saves it
+//|     (`try NAME` loads it without saving, as RUN); errors print in
+//|     the terminal. The serial cable and the agent use this too.
+//|
+//| 2 Export
+//|   One module out as one file someone else can use: its .nb (code,
+//|   source, blocks, footer), with the footer's window places reset
+//|   (open, x, y, focus, scroll) and nothing of this Pi in it.
+//|   Where to: an EXPORT folder on the card (take the card out, copy
+//|   the file); a USB stick when NEos reads one; over the network
+//|   once there is one (IP stack, then a simple file send).
+//|   A group of modules (an app with its helpers, a folder) as one
+//|   bundle.
+//|
+//| 3 Import
+//|   A file put in UPDATE (or IMPORT) is loaded at boot as a module
+//|   (the update merge already does this), with a check first: its
+//|   footer's rights (mmio, fw_tags, may_delete) are shown and must be
+//|   allowed, since a module from elsewhere is not trusted.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Forge export: keep the Opcode source, send a module off the Pi, bring one in

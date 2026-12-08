@@ -1,0 +1,16 @@
+i loops24 1
+i loops24 2
+i loops24 3
+i ifs45 -1 100
+i ifs45 0 0
+i ifs45 12345 3
+i ifs45 1431655765 20
+i ifs45 -2 44
+i ifs45 7 -5
+i search 3 1234
+i search 4 2210
+i search 5 99999
+i search 2 0
+i deep_switch 1 0
+i deep_switch 2 1
+i deep_switch 3 5

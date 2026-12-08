@@ -1,0 +1,219 @@
+// cas9: 1
+// name: alloc
+// version: 1
+// category: library
+// description: free-list heap allocator
+// format: nb
+// decoder: kernel
+// public: mem_alloc mem_free
+// memory: 2
+// init: mem_init
+// host:
+// ============================================================
+// INPUT VALIDATION RULES (read before writing any NB module!)
+// ============================================================
+// Every exported function that does ANY of these must guard its inputs:
+//
+//   1. Pointer arithmetic (ptr - K, ptr + K*idx, etc.):
+//      GUARD: reject ptr < base of addressable region.
+//      WHY:   ptr<K causes ptr-K to wrap near 2^32, which on V8
+//             triggers a WASM slow-path that HANGS the page instead
+//             of trapping. On ARM without an MMU it silently corrupts.
+//
+//   2. Array/table indexing by parameter (code-G_FIRST, id-BASE, etc.):
+//      GUARD: range-check the param against valid id/code range.
+//      WHY:   same wrap-around hang as #1, one layer deeper.
+//
+//   3. Floating-point range reduction loops (while x>pi, x-=2pi):
+//      GUARD: return early if input is NaN or |x|>1e6.
+//      WHY:   NaN comparisons always return false, so the loop never
+//             exits. 1e6 is a safety ceiling; real inputs never exceed
+//             a few thousand radians.
+//
+//   4. Loop iteration counts read from a data pointer:
+//      GUARD: clamp N to a sane maximum before the loop.
+//      WHY:   garbage input -> huge N -> effectively infinite loop.
+//
+// When any of these fire, return a neutral value (0, 0.0, or just
+// plain return for void functions). Do NOT attempt recovery.
+// ============================================================
+const H 8
+const S 1024
+const A 8
+export func mem_init
+  push 0
+  push S
+  store
+  push 4
+  push S
+  store
+end
+export func mem_alloc -> i32
+  param sz
+  local addr
+  local bs
+  local al
+  get sz
+  push A
+  push 1
+  sub
+  add
+  push A
+  push 1
+  sub
+  push -1
+  xor
+  and
+  set al
+  get al
+  push A
+  lt
+  if
+    push A
+    set al
+  end
+  push S
+  set addr
+  block
+  loop
+    get addr
+    push 4
+    load
+    ge
+    branch 1
+    get addr
+    push 4
+    add
+    load
+    eqz
+    if
+      get addr
+      load
+      get al
+      ge
+      if
+        get addr
+        push 4
+        add
+        push 1
+        store
+        get addr
+        push H
+        add
+        return
+      end
+    end
+    get addr
+    push H
+    add
+    get addr
+    load
+    add
+    set addr
+    jump 0
+  end
+  end
+  push 4
+  load
+  set addr
+  get addr
+  get al
+  store
+  get addr
+  push 4
+  add
+  push 1
+  store
+  push 4
+  get addr
+  push H
+  add
+  get al
+  add
+  store
+  get addr
+  push H
+  add
+end
+export func mem_free
+  param ptr
+  get ptr
+  push H
+  lt
+  if
+    return
+  end
+  get ptr
+  push H
+  sub
+  push 4
+  add
+  push 0
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

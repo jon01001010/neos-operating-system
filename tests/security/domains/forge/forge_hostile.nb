@@ -1,0 +1,75 @@
+// cas9: 1
+// name: fhost
+// format: nb
+// budget: 2147483647
+// init: fhost_init
+// writes: host_cas10_set
+// host:
+// extern i32 host_mod_trust(str)
+// extern i32 host_mod_domain(str, i32)
+// extern i32 host_domain_new()
+// extern i32 host_fn_share(str, i32)
+// extern i32 host_load_source(buf, i32)
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_post(i32, i32, i32)
+// extern i32 host_providers(str)
+// extern i32 host_on_change(str, i32)
+// extern void host_cas10_set(i32, i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 host_clamp_set(i32, i32, i32)
+// extern i32 guard_trust(i32)
+// description: a hostile program made by the forge (host_load_source): its own domain
+
+string ME "fhost"
+string SYS "terminal"
+string FN "host_mod_trust"
+string K "x"
+string SRC "// name: fhost2\nexport func f2 -> i32\n  push 1\nend\n"
+
+export func fhost_init
+  push 0  push 1  store
+end
+
+export func t_trust_self -> i32
+  push ME  call host_mod_trust
+end
+export func t_domain_self -> i32
+  push ME  push 0  call host_mod_domain
+end
+export func t_domain_new -> i32
+  call host_domain_new
+end
+export func t_share -> i32
+  push FN  push -2  call host_fn_share
+end
+export func t_load -> i32
+  push SRC  push 50  call host_load_source
+end
+export func t_call -> i32
+  push FN  push 0  push 0  push 0  call host_call
+end
+export func t_post -> i32
+  push FN  push 0  push 0  call host_post
+end
+export func t_providers -> i32
+  push FN  call host_providers
+end
+export func t_onchange -> i32
+  push FN  push 1  call host_on_change
+end
+export func t_footer_other -> i32
+  push SYS  push K  push 1  call host_cas10_set
+  push 0
+end
+export func t_data_other -> i32
+  push SYS  push K  push K  push 1  call host_data_write
+end
+export func t_clamp_self -> i32
+  push ME  push 0  push 0  call host_clamp_set
+end
+export func t_guard_trust -> i32
+  push ME  call guard_trust
+end
+export func t_init_ran -> i32
+  push 0  load
+end

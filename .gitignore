@@ -1,0 +1,8 @@
+.claude/
+__pycache__/
+attic/
+build/
+dist/
+tools/pipeline/pipeline/nbparse_native
+tools/pipeline/pipeline/node_modules/
+CLAUDE.md

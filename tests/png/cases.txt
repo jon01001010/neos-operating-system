@@ -1,0 +1,18 @@
+noise.png 100 60 307200  2 100 60 noise_s2.rgba
+noise.png 1000 1000 1000  5 40 24 noise_s5.rgba
+noise.png 1000 1000 10  -5 too big
+wide.png 2000 100 307200  2 550 6 wide_s2.rgba
+rgba.png 400 300 307200  1 90 60 rgba_s1.rgba
+rgba.png 45 30 307200  2 45 30 rgba_s2.rgba
+rgba.png 30 20 307200  3 30 20 rgba_s3.rgba
+idats.png 400 300 307200  1 90 60 rgba_s1.rgba
+grey.png 400 300 307200  1 64 48 grey_s1.rgba
+grey1.png 400 300 307200  1 70 20 grey1_s1.rgba
+pal.png 400 300 307200  1 64 48 pal_s1.rgba
+grey16.png 400 300 307200  1 40 30 grey16_s1.rgba
+rgb16.png 400 300 307200  1 37 23 rgb16_s1.rgba
+rgba16.png 400 300 307200  1 37 23 rgba16_s1.rgba
+laced.png 400 300 307200  1 61 47 laced_s1.rgba
+laced.png 31 24 307200  2 31 24 laced_s2.rgba
+laced16.png 10 7 307200  3 10 7 laced16_s3.rgba
+notpng.png 400 300 307200  -2 not a PNG file

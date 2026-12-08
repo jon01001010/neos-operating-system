@@ -1,0 +1,10 @@
+{
+  "name": "dataflow-max-via-select",
+  "description": "Phase-3+ dataflow with SELECT primitive. Computes max(a,b) by building a graph that does the comparison and both branches, then picks via SELECT. Runs three pairs: max(3,7), max(7,3), max(-5,12). Proves the extended op set (3-input nodes, comparison ops, SELECT).",
+  "pipeline": [
+    "cp examples-flow/flow_graph.nb examples-flow/flow_ops.nb examples-flow/flow_engine.nb examples-flow/flow_zzz_max_demo.nb $WORK/",
+    "for m in flow_graph flow_ops flow_engine flow_zzz_max_demo; do node nbasm.js $WORK/$m.nb > $WORK/$m.json; done"
+  ],
+  "run": "node nbrun.js --init $WORK/flow_graph.json $WORK/flow_ops.json $WORK/flow_engine.json $WORK/flow_zzz_max_demo.json",
+  "expect_lines": [71717, 7, 7, 12, 91919]
+}

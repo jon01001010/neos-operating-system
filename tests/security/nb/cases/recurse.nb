@@ -1,0 +1,7 @@
+func r -> i32
+  call r
+end
+func r2 -> i32
+  push 1 push 2 push 3 push 4 push 5 push 6 push 7 push 8
+  call r2
+end

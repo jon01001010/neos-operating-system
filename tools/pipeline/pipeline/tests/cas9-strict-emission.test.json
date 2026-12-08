@@ -1,0 +1,13 @@
+{
+  "name": "cas9-strict-mode-emissions-validate",
+  "description": "Runs the canonical JS-frontend pipeline (js2pars → parstype → pars2nb) under CAS9_MODE=strict. Every annotation pars2nb emits must validate against the registry — unknown flags or wrong detail formats throw. This is the producer-side complement to cas9-every-nb-has-provenance: that test asserts annotations exist, this asserts they're valid.",
+  "pipeline": [
+    "cp examples-neos/hello.js examples-neos/calc_demo.js $WORK/",
+    "node js2pars.js $WORK/hello.js > $WORK/hello.pars.json",
+    "node parstype.js $WORK/hello.pars.json > $WORK/hello.typed.json",
+    "node js2pars.js $WORK/calc_demo.js > $WORK/calc_demo.pars.json",
+    "node parstype.js $WORK/calc_demo.pars.json > $WORK/calc_demo.typed.json"
+  ],
+  "run": "CAS9_MODE=strict node -e \"const {execSync} = require('child_process'); try { execSync('node pars2nb.js $WORK/hello.typed.json --module=hello --entry=hello_run > $WORK/hello.nb', {stdio: 'pipe', env: {...process.env, CAS9_MODE: 'strict'}}); execSync('node pars2nb.js $WORK/calc_demo.typed.json --module=calc_demo --entry=calc_run > $WORK/calc_demo.nb', {stdio: 'pipe', env: {...process.env, CAS9_MODE: 'strict'}}); console.log('strict-mode-emissions-validate'); } catch(e) { console.error('FAIL: cas9 strict mode rejected an emission'); console.error((e.stderr || '').toString().slice(0, 2000)); process.exit(1); }\"",
+  "expect_stdout": "strict-mode-emissions-validate"
+}

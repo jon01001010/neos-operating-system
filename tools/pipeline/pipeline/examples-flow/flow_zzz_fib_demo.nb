@@ -1,0 +1,139 @@
+// name: flow_zzz_fib_demo
+// version: 1
+// category: flow
+// description: dataflow demo — Fibonacci via two clocked REG feedback
+// public: flow_zzz_fib_demo_init
+// memory: 1
+// requires: flow_graph flow_ops flow_engine
+// init: flow_zzz_fib_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.26
+// @purpose dataflow demo — Fibonacci via two clocked REG feedback
+//
+// extern void flow_graph_init()
+// extern i32  flow_add_node(i32, i32)
+// extern void flow_add_edge(i32, i32, i32)
+// extern i32  flow_engine_run_n(i32)
+// extern i32  flow_get_out(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// flow_zzz_fib_demo — recurrence relation via two interacting REGs
+// ══════════════════════════════════════════════════════════════════════
+//
+// Compute Fibonacci numbers using two registers:
+//
+//   F_a (init=0)  ──┐
+//                    │
+//                   [ADD] ─── F_a's next state
+//                    │
+//   F_b (init=1)  ──┤
+//                    │
+//                    └─── F_b's next state    (F_b takes F_a's old value)
+//
+// Wait that's not quite right. Let me re-draw:
+//
+//   F_a (init=0) is the "current" Fibonacci value
+//   F_b (init=1) is the "next" Fibonacci value
+//
+//   Next tick: F_a ← F_b, F_b ← F_a + F_b
+//
+// So the wiring:
+//   F_b.out → F_a.in (so F_a samples F_b's current)
+//   ADD(F_a.out, F_b.out) → F_b.in (so F_b samples F_a+F_b)
+//
+// After 0 ticks: F_a=0, F_b=1     (F(0)=0)
+// After 1 tick:  F_a=1, F_b=1     (F(1)=1)
+// After 2 ticks: F_a=1, F_b=2     (F(2)=1)
+// After 3 ticks: F_a=2, F_b=3     (F(3)=2)
+// After 4 ticks: F_a=3, F_b=5     (F(4)=3)
+// After 5 ticks: F_a=5, F_b=8     (F(5)=5)
+// After 10 ticks: F_a=55          (F(10)=55)
+// After 15 ticks: F_a=610         (F(15)=610)
+
+const OP_ADD    1
+const OP_REG   20
+
+export func flow_zzz_fib_demo_init
+  local fa
+  local fb
+  local n_add
+
+  push 81818
+  call host_print
+
+  call flow_graph_init
+
+  // F_a starts at 0
+  push OP_REG
+  push 0
+  call flow_add_node
+  set fa
+
+  // F_b starts at 1
+  push OP_REG
+  push 1
+  call flow_add_node
+  set fb
+
+  // ADD
+  push OP_ADD
+  push 0
+  call flow_add_node
+  set n_add
+
+  // Edges:
+  // fa.out → add.in0
+  get fa
+  get n_add
+  push 0
+  call flow_add_edge
+  // fb.out → add.in1
+  get fb
+  get n_add
+  push 1
+  call flow_add_edge
+  // fb.out → fa.in0  (fa samples fb's current → fa next = fb prev)
+  get fb
+  get fa
+  push 0
+  call flow_add_edge
+  // add.out → fb.in0  (fb samples fa+fb → fb next = fa + fb)
+  get n_add
+  get fb
+  push 0
+  call flow_add_edge
+
+  // Tick to F(5)
+  push 5
+  call flow_engine_run_n
+  drop
+  get fa
+  call flow_get_out
+  call host_print
+  // Expected: 5
+
+  // Tick 5 more — total 10 — to F(10) = 55
+  push 5
+  call flow_engine_run_n
+  drop
+  get fa
+  call flow_get_out
+  call host_print
+  // Expected: 55
+
+  // Tick 5 more — total 15 — to F(15) = 610
+  push 5
+  call flow_engine_run_n
+  drop
+  get fa
+  call flow_get_out
+  call host_print
+  // Expected: 610
+
+  push 91818
+  call host_print
+end

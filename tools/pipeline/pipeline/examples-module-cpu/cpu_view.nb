@@ -1,0 +1,263 @@
+// name: cpu_view
+// version: 1
+// category: app
+// description: visual emulator for the module-CPU
+// app-type: 14
+// app-size: 220 150
+// app-shortcut: 7
+// public: cpu_view_init cpu_view_set_pos cpu_view_set_size cpu_view_tick
+// init: cpu_view_init
+// tick: cpu_view_tick
+// set_pos: cpu_view_set_pos
+// set_size: cpu_view_set_size
+// memory: 1
+// requires: cpu_ctl
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose visual emulator for the module-CPU
+//
+// extern void cpu_ctl_reset()
+// extern i32  cpu_ctl_step_one()
+// extern i32  cpu_ctl_get_pc()
+// extern i32  cpu_ctl_get_reg(i32)
+// extern i32  cpu_ctl_is_halted()
+// extern void host_draw_fill(i32, i32, i32)
+// extern void host_draw_rect(i32, i32, i32, i32)
+// extern void host_draw_textnum(i32, i32, i32, i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_view — emulator window for the module-CPU
+// ══════════════════════════════════════════════════════════════════════
+//
+// Every tick: step the CPU once (if not halted), then repaint the
+// window showing:
+//   - Header bar (top 20px): blue
+//   - PC and cycle counter (one line below header)
+//   - 8 register cells in a 4×2 grid (each cell shows reg value)
+//   - Halted indicator at the bottom (red if halted, green if running)
+//
+// Memory layout:
+//   [0..3]    window x
+//   [4..7]    window y
+//   [8..11]   window w
+//   [12..15]  window h
+//   [16..19]  cycle counter
+//   [20..23]  was_halted flag (so we only reset once when re-launched)
+
+const X_ADDR      0
+const Y_ADDR      4
+const W_ADDR      8
+const H_ADDR     12
+const CYCLES_ADDR 16
+const WAS_HALTED  20
+
+export func cpu_view_init
+  // Zero geometry; desktop will call set_pos/set_size with real values
+  push X_ADDR
+  push 0
+  store
+  push Y_ADDR
+  push 0
+  store
+  push W_ADDR
+  push 220
+  store
+  push H_ADDR
+  push 150
+  store
+  push CYCLES_ADDR
+  push 0
+  store
+  push WAS_HALTED
+  push 0
+  store
+  // Reset the CPU to PC=0 so when the window opens, it'll start fresh
+  call cpu_ctl_reset
+end
+
+export func cpu_view_set_pos
+  param x
+  param y
+  push X_ADDR
+  get x
+  store
+  push Y_ADDR
+  get y
+  store
+end
+
+export func cpu_view_set_size
+  param w
+  param h
+  push W_ADDR
+  get w
+  store
+  push H_ADDR
+  get h
+  store
+end
+
+export func cpu_view_tick
+  local x
+  local y
+  local w
+  local h
+  local cyc
+  local halted
+  local i
+  local cell_x
+  local cell_y
+  local rv
+  local cw
+  local ch
+  local row
+  local col
+
+  // Read geometry
+  push X_ADDR  load  set x
+  push Y_ADDR  load  set y
+  push W_ADDR  load  set w
+  push H_ADDR  load  set h
+  push CYCLES_ADDR  load  set cyc
+
+  // Step the CPU once if not halted. The first time the CPU goes from
+  // running to halted, this branch fires once; subsequent ticks skip.
+  call cpu_ctl_is_halted
+  set halted
+  get halted
+  eqz
+  if
+    call cpu_ctl_step_one
+    drop
+    get cyc
+    push 1
+    add
+    set cyc
+    push CYCLES_ADDR
+    get cyc
+    store
+    // Debug: every 20th cycle, print marker + cycle + pc + r1
+    // so the boot log shows the CPU advancing inside the live app
+    get cyc
+    push 20
+    mod
+    eqz
+    if
+      push 49374   // 0xC0DE marker
+      call host_print
+      get cyc
+      call host_print
+      call cpu_ctl_get_pc
+      call host_print
+      push 1
+      call cpu_ctl_get_reg
+      call host_print
+    end
+  end
+
+  // ─── Background ─────────────────────────────────────────────────
+  // Light gray panel
+  push 240  push 240  push 240
+  call host_draw_fill
+  get x  get y  get w  get h
+  call host_draw_rect
+
+  // ─── Title bar ──────────────────────────────────────────────────
+  // Blue bar across top, 18px tall
+  push 60  push 100  push 200
+  call host_draw_fill
+  get x  get y  get w  push 18
+  call host_draw_rect
+
+  // ─── PC display (white on blue title bar) ──────────────────────
+  push 255  push 255  push 255
+  call host_draw_fill
+  get x  push 8  add
+  get y  push 4  add
+  push 0           // sz ignored
+  call cpu_ctl_get_pc
+  call host_draw_textnum
+
+  // ─── Cycle counter, top right ──────────────────────────────────
+  get x  get w  add  push 60  sub
+  get y  push 4  add
+  push 0
+  get cyc
+  call host_draw_textnum
+
+  // ─── Register grid (4 cols × 2 rows) ───────────────────────────
+  // Cells are 50×30. Start at offset (10, 26) inside window.
+  push 50  set cw
+  push 32  set ch
+
+  push 0
+  set i
+  block
+  loop
+    get i  push 8  ge  branch 1
+    // row = i / 4, col = i % 4
+    get i  push 4  div  set row
+    get i  push 4  mod  set col
+    get x  push 10  add
+    get col  get cw  mul  add
+    set cell_x
+    get y  push 26  add
+    get row  get ch  mul  add
+    set cell_y
+
+    // Cell background: white
+    push 255  push 255  push 255
+    call host_draw_fill
+    get cell_x  get cell_y
+    get cw  push 2  sub
+    get ch  push 2  sub
+    call host_draw_rect
+
+    // Cell border: dark gray
+    push 100  push 100  push 100
+    call host_draw_fill
+    get cell_x  get cell_y
+    get cw  push 2  sub
+    push 1
+    call host_draw_rect
+    get cell_x  get cell_y
+    push 1
+    get ch  push 2  sub
+    call host_draw_rect
+
+    // Register value (black text)
+    push 0  push 0  push 0
+    call host_draw_fill
+    get cell_x  push 3  add
+    get cell_y  push 3  add
+    push 0
+    get i
+    call cpu_ctl_get_reg
+    call host_draw_textnum
+
+    get i  push 1  add  set i
+    jump 0
+  end
+  end
+
+  // ─── Status indicator at bottom ────────────────────────────────
+  call cpu_ctl_is_halted
+  if
+    // Red bar
+    push 200  push 50  push 50
+    call host_draw_fill
+  else
+    // Green bar
+    push 50  push 180  push 80
+    call host_draw_fill
+  end
+  get x
+  get y  get h  add  push 12  sub
+  get w
+  push 10
+  call host_draw_rect
+end

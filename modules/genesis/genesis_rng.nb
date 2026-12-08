@@ -1,0 +1,231 @@
+// cas9: 1
+// name: rng
+// version: 1
+// category: math
+// description: xorshift128 plus RNG with independent streams
+// format: nb
+// decoder: kernel
+// public: rng_new rng_seed rng_next rng_range rng_float rng_count rng_reset
+// memory: 1
+// init: rng_init
+// host:
+const RNG_TBL 64
+const RNG_ENT 8
+const RNG_MAX 8
+export func rng_init
+  push 0
+  push 0
+  store
+end
+export func rng_new -> i32
+  param seed
+  local id
+  local off
+  push 0
+  load
+  set id
+  get id
+  push RNG_MAX
+  ge
+  if
+    push -1
+    return
+  end
+  push RNG_TBL
+  get id
+  push RNG_ENT
+  mul
+  add
+  set off
+  get off
+  get seed
+  store
+  get off
+  push 4
+  add
+  get seed
+  push 1812433253
+  mul
+  push 1
+  add
+  store
+  push 0
+  get id
+  push 1
+  add
+  store
+  get id
+end
+export func rng_seed
+  param id
+  param seed
+  local off
+  push RNG_TBL
+  get id
+  push RNG_ENT
+  mul
+  add
+  set off
+  get off
+  get seed
+  store
+  get off
+  push 4
+  add
+  get seed
+  push 1812433253
+  mul
+  push 1
+  add
+  store
+end
+export func rng_next -> i32
+  param id
+  local off
+  local s0
+  local s1
+  push RNG_TBL
+  get id
+  push RNG_ENT
+  mul
+  add
+  set off
+  get off
+  load
+  set s0
+  get off
+  push 4
+  add
+  load
+  set s1
+  get s0
+  get s0
+  push 13
+  shl
+  xor
+  set s0
+  get s0
+  get s0
+  push 17
+  shr_u
+  xor
+  set s0
+  get s0
+  get s1
+  xor
+  set s0
+  get off
+  get s1
+  store
+  get off
+  push 4
+  add
+  get s0
+  store
+  get s0
+  get s1
+  add
+  push 2147483647
+  and
+end
+export func rng_range -> i32
+  param id
+  param min_val
+  param max_val
+  local r
+  get id
+  call rng_next
+  set r
+  get min_val
+  get r
+  get max_val
+  get min_val
+  sub
+  push 1
+  add
+  mod
+  add
+end
+export func rng_float -> f32
+  param id
+  get id
+  call rng_next
+  i2f
+  pushf 2147483647.0
+  fdiv
+end
+export func rng_count -> i32
+  push 0
+  load
+end
+export func rng_reset
+  push 0
+  push 0
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

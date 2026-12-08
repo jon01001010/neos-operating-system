@@ -1,0 +1,9 @@
+// cas9: 1
+// name: hprobe
+// format: nb
+// init:
+// description: forge text that names a FOREIGN module of another domain (hprobe)
+
+export func t_mine -> i32
+  push 99
+end

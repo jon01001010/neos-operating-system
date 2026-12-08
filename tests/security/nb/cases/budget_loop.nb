@@ -1,0 +1,7 @@
+func spin -> i32
+  loop
+    push 1
+    branch 0
+  end
+  push 0
+end

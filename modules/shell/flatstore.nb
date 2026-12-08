@@ -1,0 +1,114 @@
+// cas9: 1
+// name: flatstore
+// version: 0
+// category: stub
+// description: the card as a flat space: modules by name, groups only, FAT kept for boot and exchange
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| FLAT STORE (an idea for the To Do list, the person, 2026-12-06: "flat
+//| space with group is best. It will be proven later").
+//|
+//| The card is blocks; folders come from FAT, not from the card. FAT is
+//| needed only (1) for the Pi's boot firmware (bootcode.bin, start.elf,
+//| kernel8.img in the first partition, FAT) and (2) for a computer or
+//| phone to put files on (the zip, DROP, CLAUDE.KEY).
+//|
+//| The idea: two partitions on one card.
+//| 1 small FAT (~64 MB): boot files and the exchange (DROP, UPDATE,
+//|   keys): what crosses between NEos and a computer.
+//| 2 the rest: a flat store of NEos's own: every module by its name,
+//|   no folders; groups are footer lines (appgroup: flat, groups only).
+//|
+//| Why: flat as NEos thinks; safe when the power goes (write new, then
+//| switch; FAT can lose a folder mid-write); much less code to trust
+//| than FAT's MBR, long names and chains, small enough to prove (the
+//| prove stub: FAT parsing is item 4 today); names any length (the
+//| instances stub's personal names and the password tag).
+//| Cost: a computer cannot read partition 2 without a tool: modules
+//| come in through DROP or UPDATE and NEos files them.
+//|
+//| To choose: littlefs (BSD, ~5k lines, made for power loss and flash
+//| wear, used on the ESP32; it has folders, NEos would use one), or a
+//| store written for NEos (smaller, exactly flat, new code).
+//| Order: this plan; the watch's flash first (its neosfs volume); then
+//| the Pi card with the FAT boot partition kept. Proven with make
+//| prove when built.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Flat store: modules by name on their own partition, FAT only for boot and exchange (proven later)

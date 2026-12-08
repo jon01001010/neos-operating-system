@@ -1,0 +1,5 @@
+menu "NEos watch port"
+config NEOS_WATCH_QEMU
+    bool "Build for Espressif QEMU (its virtual panel, no watch hardware)"
+    default n
+endmenu

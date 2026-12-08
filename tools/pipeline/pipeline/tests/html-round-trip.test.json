@@ -1,0 +1,11 @@
+{
+  "name": "html-round-trip",
+  "description": "sample.html → html2json → json2html → roundtripped HTML. Asserts the roundtrip preserves the document semantically. Self-closing vs HTML5 differences are normalized.",
+  "pipeline": [
+    "cp sample.html $WORK/",
+    "node html2json.js $WORK/sample.html > $WORK/sample.json",
+    "node json2html.js $WORK/sample.json > $WORK/sample-rt.html"
+  ],
+  "run": "node -e \"const fs = require('fs'); const orig = fs.readFileSync('$WORK/sample.html', 'utf8').replace(/\\s*\\/>/g, '>').replace(/\\s+/g, ' ').trim(); const rt = fs.readFileSync('$WORK/sample-rt.html', 'utf8').replace(/\\s*\\/>/g, '>').replace(/\\s+/g, ' ').trim(); if (orig !== rt) { console.error('FAIL roundtrip differs:'); console.error('orig: ' + orig.slice(0,200)); console.error('rt:   ' + rt.slice(0,200)); process.exit(1); } console.log('html-roundtrip-ok len=' + rt.length);\"",
+  "expect_stdout": "html-roundtrip-ok"
+}

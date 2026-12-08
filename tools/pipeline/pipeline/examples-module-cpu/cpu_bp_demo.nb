@@ -1,0 +1,45 @@
+// name: cpu_bp_demo
+// version: 1
+// category: cpu
+// description: demo — set a breakpoint before the CPU runs
+// public: cpu_bp_demo_init
+// memory: 1
+// requires:
+// init: cpu_bp_demo_init
+// host:
+//
+// @source-lang nb
+// @author neos-team
+// @since pipeline-1.16
+// @purpose demo — set a breakpoint before the CPU runs
+//
+// extern i32  cpu_bp_set(i32)
+// extern void host_print(i32)
+
+// ══════════════════════════════════════════════════════════════════════
+// cpu_bp_demo — set a breakpoint at PC=4 (the PRT r1 instruction)
+// ══════════════════════════════════════════════════════════════════════
+//
+// PC=4 is the byte address of `PRT r1` in factorial.asm:
+//   0: LDI r0, 6      (2 bytes)
+//   2: CALL fact      (3 bytes)
+//   5: PRT r1         (1 byte)   <-- wait, that's pc=5
+//   6: HALT
+//
+// Actually after CALL returns, pc would be 5, which is PRT r1.
+// Setting a breakpoint at 5 should pause RIGHT BEFORE printing.
+// We'd then see NO 720 print, but we WOULD see the trace ending
+// with the CALL/RET sequence and r1=720 in the regs dump.
+//
+// To verify the breakpoint module works.
+//
+// Naming: 'cpu_bp_demo' sorts between cpu_bp and cpu_debug. We need
+// it to run AFTER cpu_breakpoint's own init (which clears all slots).
+// 'cpu_breakpoint' < 'cpu_bp_demo' alphabetically, so we're OK.
+
+export func cpu_bp_demo_init
+  push 5
+  call cpu_bp_set
+  // bp_set returns 1 on success; print it to confirm
+  call host_print
+end

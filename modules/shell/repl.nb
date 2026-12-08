@@ -1,0 +1,1103 @@
+// cas9: 1
+// name: repl
+// version: 5
+// category: app
+// description: console that calls "function args" through the kernel
+// format: nb
+// decoder: kernel
+// memory: 1
+// init: repl_init
+// tick: repl_tick
+// key: repl_key
+// public: repl_init repl_tick repl_key
+// host:
+// extern i32 host_call(i32, i32, i32, i32)
+// extern i32 host_call_ok()
+// extern i32 host_providers(i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+// extern i32 field_key(buf, i32, out, i32, i32)
+// extern i32 field_show(buf, i32, out, i32, i32)
+// extern void field_put(out, i32, str, i32, i32)
+//
+// Type `function arg arg ...` and Enter: the function is called
+// through the kernel, which finds the module that provides it, and its
+// result is added to the output. `call function args` is the same. The
+// older form `module function args` is still read: when the first word
+// is no function's name and the second is, the first is skipped (the
+// module word is not used). Up and Down recall earlier lines.
+//
+// The module keeps its output in OUT_BUF. After every key it writes the
+// last lines of that output, followed by the line being typed, as text
+// into the working block ~screen; its footer asks for that block to be
+// shown with a cursor after the last character. It draws nothing itself.
+//
+// State (one word each): 2000 length of the input line (a field), 20 length of the
+// output, 24 set once initialised, 28 last result, 32 a call was made,
+// 36 set once the screen has been written.
+
+// the line typed is a field (field.nb edits it): 16 bytes before its
+// text at INPUT_BUF, its length (IN_LEN) first
+const FLD 2000
+const IN_LEN 2000
+const INPUT_BUF 2016
+const FLD_N 136
+const INPUT_MAX 119
+const MOD_NAME 64
+const FN_NAME 96
+const ARGS_BUF 128
+const TMP 512
+const HIST_BUF 1024
+const HIST_LINE 120
+const HIST_MAX 8
+const HIST_COUNT 1984
+const HIST_HEAD 1988
+const HIST_RECALL 1992
+const OUT_BUF 8192
+const OUT_BUF_CAP 8192
+const OUT_BUF_TRIM 1024
+const OUT_LEN 20
+const SHOWN 36
+const SCREEN 16384
+const SCREEN_MAX 7900
+const VISIBLE 12
+
+string SELF "repl"
+string BLOCK "~screen"
+string PROMPT "> "
+string S_EQ "= "
+string S_BAD "= ?"
+string S_NOFN "? no one module provides that function"
+string EMPTY ""
+string HELP "function args, then Enter. Up/Down: history"
+
+export func repl_init
+  push 24
+  load
+  push 1
+  eq
+  if
+  return
+  end
+  push OUT_LEN
+  push 0
+  store
+  push 24
+  push 1
+  store
+  push IN_LEN
+  push 0
+  store
+  push INPUT_BUF
+  push 0
+  store8
+  push HIST_COUNT
+  push 0
+  store
+  push HIST_HEAD
+  push 0
+  store
+  push HIST_RECALL
+  push -1
+  store
+end
+
+func out_trim
+  local len
+  local i
+  local ch
+
+  push OUT_LEN
+  load
+  set len
+  push 0
+  set i
+  block
+  loop
+    get i
+  get len
+  push OUT_BUF_TRIM
+  sub
+  ge
+  branch 1
+    push OUT_BUF
+  get i
+  push OUT_BUF_TRIM
+  add
+  add
+  load8
+  set ch
+    push OUT_BUF
+  get i
+  add
+  get ch
+  store8
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push OUT_LEN
+  get len
+  push OUT_BUF_TRIM
+  sub
+  store
+end
+
+func out_putc
+  param ch
+  local len
+
+  push OUT_LEN
+  load
+  set len
+  get len
+  push OUT_BUF_CAP
+  ge
+  if
+    call out_trim
+    push OUT_LEN
+  load
+  set len
+  end
+  push OUT_BUF
+  get len
+  add
+  get ch
+  store8
+  push OUT_LEN
+  get len
+  push 1
+  add
+  store
+end
+
+func out_append
+  param src
+  local i
+  local ch
+
+  push 0
+  set i
+  block
+  loop
+    get src
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  call out_putc
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+end
+
+func out_line_count -> i32
+  local len
+  local i
+  local n
+  local ch
+
+  push OUT_LEN
+  load
+  set len
+  get len
+  eqz
+  if
+  push 0
+  return
+  end
+  push 0
+  set n
+  push 0
+  set i
+  block
+  loop
+    get i
+  get len
+  ge
+  branch 1
+    push OUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 10
+  eq
+    if
+      get n
+  push 1
+  add
+  set n
+    end
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push OUT_BUF
+  get len
+  push 1
+  sub
+  add
+  load8
+  push 10
+  eq
+  eqz
+  if
+    get n
+  push 1
+  add
+  set n
+  end
+  get n
+end
+
+func out_line_start -> i32
+  param target
+  local len
+  local i
+  local cur
+  local ch
+
+  push OUT_LEN
+  load
+  set len
+  get target
+  push 0
+  le
+  if
+  push 0
+  return
+  end
+  push 0
+  set cur
+  push 0
+  set i
+  block
+  loop
+    get i
+  get len
+  ge
+  branch 1
+    push OUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 10
+  eq
+    if
+      get cur
+  push 1
+  add
+  set cur
+      get cur
+  get target
+  eq
+      if
+        get i
+        push 1
+        add
+        return
+      end
+    end
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get len
+end
+
+func render_int -> i32
+  param off
+  param val
+  local i
+  local n
+  local p
+  local digit
+  local tmp
+  get val
+  eqz
+  if
+    get off
+  push 48
+  store8
+    get off
+  push 1
+  add
+  return
+  end
+  get val
+  push 0
+  lt
+  if
+    get off
+  push 45
+  store8
+    get off
+  push 1
+  add
+  set off
+    push 0
+  get val
+  sub
+  set val
+  end
+  push 0
+  set i
+  get val
+  set n
+  block
+  loop
+    get n
+  eqz
+  branch 1
+    get n
+  push 10
+  mod
+  set digit
+    push TMP
+  push 200
+  add
+  get i
+  add
+    get digit
+  push 48
+  add
+  store8
+    get n
+  push 10
+  div
+  set n
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 0
+  set p
+  block
+  loop
+    get p
+  get i
+  ge
+  branch 1
+    push TMP
+  push 200
+  add
+    get i
+  push 1
+  sub
+  get p
+  sub
+  add
+  load8
+  set tmp
+    get off
+  get p
+  add
+  get tmp
+  store8
+    get p
+  push 1
+  add
+  set p
+  jump 0
+  end
+  end
+  get off
+  get i
+  add
+end
+
+func parse_int -> i32
+  param start
+  local i
+  local val
+  local ch
+  local neg
+  push 0
+  set neg
+  push 0
+  set val
+  get start
+  set i
+  push INPUT_BUF
+  get i
+  add
+  load8
+  push 45
+  eq
+  if
+    push 1
+  set neg
+    get i
+  push 1
+  add
+  set i
+  end
+  block
+  loop
+    push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 48
+  lt
+  branch 1
+    get ch
+  push 57
+  gt
+  branch 1
+    get val
+  push 10
+  mul
+  get ch
+  push 48
+  sub
+  add
+  set val
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get neg
+  if
+  push 0
+  get val
+  sub
+  return
+  end
+  get val
+end
+
+func copy_token -> i32
+  param start
+  param dest
+  local i
+  local j
+  local ch
+  get start
+  set i
+  block
+  loop
+    push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  push 32
+  ne
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 0
+  set j
+  block
+  loop
+    push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  push 32
+  eq
+  branch 1
+    get dest
+  get j
+  add
+  get ch
+  store8
+    get i
+  push 1
+  add
+  set i
+    get j
+  push 1
+  add
+  set j
+  jump 0
+  end
+  end
+  get dest
+  get j
+  add
+  push 0
+  store8
+  get i
+end
+
+func skip_token -> i32
+  param start
+  local i
+  local ch
+  get start
+  set i
+  block
+  loop
+    push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  push 32
+  eq
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  get i
+end
+
+func parse_input -> i32
+  local i
+  local j
+  local argc
+  local v
+  local ch
+  push 0
+  push FN_NAME
+  call copy_token
+  set i
+  push FN_NAME
+  load8
+  eqz
+  if
+  push -1
+  return
+  end
+  // `call FN ...` or the older `MODULE FN ...`: when the first word is
+  // no function's name and the second is, the second is the function
+  push FN_NAME
+  call host_providers
+  eqz
+  if
+    get i
+    push MOD_NAME
+    call copy_token
+    set j
+    push MOD_NAME
+    load8
+    if
+      push MOD_NAME
+      call host_providers
+      if
+        get i
+        push FN_NAME
+        call copy_token
+        set i
+      end
+    end
+  end
+  push 0
+  set argc
+  block
+  loop
+    block
+    loop
+      push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+      get ch
+  push 32
+  ne
+  branch 1
+      get i
+  push 1
+  add
+  set i
+  jump 0
+    end
+    end
+    push INPUT_BUF
+  get i
+  add
+  load8
+  eqz
+  branch 1
+    get argc
+  push 16
+  ge
+  branch 1
+    get i
+  call parse_int
+  set v
+    push ARGS_BUF
+  get argc
+  push 4
+  mul
+  add
+  get v
+  store
+    get argc
+  push 1
+  add
+  set argc
+    get i
+  call skip_token
+  set i
+    jump 0
+  end
+  end
+  get argc
+end
+
+func execute
+  local argc
+  local ret
+  local end_off
+  local i
+  local ch
+  local head
+  local count
+  local hist_addr
+  push INPUT_BUF
+  load8
+  eqz
+  if
+  return
+  end
+  push HIST_HEAD
+  load
+  set head
+  push HIST_COUNT
+  load
+  set count
+  push HIST_BUF
+  get head
+  push HIST_LINE
+  mul
+  add
+  set hist_addr
+  push 0
+  set i
+  block
+  loop
+    get i
+  push HIST_LINE
+  push 1
+  sub
+  ge
+  branch 1
+    push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get hist_addr
+  get i
+  add
+  get ch
+  store8
+    get ch
+  eqz
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push HIST_HEAD
+  get head
+  push 1
+  add
+  push HIST_MAX
+  mod
+  store
+  get count
+  push HIST_MAX
+  lt
+  if
+    push HIST_COUNT
+  get count
+  push 1
+  add
+  store
+  end
+  push HIST_RECALL
+  push -1
+  store
+  push 62
+  call out_putc
+  push 32
+  call out_putc
+  push 0
+  set i
+  block
+  loop
+    push INPUT_BUF
+  get i
+  add
+  load8
+  set ch
+    get ch
+  eqz
+  branch 1
+    get ch
+  call out_putc
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push 10
+  call out_putc
+  call parse_input
+  set argc
+  get argc
+  push 0
+  lt
+  if
+    push S_BAD
+    call out_append
+    push 10
+  call out_putc
+    return
+  end
+  push FN_NAME
+  push ARGS_BUF
+  get argc
+  push 0
+  call host_call
+  set ret
+  call host_call_ok
+  eqz
+  if
+    push S_NOFN
+    call out_append
+    push 10
+    call out_putc
+    return
+  end
+  push 28
+  get ret
+  store
+  push 32
+  push 1
+  store
+  push S_EQ
+  call out_append
+  push TMP
+  get ret
+  call render_int
+  set end_off
+  get end_off
+  push 0
+  store8
+  push TMP
+  call out_append
+  push 10
+  call out_putc
+end
+
+func recall_load
+  param recall_idx
+  local count
+  local head
+  local ring_idx
+  local hist_addr
+  local i
+  local ch
+  push HIST_COUNT
+  load
+  set count
+  get recall_idx
+  push 0
+  lt
+  if
+  return
+  end
+  get recall_idx
+  get count
+  ge
+  if
+  return
+  end
+  push HIST_HEAD
+  load
+  set head
+  get head
+  push 1
+  sub
+  get recall_idx
+  sub
+  push HIST_MAX
+  add
+  push HIST_MAX
+  mod
+  set ring_idx
+  push HIST_BUF
+  get ring_idx
+  push HIST_LINE
+  mul
+  add
+  set hist_addr
+  push 0
+  set i
+  block
+  loop
+    get i
+  push INPUT_MAX
+  ge
+  branch 1
+    get hist_addr
+  get i
+  add
+  load8
+  set ch
+    push INPUT_BUF
+  get i
+  add
+  get ch
+  store8
+    get ch
+  eqz
+  branch 1
+    get i
+  push 1
+  add
+  set i
+  jump 0
+  end
+  end
+  push IN_LEN
+  get i
+  store
+  push IN_LEN  push 4  add  get i  store
+end
+
+func handle_key -> i32
+  param ch
+  local recall
+  local count
+  local r
+  get ch  push 1  eq
+  if
+    push HIST_RECALL  load  set recall
+    push HIST_COUNT  load  set count
+    get recall  push 1  add  set recall
+    get recall  get count  ge
+    if
+      get count  push 1  sub  set recall
+    end
+    get recall  push 0  ge
+    if
+      push HIST_RECALL  get recall  store
+      get recall  call recall_load
+    end
+    push 1  return
+  end
+  get ch  push 2  eq
+  if
+    push HIST_RECALL  load  set recall
+    get recall  push 0  le
+    if
+      push HIST_RECALL  push -1  store
+      call clear_line
+    else
+      get recall  push 1  sub  set recall
+      push HIST_RECALL  get recall  store
+      get recall  call recall_load
+    end
+    push 1  return
+  end
+  // the typing is the field module's (Backspace, Delete, Left/Right,
+  // Home/End, paste); Enter runs the line
+  push FLD  push 8  add  push INPUT_MAX  store
+  push FLD  push FLD_N  push FLD  push FLD_N  get ch  call field_key  set r
+  get r  push 2  eq
+  if
+    call execute
+    call clear_line
+    push 1  return
+  end
+  get r  push 1  eq
+end
+
+func clear_line
+  push FLD  push FLD_N  push EMPTY  push INPUT_MAX  push 0  call field_put
+end
+
+// Write the screen: the last VISIBLE lines of output, then the prompt
+// and the line being typed (last, so the cursor lands after it).
+func render
+  local total
+  local pos
+  local len
+  local o
+  local c
+  local i
+  push OUT_LEN  load  set len
+  get len  eqz
+  if
+    block loop
+      push HELP  get o  add  load8  set c
+      get c  eqz  branch 1
+      push SCREEN  get o  add  get c  store8
+      get o  push 1  add  set o
+      jump 0
+    end end
+    push SCREEN  get o  add  push 10  store8
+    get o  push 1  add  set o
+  end
+  call out_line_count  set total
+  get total  push VISIBLE  gt
+  if
+    get total  push VISIBLE  sub  call out_line_start  set pos
+  end
+  block loop
+    get pos  get len  ge  branch 1
+    get o  push SCREEN_MAX  ge  branch 1
+    push SCREEN  get o  add  push OUT_BUF  get pos  add  load8  store8
+    get o  push 1  add  set o
+    get pos  push 1  add  set pos
+    jump 0
+  end end
+  push SCREEN  get o  add  push PROMPT  load8  store8
+  push SCREEN  get o  add  push 1  add  push PROMPT  push 1  add  load8  store8
+  get o  push 2  add  set o
+  push FLD  push FLD_N  push SCREEN  get o  add  push 200  push 0  call field_show  set i
+  get i  push 0  gt
+  if
+    get o  get i  add  set o
+  end
+  push SELF  push BLOCK  push SCREEN  get o  call host_data_write  drop
+  push SHOWN  push 1  store
+end
+
+// Called before each paint. The screen only changes on a key, so this
+// writes it just once, for the first paint.
+export func repl_tick
+  push SHOWN  load
+  if
+    return
+  end
+  call render
+end
+
+// A key from the window: printable characters, Enter, Backspace, and
+// Up/Down for history. Returns 1 if the key was used.
+export func repl_key -> i32
+  param ch
+  local used
+  get ch  call handle_key  set used
+  get used
+  if
+    call render
+  end
+  get used
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 640                               
+// h: 236                               
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: 1                         
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show ~screen                   
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 1                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

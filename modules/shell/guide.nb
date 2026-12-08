@@ -1,0 +1,158 @@
+// cas9: 1
+// name: guide
+// version: 1
+// category: data
+// description: the agent's guide to NEos by topic (written by tools/agent_notes.py from tools/agent_guide.txt; the brief is agentinfo's)
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// No code. Read it with `read guide LINE`. The index: topic, the
+// line it starts on, how many facts.
+//
+// universal 23 18
+// modules 44 18
+// arch 65 4
+// pi 72 4
+// watch 79 3
+// plans 85 5
+
+// data universal
+//| universal.buttons: anything tapped is a [label] in a shown line (winedit button rows, [> label] chosen) or button.nb: button_draw, button_label, button_hit, button_touch (is the pointer a finger?); footer color sel_color press_color radius inset touch_min (watch 54); an owner's btn_color btn_radius win
+//| universal.scroll: scroller.nb owns every scroll: offsets, finger drag (scroller_touch, scroller_pan 1:1, scroller_drop saves at the lift), wheel, bars, side panels (scroller_part, scroller_at); apps never scroll, page or redraw for a scroll
+//| universal.lists: a list writes every line and marks the chosen ([> label], or a > line with chosen_line: 1); winedit keeps it in view; list.nb: list_key (Up/Down Home/End PgUp/PgDn; Enter -2, Esc -3, else -1), list_tap
+//| universal.keys_scroll: Home, End, PgUp/PgDn, Ctrl-U go to the focused window first (winedit_key returns its answer); only a key it does not use scrolls
+//| universal.field: a text box is field.nb: a 16-byte field (length, cursor, most, flags 1 hidden 2 no blanks) then text, in the module's memory; field_put, field_key (0 no, 1 taken, 2 Enter, 3 Esc), field_show; Delete 262, Backspace 127
+//| universal.field_footer: field.nb footer max_len 255, hide_char 42 (stars), cursor_char 1 (drawn as the cursor bar); paste arrives as keys at the cursor
+//| universal.confirm: yes/no is confirm.nb: confirm_line ([ Yes ]  [ No ]), confirm_key (y/Enter, n/Esc), confirm_tap, confirm_word; the asker writes the question
+//| universal.icons: icon.nb's grid (icon_grid_cols, icon_grid_x, icon_grid_y) for home and folders; icon_scale sets the size
+//| universal.openlist: openlist.nb: a row per open window [ name ] [ ... ] [ x ] (name fills the row: button_fill 1; front; parameter page; close, never unload); a hold on the NEos badge, a right click on it, or Ctrl-K
+//| universal.openlist_table: the open windows are the desktop's own table: desktop_win, desktop_win_front, desktop_win_close; openlist keeps only the chosen row
+//| universal.doc: saving is doc.nb (doc_files: the [ name ] rows an editor can open, shown by its OPEN button; blocks have no size cap): doc_new (draft: block doc_draft), doc_module/doc_block/doc_due, doc_save_as (new module made_by the editor, in group EDITOR_files or doc_group, icon_show 0), doc_open, doc_list; games too. notes: NEW, SAVE-AS (group notebook). sheet: a 5x9 spreadsheet, NEW SAVE-AS OPEN, cells A1=raw lines, =formulas through exprcalc.nb (A1, SUM(A1:B3)), #ERR on a fault or cycle. Names: never two modules of one name; Save as refuses a taken one (-2, said in the editor's ~status line); a dropped file gets name-YYYYMMDD, with no clock name-copy (doc_free_name; footer no_date). IDE SAVE keeps source. sdk.nb: the shared modules; check_apps.py flags apps doing their work
+//| universal.keyboard: keyboard.nb is the one on-screen keyboard (letters, 123 with paste, shift, ok, hide); shown when a window with keyboard: 1 is tapped
+//| universal.desktop: desktop.nb: windows, icons, home (compact under 640 px: swipe pages, hold 400 ms drags an icon, drop on one makes a folder), desktop_open, desktop_close, desktop_open_editor; a module that comes (loaded, saved, received) opens nothing by itself: whoever wants its window calls desktop_open(name); a window drawn by its decoder alone (a folder) gives keys to <decoder>_key or to nothing; swipe on a face shows the next face
+//| universal.bar: taskbar.nb: footer marks (the watch 0), battery_text, inset_x; status icons wifi, battery, bluetooth
+//| universal.settings: settings.nb: its block quick (module key min max step label; * every window) as [ - ] value [ + ], [ Wifi ], [ All defaults ]
+//| universal.screenfit: screenfit.nb sets footer values per screen from a profile block (p410x502 the watch); only again when the screen or profile changed, so settings changes stay
+//| universal.power: power.nb: power_level, power_next, power_hold; footer bright 80, dim 20, dim_after 15, off_after 30 (0 never)
+//| universal.battery: battery.nb: battery_status(0) percent or -1 (none: the Pi), (1) charging, (2) on USB
+// end universal
+
+// data modules
+//| module.http: http.nb: http_begin(method, url, body_len), http_header, http_write, http_status (redirects), http_get_header, http_read (streams), http_close, http_why, http_resolve; server side http_method, http_target, http_reply
+//| module.http_footer: http.nb is park: 1; footer redirects 5, connect_wait 20, read_wait 180 (seconds); https by TLS on wifi
+//| module.net: Pi: lwIP and Mbed TLS in the kernel (host_tcp_*, host_tls_*, host_net_why), wifi by sdio, cyw43, wifi, ip; watch: the port's espwifi, same names; else the serial relay (relay.nb)
+//| module.wifi: wifi.nb: networks as buttons, [ Look again ]; keeps saved_ssid and saved_key (hex, never the password), rejoins at start; [ Forget saved: NAME ] asks first
+//| module.cjson: cjson.nb (cJSON, Pi only: 1 MB): cjson_valid pretty minify get set (path a.b[2] or /a/b/2) count patch diff merge; long text cjson_clear, cjson_append, cjson_result
+//| module.js: js.nb (MuJS, ES5, park: 1, slow): js_eval(code, out, max), js_clear, js_append, js_result, js_reset; print goes to the terminal
+//| module.math: i64.nb, f64.nb: 64 bits as (low, high); the high half of a result from i64_hi() / f64_hi(); libm.nb as libm_<name>
+//| module.pictures: png.nb, jpeg.nb draw picture modules (shrunk to fit; jpeg baseline only, EXIF turned)
+//| module.files: every file becomes a module: wrap.nb (wrap_file) makes one in MODULES (text a document, a picture its bytes in block image), from DROP/ or a tap in the SD inspector; filetypes.nb has the formats
+//| module.sdinspect: sdinspect.nb: the card read only (host_card_list, host_card_read; N:DIR volume N), why a card is not used (host_card_status), what did not load
+//| module.card_writes: host_card_append, host_card_delete (never a loaded module's file), host_card_rescan: system modules only
+//| module.paste: paste.nb (watch): while shown serves http://WATCH/CODE (port 80), shown as a QR code (qr.nb) to scan; a phone pastes text: Copy keeps it in memory only (the keyboard's paste key types it anywhere), Send to chat sends it to the agent (chat_say); a window line starting with byte 2 and N rows is drawn by the module's <name>_draw_line(x, y, w, h, line)
+//| module.send: send.nb (Pi app): pairs with a watch code, asks what it has, sends apps and faces as buttons, [ Send Claude key ]; call send_pair "CODE", call send_module "name" "addr"
+//| module.receive: receive.nb (watch): listens while shown (port 7457), 12-character code, HMAC-SHA1 per piece; refuses wrong code, tampering, system modules, over 64 KB
+//| module.chat: chat.nb (watch): [ New ] [ Stop ] [ Key ] on top, the agent's lines (agent_print), typed line sent with ok (api_say); while it asks (ask_first 1) [ Yes ] [ No ] [ Stop ] right under the question; the window follows the end
+//| module.bootscreen: bootscreen.nb fades the person's NEos picture (a PNG in its block image; footer picture names the picture module) in while NEos starts and out as the desktop appears
+//| module.forge: ide.nb writes Opcode programs; RUN, SAVE; examples and faces (face_digital, face_analog, face_rings) carry their compiled NB, so opening one needs no compiler
+//| module.stubs: plans as stub modules (read NAME): roadmap watch watchui network hardening rings kernelout ramload quiet limits conntemp agentdomain netfilter clocksync forgelist appcards drivers trash rollback
+// end modules
+
+// data arch
+//| arch.boot: ramload's footer first (png bootscreen) load first, boot_phase draws the boot screen; a file that does not load is kept with its reason (host_load_failed; sysinfo not loaded N)
+//| arch.park_mode: the watch always parks; the Pi by ramload's footer disk 1 (default) or 0, awake 8 (least recently used parked first); a module not open and not a service, system tool, device or input is loaded lazily: only its function names read at boot, checked and built at its first call (a checker refusal then: it never runs); short of memory (the watch, past ramload keep 256 KB) an idle module not called for aside_after 30 s is set aside: its state to SWAP/ on the card, parked, its state read back at its next call (nothing lost); big picture blocks stay in their file (load and save around them)
+//| arch.checks: background checks (guard, canary, watchdog, folder sync) run only when something changes or the person acts, at most once a second
+//| arch.time: the watch takes UTC by SNTP over wifi (host_time_unix); clock.nb: footer tz (minutes, -420), clock_local, clock_daysec, clock_day, clock_minutes; the Pi: timesync.nb gives the same host_time_unix from a web server's Date line (HEAD to its footer url, every 3600 s, retry 30 s)
+// end arch
+
+// data pi
+//| pi.works: Pi, confirmed: wifi join and address, USB keyboard and mouse (one core), caps lock, TCP (a module sent to the watch)
+//| pi.untried: Pi, not tried: DNS, TLS, the browser (web http://example.com, then web example.com), the agent over wifi, the wheel, the boot screen, wifi rejoin, four cores
+//| pi.browser: browser.nb keeps a page's navigation and ignores its looks (2026-12-08): elements only (text, links, buttons, pictures), in the page's order, kinds clustered: links of a list or menu one row of buttons, a form's controls a row, pictures side by side (pic_row 480 px); no numbers: a link on a line of its own is a button of its words [ Moon ]; links side by side one row of buttons; a link inside a sentence stays words there and its button comes in a row under that line; pictures (PNG, JPEG) are drawn in the page: all fetched when the page comes, decoded with png_rows / jpeg_rows, shrunk to pic_w x pic_h (240 x 160), drawn by browser_draw_line (winedit's drawn line); a tap on a picture follows its link or opens it as a module; footer pictures 0 shows their words instead; forms: a box [ Search: ], a tick box [ on Safe ], a choice [ Size: Large ], a button [ Go ] (a tap uses it; a box is typed with field.nb: Enter keeps and sends, Tab the next box, Esc puts it back); GET or POST (a POST's redirect fetched with GET); a script-only button shows its words only; the main part first (menus, footers, banners, cookie notices after it under "More on this page:", footer reader 0 turns it off); cookies kept in memory per host; the font is ASCII: accented letters plain, other scripts left out (a link with no letters shows its site); radios of one name are one choice button [ amount: $10 ]
+//| pi.net_words: each network step is said on serial and in the terminal: [net] HOST is A.B.C.D, connected, name not found, could not connect; [tls] HOST: secure, certificate refused, handshake failed (dates not checked: no clock)
+// end pi
+
+// data watch
+//| watch.works: watch, confirmed: desktop, touch, scroll, keyboard, notes saved, wifi and time, battery, screen dim/off, the TF card, the IDE, receiving a module
+//| watch.untried: watch, not tried: the Claude API and agentdo, paste, wifi rejoin, face swipe, the boot screen, the open windows list, compiled examples
+//| watch.memory: ~4 MB PSRAM free at ready (QEMU; modules hold 4 KB granules, ~0.5 MB in all); growth keeps 256 KB free; cjson, js, most stubs stay on the card; sysinfo shows psram free and block
+// end watch
+
+// data plans
+//| pipeline: tools/pipeline/c2nb.sh: C -> clang WASM -> NB, C names kept, source in block source, 64 bits via i64/f64, musl libc inside, --flat for deep recursion; made cjson, js, libm, demos (modules/demo)
+//| security.open: all runs at EL1 with RAM writable and executable: a C bug (lwIP, Mbed TLS, FAT, USB) is the whole machine; network handles have no owner; the agent has the system's rights
+//| security.plan: hardening, rings, kernelout: W^X, a call gate, modules at EL0; C out of the kernel piece by piece
+//| open.ramload: next for memory: an index so boot reads no module, parking by memory rather than a count, the forge's function list from the kernel (forgelist)
+//| open.decisions: waiting on the person: fractional text sizes (a kernel change); keeping claudeapi's conversation when parked; a data line in NB; the browser's engines
+// end plans
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data: universal modules arch pi watch plans
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// park: 1                              

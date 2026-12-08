@@ -1,0 +1,25 @@
+i ucmp 1 -1
+i ucmp -1 1
+i ucmp 5 5
+i scmp 1 -1
+i scmp -1 1
+i scmp 5 5
+i udiv7 -1
+i udiv7 100
+i urem10 -1
+i urem10 12345
+i sdiv3 -7
+i sdiv3 -2147483648
+i srem5 -12
+i srem5 12
+i sdiv8 -9
+i sdiv8 9
+i udiv1000 -1
+i udiv1000 999999
+i digits -1
+i digits 0
+i digits 1000
+i umax -2 3
+i hash 0
+i hash 1
+i hash -1

@@ -1,0 +1,2887 @@
+// cas9: 1
+// name: claudeapi
+// version: 1
+// category: service
+// description: NEos calls the Claude API: a model reached over the network, NEos as the container; its tool is the terminal
+// format: nb
+// decoder: kernel
+// memory: 3
+// budget: 2000000000
+// init: api_init
+// tick: api_tick
+// public: api_init api_tick api_say api_chat_say api_set_key api_stop api_clear api_state api_use_claude api_use_local agent_info api_grant api_tool_line api_asking
+// host:
+// extern i32 host_providers(i32)
+// extern i32 host_data_read(i32, i32, i32, i32)
+// extern i32 http_ready()
+// extern i32 http_begin(str, str, i32)
+// extern i32 http_header(i32, str)
+// extern i32 http_write(i32, buf, i32)
+// extern i32 http_status(i32)
+// extern i32 http_read(i32, out, i32)
+// extern i32 http_close(i32)
+// extern i32 http_why(out, i32)
+// extern i32 cjson_clear()
+// extern i32 cjson_append(str)
+// extern i32 cjson_get(str, str, out, i32)
+// extern i32 cjson_count(str, str)
+// extern i32 cjson_result(i32, out, i32)
+// extern i32 term_run(buf, i32, out, i32)
+// extern i32 agent_run(i32, out, i32)
+// extern void term_print(buf, i32)
+// extern void agent_print(buf, i32)
+// extern i32 host_cas10_get(i32, i32, i32)
+// extern i32 desktop_again()
+// extern i32 confirm_line(out, i32)
+// extern i32 host_card_read(i32, i32, i32, i32, i32)
+// extern i32 host_card_delete(i32, i32)
+// extern i32 host_data_write(i32, i32, i32, i32)
+//
+// THE AGENT LOOP, ON THE PI. A line typed in the terminal that starts
+// with > goes here (api_say); on the next tick (the terminal's, before
+// it is painted: one step a paint, desktop_again asks for the next) it
+// is sent to the Claude
+// API (POST /v1/messages), the answer's text is printed in the
+// terminal, and each tool call it makes is run: the one tool is the
+// terminal itself (term_run: a line, exactly as a person types it, and
+// what the terminal printed back). Every line runs at once (the person,
+// 2026-12-03: "full open for Claude, worst case we reflash the Pi or
+// watch"; footer `ask_first` 0, the default). With `ask_first: 1` a
+// line that may change something
+// (reads_only says which do not) waits for the person: the answer's
+// text and such lines are shown, nothing of the answer runs, and
+// `agent yes` (api_grant 1) runs it all, `agent no` runs only the lines
+// that read and tells the agent the rest was not allowed. The results go back in one message
+// and the loop goes on until the model ends its turn. `agent stop`
+// stops it after the current step; `agent clear` starts a new
+// conversation; `agent key <key>` gives the API key (shown as stars,
+// kept only in this module's memory, never written to a block).
+//
+// The conversation is kept as JSON text (CONV): each assistant answer's
+// content array is appended as it came (as cjson writes it: no spaces),
+// thinking blocks and all, as the API requires; nothing in it is ever
+// edited. The answer is read by path (content[0].type) through cjson.nb
+// where it is on the card (the Pi); where it is not (the watch: too big
+// for its memory) by the small reader below, which walks the same paths
+// over the text where it is (jget, jcount).
+//
+// The HTTP is http.nb's, as every module's: wifi (TLS for https) when
+// the ip module has an address, else the serial relay; chunked answers,
+// why a connection failed. Until there is a way out, a message is kept
+// and the terminal says there is no network yet.
+//
+// THE KEY FROM THE CARD (2026-12-03, the Pi and the watch alike): a text
+// file CLAUDE.KEY (or CLAUDE.TXT) at the top of the card holding the key
+// (one line; blanks, line ends and a UTF-8 mark around it trimmed) is
+// read at start (api_init; again at the next message, card_key), kept in
+// the block `key` and taken as the key, and the file deleted. The key is
+// never printed: the next agent line says "key taken from the card",
+// how many characters and its shape (sk-ant-api...xyAA: the first 10
+// and last 4; agent info and an HTTP 401 say it too, so the person can
+// check it against theirs). UTF-16 files (Windows Notepad's "Unicode",
+// FF FE) are read too: their 0 bytes are left out. Every volume is looked at (the watch: its flash
+// and its TF card); a file the shell cannot delete (only the card in use
+// can be written) stays, and the agent says to remove it by hand.
+// Requests: model claude-opus-5-5, effort high, server-side fallbacks
+// (beta server-side-fallback-2026-07-01, fallbacks default), API
+// version 2026-10-21. A refusal (stop_reason refusal) is printed and
+// nothing of it is kept.
+
+const S_KEYN 8
+const S_CONVN 12
+const S_PEND 16
+const S_BUSY 20
+const S_W 24
+const S_WEND 28
+const S_OVER 32
+const S_SYSN 36
+const S_PLN 40
+const S_RESN 44
+const S_STEPS 48
+const S_BACKEND 52
+const S_LPORT 56
+const S_B 60
+const S_E 64
+const S_ST 68
+const S_RUN 72
+const S_ASK 80
+const S_GRANT 84
+const S_DRY 88
+const S_NEED 92
+const S_SHOWN 96
+const S_TLN 100
+const S_JB 104
+const S_JE 108
+const S_JC 112
+// the key from the card: 1 taken, 2 the file empty or too long, +4 the
+// file not deleted (a note said at the next agent line); its length
+const S_CARDM 116
+const S_CARDN 120
+const S_CARDK 124
+// the local server's host (was 384: inside KEY's 200 bytes)
+const LHOST 640
+const KEY 256
+const KEY_MAX 200
+const NUMB 512
+const PL 1024
+const PL_MAX 3000
+const TOUT 4096
+const TOUT_MAX 4000
+const IDB 8192
+const NAMEB 8448
+const PATHB 9216
+const JB 9472
+const KEYB 9600
+const STOPB 9728
+// the answer buttons (confirm.nb's row) printed under the question
+const ASKB 9856
+// the card's key file, read here, wiped once taken; the folder "N:"
+const CARDB 10240
+const CARDB_MAX 400
+const CARDD 10752
+const TXT 16384
+const TXT_MAX 60000
+const HDR 81920
+// THE ROOM (2026-12-01): the large buffers are laid out at the first
+// message, from the footer's `room` (KB; 1900 on the Pi, the watch's
+// profile less), above the module's first 3 pages, and the memory grown
+// to fit (mem_grow). Until then the module holds 192 KB. The buffers'
+// addresses and sizes are globals: G_CONV (the conversation), G_REQB
+// (the request), G_RESP (the answer), G_RES (tool results), G_SYS (the
+// system prompt), G_ARGB, G_BRIEF.
+const ROOM_BASE 196608
+// the system prompt: its own block `system`, then the brief (at most
+// 20 KB, one fact a line: agentinfo's block notes1, made from
+// tools/agent_brief.txt by tools/agent_notes.py)
+const SYS_MAX 24000
+const ARG_MAX 8000
+const BRIEF_MAX 32000
+global G_CONV 0
+global G_CONVMAX 0
+global G_REQB 0
+global G_REQMAX 0
+global G_RESP 0
+global G_RESPMAX 0
+global G_RES 0
+global G_RESMAX 0
+global G_SYS 0
+global G_ARGB 0
+global G_BRIEF 0
+global G_ROOM 0
+global G_TOCHAT 0
+const CHUNK 4000
+
+// JSON pieces: a backtick stands for a double quote (wstr turns it)
+string J_HEAD "{`model`:`claude-opus-5-5`,`max_tokens`:16000,`output_config`:{`effort`:`high`},`fallbacks`:`default`,`system`:"
+string J_TDESC "`name`:`terminal`,`description`:`Run one line in the NEos terminal, exactly as a person would type it, and get back what the terminal printed. help lists the commands, modules the modules, calls NAME a module's functions, call FN ARGS calls any function of any module.`"
+string J_TDESCW "`name`:`terminal`,`description`:`The hands of NEos on this watch (it has no terminal): one command a call. help | modules | read NAME [FROM] (the module's whole file, numbered lines) | get NAME KEY | set NAME KEY VALUE (a footer parameter: looks, sizes, colours) | write NAME, then the whole new text on the lines after | edit NAME, then the old text, a line =====, the new text (the old must occur once; prefer edit) | undo NAME | call FN ARGS (any module's function, numbers or text in double quotes, up to 8; = the answer; a host_ function given a made-up address can restart the watch) | restart (why the watch last restarted: a crash's reason and the NEos calls it was in). Modules are NB text: read one first and keep its form and footer.`"
+string J_SCHEMA "{`type`:`object`,`properties`:{`line`:{`type`:`string`,`description`:`the terminal line to run`}},`required`:[`line`],`additionalProperties`:false}"
+string J_CTOOLS1 ",`tools`:[{"
+string J_CTOOLS2 ",`input_schema`:"
+string J_CTOOLS3 ",`strict`:true}],`messages`:["
+string J_OHEAD "{`model`:`local`,`max_tokens`:4096,`tool_choice`:`auto`,`tools`:[{`type`:`function`,`function`:{"
+string J_OTOOLS2 ",`parameters`:"
+string J_OTOOLS3 "}}],`messages`:[{`role`:`system`,`content`:"
+string J_OTR1 "{`role`:`tool`,`tool_call_id`:"
+string J_OERR "error: "
+string J_OASST "{`role`:`assistant`,`content`:"
+string J_OCALLS ",`tool_calls`:"
+string J_TAIL "]}"
+string J_USER "{`role`:`user`,`content`:"
+string J_ASST "{`role`:`assistant`,`content`:"
+string J_TR1 "{`type`:`tool_result`,`tool_use_id`:"
+string J_TR2 ",`content`:"
+string J_TRERR ",`is_error`:true,`content`:"
+string SYS_DEF "You are the agent of NEos, an operating system on a Raspberry Pi. Your one tool runs a line in its terminal. Be brief."
+
+string H_CT "content-type: application/json"
+string M_POST "POST"
+string U_CLAUDE "https://api.anthropic.com/v1/messages"
+string U_HTTP "http://"
+string U_LOCAL "/v1/chat/completions"
+string F_HTTP "http_ready"
+string F_CJSON "cjson_get"
+string J_EMPTY ""
+string V_NULL "null"
+string P_CONTENT "content"
+string P_TYPE ".type"
+string P_TEXT ".text"
+string P_ID ".id"
+string P_NAME ".name"
+string P_LINE ".input.line"
+string P_STOP "stop_reason"
+string P_CATEGORY "stop_details.category"
+string P_ERRMSG "error.message"
+string P_CHOICES "choices"
+string P_MESSAGE "choices[0].message"
+string P_FINISH "choices[0].finish_reason"
+string P_MCONTENT "choices[0].message.content"
+string P_TCALLS "choices[0].message.tool_calls"
+string P_FNAME ".function.name"
+string P_FARGS ".function.arguments"
+string H_VER "anthropic-version: 2026-10-21"
+string H_BETA "anthropic-beta: server-side-fallback-2026-07-01"
+string H_KEY "x-api-key: "
+
+string F_RUN "term_run"
+string F_ARUN "agent_run"
+string SELF "claudeapi"
+string B_SYS "system"
+string B_BRIEF "brief"
+string B_KEY "key"
+string K_ROOM "room"
+string K_PLAIN "plain"
+string K_ASKF "ask_first"
+string F_TERMP "term_print"
+string F_AGENTP "agent_print"
+string B_NOTES "notes0"
+string T_NOTES "\n\nNEOS, THE BRIEF (one fact a line: number key: value):\n\n"
+string J_SYS1 "[{`type`:`text`,`text`:"
+string J_SYS2 ",`cache_control`:{`type`:`ephemeral`}}]"
+string J_NOTOOLS ",`messages`:["
+string M_NOROOM "agent: no memory for the conversation (the footer's room asks for more than there is)"
+string M_NOBRIEF "agent: no brief (the agentinfo module is not on the card)"
+string INFO_MOD "agentinfo"
+
+string K_CONTENT "content"
+string K_STOP "stop_reason"
+string K_TYPE "type"
+string K_TEXT "text"
+string K_ID "id"
+string K_NAME "name"
+string K_INPUT "input"
+string K_LINE "line"
+string K_ERROR "error"
+string K_MESSAGE "message"
+string K_DETAILS "stop_details"
+string K_CATEGORY "category"
+string V_TOOLUSE "tool_use"
+string V_TERMINAL "terminal"
+string V_MAXTOK "max_tokens"
+string V_REFUSAL "refusal"
+string K_CHOICES "choices"
+string K_FINISH "finish_reason"
+string K_TOOLCALLS "tool_calls"
+string K_FUNCTION "function"
+string K_ARGS "arguments"
+string V_LENGTH "length"
+string M_USEC "agent: using Claude (api.anthropic.com); a new conversation"
+string M_USEL "agent: using the model at "
+string M_NEWC "; a new conversation"
+
+string M_NOKEY "agent: no API key yet. Type: agent key YOUR-KEY (shown as stars, kept only in memory), or put a text file CLAUDE.KEY with it at the top of the card and start again"
+string M_NOKEYW "agent: no API key yet. Tap [ Key ] above and type it (or send it from the Pi: Receive here, the Pi's Send, [ Send Claude key ]; or a text file CLAUDE.KEY at the top of the card, then start again)."
+string CK_KEY "CLAUDE.KEY"
+string CK_TXT "CLAUDE.TXT"
+string M_CARDOK "agent: key taken from the card, the file deleted; characters: "
+string M_CARDKEPT "agent: key taken from the card; characters: "
+string M_CARDBAD "agent: the key file on the card was empty or too long: no key taken"
+string M_CARDLEFT "agent: the key file (CLAUDE.KEY or CLAUDE.TXT) could not be deleted from the card: remove it by hand"
+string M_KEYSET "agent: an API key is set; characters: "
+string M_KEYCARD "agent: (the key was taken from the card)"
+string M_KEYNONE "agent: no API key is set"
+string M_NONET "agent: no network yet (no wifi address and no relay). Your message is kept and goes with the next one."
+string M_OPEN "agent: could not connect, error "
+string M_SEND "agent: the request could not be sent, error "
+string M_HTTP "agent: the API answered HTTP "
+string M_COLON ": "
+string M_REFUSE "agent: the request was declined (refusal) "
+string M_MAXTOK "agent: the answer reached max_tokens and was cut"
+string M_FULL "agent: the conversation is full; start a new one: tap [ New ] (or type agent clear)"
+string M_BAD "agent: the answer could not be read"
+string M_STOPPED "agent: stopped"
+string M_CLEARED "agent: a new conversation"
+string M_KEYOK "agent: key kept in memory, characters: "
+string M_DOTS "..."
+string M_COMMA ", "
+string M_KEYSENT1 "agent: the key sent: "
+string M_KEYSENT2 " characters, "
+string M_KEYSENT3 ": check it against yours (an expired or deleted key is refused the same way)"
+string M_KEYOAT "agent: a key starting sk-ant-oat is a Claude login token, not an API key (sk-ant-api...): make an API key in the Console"
+string K_OAT "sk-ant-oat"
+string M_CLAUDE "claude: "
+string M_MODEL "model: "
+string R_UNKNOWN "unknown tool: the only tool is terminal"
+string R_NOLINE "no line given"
+string R_CUT "not run: the answer was cut before this call was complete"
+string R_NOTERM "the terminal is not loaded"
+string R_EMPTY "(no output)"
+string R_DENIED "not run: the person did not allow it"
+string RO_WORDS "help modules exports read calls running ver count get"
+string RO_AGENT "agent info"
+string M_ASK1 "agent wants to run: "
+string M_ASK2 "agent: allow? [ Yes ] runs it, [ No ] does not (or type  agent yes / agent no)"
+string F_CONFIRM "confirm_line"
+string M_ASK2W "agent: allow? tap [ Yes ] or [ No ] below"
+string M_NOASK "agent: nothing is waiting for an answer"
+string M_DROP "agent: what it asked to run was dropped (not run)"
+
+// ── the writer: bytes to S_W, up to S_WEND (S_OVER set if it is full) ──
+func wbeg
+  param base
+  param max
+  push S_W  get base  store
+  push S_WEND  get base  get max  add  store
+  push S_OVER  push 0  store
+end
+
+func wpos -> i32
+  push S_W  load
+end
+
+func wput
+  param c
+  push S_W  load  push S_WEND  load  ge_u
+  if
+    push S_OVER  push 1  store
+    return
+  end
+  push S_W  load  get c  store8
+  push S_W  push S_W  load  push 1  add  store
+end
+
+// a string of this module, a backtick written as a double quote
+func wstr
+  param s
+  local c
+  block loop
+    get s  load8  set c
+    get c  eqz  branch 1
+    get c  push 96  eq
+    if
+      push 34  set c
+    end
+    get c  call wput
+    get s  push 1  add  set s
+    jump 0
+  end end
+end
+
+func wraw
+  param p
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  call wput
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func wdec
+  param v
+  local n
+  push NUMB  push 20  add  set n
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get n  push NUMB  push 20  add  get n  sub  call wraw
+end
+
+func hexd -> i32
+  param v
+  get v  push 15  and  set v
+  get v  push 10  lt
+  if
+    get v  push 48  add  return
+  end
+  get v  push 87  add
+end
+
+// n bytes as the inside of a JSON string
+func wesc
+  param p
+  param n
+  local i
+  local c
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  set c
+    get c  push 34  eq  get c  push 92  eq  or
+    if
+      push 92  call wput
+      get c  call wput
+    else
+      get c  push 10  eq
+      if
+        push 92  call wput  push 110  call wput
+      else
+        get c  push 13  eq
+        if
+          push 92  call wput  push 114  call wput
+        else
+          get c  push 9  eq
+          if
+            push 92  call wput  push 116  call wput
+          else
+            get c  push 32  lt
+            if
+              push 92  call wput  push 117  call wput  push 48  call wput  push 48  call wput
+              get c  push 4  shr_u  call hexd  call wput
+              get c  call hexd  call wput
+            else
+              get c  call wput
+            end
+          end
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// n bytes as a JSON string
+func wq
+  param p
+  param n
+  push 34  call wput
+  get p  get n  call wesc
+  push 34  call wput
+end
+
+func slen -> i32
+  param s
+  local n
+  block loop
+    get s  get n  add  load8  eqz  branch 1
+    get n  push 1  add  set n
+    jump 0
+  end end
+  get n
+end
+
+// ── printing to the terminal ──
+func lbeg
+  push S_PLN  push 0  store
+end
+
+func laddn
+  param p
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    push S_PLN  load  push PL_MAX  ge  branch 1
+    push PL  push S_PLN  load  add  get p  get i  add  load8  store8
+    push S_PLN  push S_PLN  load  push 1  add  store
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+func ladd
+  param s
+  get s  get s  call slen  call laddn
+end
+
+func ldec
+  param v
+  local n
+  get v  push 0  lt
+  if
+    push NUMB  push 45  store8
+    push NUMB  push 1  call laddn
+    push 0  get v  sub  set v
+  end
+  push NUMB  push 20  add  set n
+  block loop
+    get n  push 1  sub  set n
+    get n  get v  push 10  rem_u  push 48  add  store8
+    get v  push 10  div_u  set v
+    get v  eqz  branch 1
+    jump 0
+  end end
+  get n  push NUMB  push 20  add  get n  sub  call laddn
+end
+
+// a line out: to the terminal (term_print, the Pi) or to the agent's
+// window (agent_print, chat on the watch)
+func lput
+  param p
+  param n
+  global_get G_TOCHAT
+  if
+    push F_AGENTP  call host_providers
+    if
+      get p  get n  call agent_print
+      return
+    end
+  end
+  push F_TERMP  call host_providers
+  if
+    get p  get n  call term_print
+  else
+    push F_AGENTP  call host_providers
+    if
+      get p  get n  call agent_print
+    end
+  end
+end
+
+// THE ONE PLACE THE AGENT'S TEXT GOES OUT (2026-12-03, the watch's chat
+// showed "and s / ettings": lines cut every 200 characters, each piece a
+// line of its own). What is in PL goes out as ONE line while it fits
+// the line where it goes (the terminal keeps 255 a line, chat 2000);
+// a longer one in pieces cut at a space, never inside a word. The window
+// wraps the rest (winedit). all 0: only while more than a piece is held
+// (the rest waits for more of the same line).
+func lflush
+  param all
+  local lim
+  local cut
+  local k
+  local i
+  push F_TERMP  call host_providers  global_get G_TOCHAT  eqz  and
+  if
+    push 250  set lim
+  else
+    push 2000  set lim
+  end
+  get all  push S_PLN  load  eqz  and
+  if
+    // an empty line is a line too
+    push PL  push 0  call lput
+    return
+  end
+  block loop
+    push S_PLN  load  eqz  branch 1
+    get all  eqz  push S_PLN  load  get lim  le  and  branch 1
+    push S_PLN  load  set cut
+    get cut  get lim  gt
+    if
+      // the last space at or before lim, in its second half
+      get lim  set cut
+      block loop
+        get cut  get lim  push 2  div  le  branch 1
+        push PL  get cut  add  load8  push 32  eq  branch 1
+        get cut  push 1  sub  set cut
+        jump 0
+      end end
+      push PL  get cut  add  load8  push 32  ne
+      if
+        get lim  set cut
+      end
+    end
+    push PL  get cut  call lput
+    // the spaces at the cut go with it
+    block loop
+      get cut  push S_PLN  load  ge  branch 1
+      push PL  get cut  add  load8  push 32  ne  branch 1
+      get cut  push 1  add  set cut
+      jump 0
+    end end
+    push S_PLN  load  get cut  sub  set k
+    push 0  set i
+    block loop
+      get i  get k  ge  branch 1
+      push PL  get i  add  push PL  get cut  add  get i  add  load8  store8
+      get i  push 1  add  set i
+      jump 0
+    end end
+    push S_PLN  get k  store
+    jump 0
+  end end
+end
+
+func lend
+  push 1  call lflush
+  push S_PLN  push 0  store
+end
+
+// one character more of the line being made (a long one goes out in
+// pieces as it grows)
+func lpush
+  param c
+  push S_PLN  load  push PL_MAX  ge
+  if
+    push 0  call lflush
+  end
+  push PL  push S_PLN  load  add  get c  store8
+  push S_PLN  push S_PLN  load  push 1  add  store
+end
+
+func say
+  param s
+  call lbeg  get s  call ladd  call lend
+end
+
+func say_n
+  param s
+  param v
+  call lbeg  get s  call ladd  get v  call ldec  call lend
+end
+
+// how many of the line's backtick runs (` or ```) go: all of them in
+// pairs (an odd last one stays: it may be meant)
+func ticks_pairs -> i32
+  param p
+  param n
+  local i
+  local k
+  block loop
+    get i  get n  ge  branch 1
+    get p  get i  add  load8  push 96  eq
+    if
+      get i  eqz
+      if
+        get k  push 1  add  set k
+      else
+        get p  get i  add  push 1  sub  load8  push 96  ne
+        if
+          get k  push 1  add  set k
+        end
+      end
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get k  get k  push 2  rem_u  sub
+end
+
+// how many of the line's ** go: in pairs, as the backticks
+func stars_pairs -> i32
+  param p
+  param n
+  local i
+  local k
+  block loop
+    get i  push 1  add  get n  ge  branch 1
+    get p  get i  add  load8  push 42  eq  get p  get i  add  push 1  add  load8  push 42  eq  and
+    if
+      get k  push 1  add  set k
+      get i  push 1  add  set i
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get k  get k  push 2  rem_u  sub
+end
+
+// the agent's text: a real newline starts a line, nothing else does (a
+// line goes out whole where it fits: lflush); with mark, the first line
+// marked claude: (or model:) and, while the footer's `plain` is 1 (the
+// default), the markdown marks ** and ` dropped in pairs (the screen
+// shows characters as they are; the brief asks for plain text, this is
+// the safety net)
+func print_text
+  param p
+  param n
+  param mark
+  local s
+  local e
+  local i
+  local c
+  local plain
+  local bt
+  local st
+  local first
+  get mark  set first
+  get mark
+  if
+    push SELF  push K_PLAIN  push 1  call host_cas10_get  set plain
+  end
+  block loop
+    get s  get n  ge  branch 1
+    get s  set e
+    block loop
+      get e  get n  ge  branch 1
+      get p  get e  add  load8  push 10  eq  branch 1
+      get e  push 1  add  set e
+      jump 0
+    end end
+    call lbeg
+    get first
+    if
+      push S_BACKEND  load
+      if
+        push M_MODEL  call ladd
+      else
+        push M_CLAUDE  call ladd
+      end
+      push 0  set first
+    end
+    push 0  set bt
+    push 0  set st
+    get plain
+    if
+      get p  get s  add  get e  get s  sub  call ticks_pairs  set bt
+      get p  get s  add  get e  get s  sub  call stars_pairs  set st
+    end
+    get s  set i
+    block loop
+      get i  get e  ge  branch 1
+      get p  get i  add  load8  set c
+      get c  push 96  eq  get bt  push 0  gt  and
+      if
+        // a backtick run dropped
+        block loop
+          get i  get e  ge  branch 1
+          get p  get i  add  load8  push 96  ne  branch 1
+          get i  push 1  add  set i
+          jump 0
+        end end
+        get bt  push 1  sub  set bt
+      else
+        get c  push 42  eq  get st  push 0  gt  and  get i  push 1  add  get e  lt  and
+        if
+          get p  get i  add  push 1  add  load8  push 42  eq
+          if
+            get st  push 1  sub  set st
+            get i  push 2  add  set i
+          else
+            get c  call lpush
+            get i  push 1  add  set i
+          end
+        else
+          get c  call lpush
+          get i  push 1  add  set i
+        end
+      end
+      jump 0
+    end end
+    call lend
+    get e  push 1  add  set s
+    jump 0
+  end end
+end
+
+// ── reading JSON where it is (where cjson.nb is not: the watch) ──
+func jws -> i32
+  param p
+  param e
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 32  gt_u  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p
+end
+
+// p at a string's opening quote: just past its closing one
+func jsend -> i32
+  param p
+  param e
+  local c
+  get p  push 1  add  set p
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  set c
+    get c  push 92  eq
+    if
+      get p  push 2  add  set p
+      jump 1
+    end
+    get c  push 34  eq
+    if
+      get p  push 1  add  return
+    end
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get e
+end
+
+// p at a value: just past it
+func jskip -> i32
+  param p
+  param e
+  local c
+  local d
+  get p  get e  call jws  set p
+  get p  get e  ge_u
+  if
+    get e  return
+  end
+  get p  load8  set c
+  get c  push 34  eq
+  if
+    get p  get e  call jsend  return
+  end
+  get c  push 123  eq  get c  push 91  eq  or
+  if
+    block loop
+      get p  get e  ge_u  branch 1
+      get p  load8  set c
+      get c  push 34  eq
+      if
+        get p  get e  call jsend  set p
+        jump 1
+      end
+      get c  push 123  eq  get c  push 91  eq  or
+      if
+        get d  push 1  add  set d
+      end
+      get c  push 125  eq  get c  push 93  eq  or
+      if
+        get d  push 1  sub  set d
+        get d  eqz
+        if
+          get p  push 1  add  return
+        end
+      end
+      get p  push 1  add  set p
+      jump 0
+    end end
+    get e  return
+  end
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  set c
+    get c  push 44  eq  get c  push 125  eq  or  get c  push 93  eq  or  get c  push 33  lt_u  or  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get p
+end
+
+// 1 if the JSON string at q (no escapes) is the string s
+func jis -> i32
+  param q
+  param s
+  local c
+  get q  eqz
+  if
+    push 0  return
+  end
+  get q  load8  push 34  ne
+  if
+    push 0  return
+  end
+  get q  push 1  add  set q
+  block loop
+    get q  load8  set c
+    get c  push 34  eq  branch 1
+    get c  get s  load8  ne
+    if
+      push 0  return
+    end
+    get q  push 1  add  set q
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get s  load8  eqz
+end
+
+// the value of key in the object at p (its start), 0 if none
+func jkey -> i32
+  param p
+  param e
+  param key
+  local k
+  local v
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  get e  call jws  set p
+  get p  get e  ge_u
+  if
+    push 0  return
+  end
+  get p  load8  push 123  ne
+  if
+    push 0  return
+  end
+  get p  push 1  add  set p
+  block loop
+    get p  get e  call jws  set p
+    get p  get e  ge_u  branch 1
+    get p  load8  push 34  ne  branch 1
+    get p  set k
+    get p  get e  call jsend  set p
+    get p  get e  call jws  set p
+    get p  get e  ge_u  branch 1
+    get p  load8  push 58  ne  branch 1
+    get p  push 1  add  get e  call jws  set v
+    get k  get key  call jis
+    if
+      get v  return
+    end
+    get v  get e  call jskip  set p
+    get p  get e  call jws  set p
+    get p  get e  ge_u  branch 1
+    get p  load8  push 44  ne  branch 1
+    get p  push 1  add  set p
+    jump 0
+  end end
+  push 0
+end
+
+func hexv -> i32
+  param c
+  get c  push 48  ge  get c  push 57  le  and
+  if
+    get c  push 48  sub  return
+  end
+  get c  push 97  ge  get c  push 102  le  and
+  if
+    get c  push 87  sub  return
+  end
+  get c  push 65  ge  get c  push 70  le  and
+  if
+    get c  push 55  sub  return
+  end
+  push -1
+end
+
+func hex4 -> i32
+  param p
+  local v
+  local i
+  block loop
+    get i  push 4  ge  branch 1
+    get v  push 4  shl  get p  get i  add  load8  call hexv  push 15  and  or  set v
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get v
+end
+
+func utf8 -> i32
+  param d
+  param u
+  get u  push 0x80  lt
+  if
+    get d  get u  store8
+    push 1  return
+  end
+  get u  push 0x800  lt
+  if
+    get d  push 0xC0  get u  push 6  shr_u  or  store8
+    get d  push 1  add  push 0x80  get u  push 63  and  or  store8
+    push 2  return
+  end
+  get u  push 0x10000  lt
+  if
+    get d  push 0xE0  get u  push 12  shr_u  or  store8
+    get d  push 1  add  push 0x80  get u  push 6  shr_u  push 63  and  or  store8
+    get d  push 2  add  push 0x80  get u  push 63  and  or  store8
+    push 3  return
+  end
+  get d  push 0xF0  get u  push 18  shr_u  or  store8
+  get d  push 1  add  push 0x80  get u  push 12  shr_u  push 63  and  or  store8
+  get d  push 2  add  push 0x80  get u  push 6  shr_u  push 63  and  or  store8
+  get d  push 3  add  push 0x80  get u  push 63  and  or  store8
+  push 4
+end
+
+func unesc -> i32
+  param c
+  get c  push 110  eq
+  if
+    push 10  return
+  end
+  get c  push 116  eq
+  if
+    push 9  return
+  end
+  get c  push 114  eq
+  if
+    push 13  return
+  end
+  get c  push 98  eq
+  if
+    push 8  return
+  end
+  get c  push 102  eq
+  if
+    push 12  return
+  end
+  get c
+end
+
+// the JSON string at p, decoded (UTF-8) into out: its length
+func jstr -> i32
+  param p
+  param e
+  param out
+  param max
+  local n
+  local c
+  local u
+  local u2
+  get p  eqz
+  if
+    push 0  return
+  end
+  get p  load8  push 34  ne
+  if
+    push 0  return
+  end
+  get p  push 1  add  set p
+  block loop
+    get p  get e  ge_u  branch 1
+    get n  get max  push 5  sub  ge  branch 1
+    get p  load8  set c
+    get c  push 34  eq  branch 1
+    get c  push 92  eq
+    if
+      get p  push 1  add  load8  set c
+      get p  push 2  add  set p
+      get c  push 117  eq
+      if
+        get p  call hex4  set u
+        get p  push 4  add  set p
+        get u  push 0xD800  ge  get u  push 0xDBFF  le  and
+        if
+          get p  load8  push 92  eq  get p  push 1  add  load8  push 117  eq  and
+          if
+            get p  push 2  add  call hex4  set u2
+            get u2  push 0xDC00  ge  get u2  push 0xDFFF  le  and
+            if
+              get u  push 0xD800  sub  push 10  shl  get u2  push 0xDC00  sub  or  push 0x10000  add  set u
+              get p  push 6  add  set p
+            end
+          end
+        end
+        get out  get n  add  get u  call utf8  get n  add  set n
+        jump 2
+      end
+      get out  get n  add  get c  call unesc  store8
+      get n  push 1  add  set n
+      jump 1
+    end
+    get out  get n  add  get c  store8
+    get n  push 1  add  set n
+    get p  push 1  add  set p
+    jump 0
+  end end
+  get out  get n  add  push 0  store8
+  get n
+end
+
+// ── the answer's JSON: cjson.nb where it is (the Pi), else this reader ──
+// The answer is read by path, as cjson_get takes them: `content[2].type`,
+// `choices[0].message.tool_calls`. A string's value comes decoded, any
+// other value as its JSON text. With cjson.nb on the card (the Pi) the
+// answer is given to it (cjson_clear, cjson_append 4 KB a call) and asked
+// (cjson_get, cjson_count; longer values in pieces with cjson_result).
+// Without it (the watch: cjson is 1 MB of text and needs more memory to
+// wake than the watch has free) the small reader above walks the same
+// paths over the text where it is. One way to ask, two ways to answer.
+
+// the document: n bytes at p (the answer, or a tool call's arguments)
+func jload
+  param p
+  param n
+  local i
+  local k
+  local c
+  push S_JB  get p  store
+  push S_JE  get p  get n  add  store
+  push F_CJSON  call host_providers  set c
+  push S_JC  get c  store
+  get c  eqz
+  if
+    return
+  end
+  call cjson_clear  drop
+  block loop
+    get i  get n  ge  branch 1
+    get n  get i  sub  set k
+    get k  push 4000  gt
+    if
+      push 4000  set k
+    end
+    // a piece as a string: a 0 after it for the call, the byte put back
+    get p  get i  add  get k  add  load8  set c
+    get p  get i  add  get k  add  push 0  store8
+    get p  get i  add  call cjson_append  drop
+    get p  get i  add  get k  add  get c  store8
+    get i  get k  add  set i
+    jump 0
+  end end
+end
+
+// the document given to cjson again (a tool that ran may have used it)
+func jagain
+  push S_JC  load
+  if
+    push S_JB  load  push S_JE  load  push S_JB  load  sub  call jload
+  end
+end
+
+// the value at path, this reader's way: where it starts in [S_JB, S_JE),
+// 0 if there is none
+func jwalk -> i32
+  param path
+  local p
+  local e
+  local c
+  local k
+  local n
+  push S_JB  load  set p
+  push S_JE  load  set e
+  get p  get e  call jws  set p
+  block loop
+    get path  load8  set c
+    get c  eqz  branch 1
+    get c  push 46  eq
+    if
+      get path  push 1  add  set path
+      jump 1
+    end
+    get c  push 91  eq
+    if
+      // [n]: the array's item n
+      push 0  set n
+      get path  push 1  add  set path
+      block loop
+        get path  load8  push 48  lt  branch 1
+        get path  load8  push 57  gt  branch 1
+        get n  push 10  mul  get path  load8  push 48  sub  add  set n
+        get path  push 1  add  set path
+        jump 0
+      end end
+      get path  load8  push 93  eq
+      if
+        get path  push 1  add  set path
+      end
+      get p  get e  ge_u
+      if
+        push 0  return
+      end
+      get p  load8  push 91  ne
+      if
+        push 0  return
+      end
+      get p  push 1  add  get e  call jws  set p
+      block loop
+        get n  eqz  branch 1
+        get p  get e  ge_u  branch 1
+        get p  load8  push 93  eq  branch 1
+        get p  get e  call jskip  get e  call jws  set p
+        get p  get e  lt_u
+        if
+          get p  load8  push 44  eq
+          if
+            get p  push 1  add  get e  call jws  set p
+          end
+        end
+        get n  push 1  sub  set n
+        jump 0
+      end end
+      get n  get p  get e  ge_u  or
+      if
+        push 0  return
+      end
+      get p  load8  push 93  eq
+      if
+        push 0  return
+      end
+      jump 1
+    end
+    // a key, up to the next . or [
+    push 0  set k
+    block loop
+      get path  get k  add  load8  set c
+      get c  eqz  branch 1
+      get c  push 46  eq  branch 1
+      get c  push 91  eq  branch 1
+      get k  push 60  ge  branch 1
+      push KEYB  get k  add  get c  store8
+      get k  push 1  add  set k
+      jump 0
+    end end
+    push KEYB  get k  add  push 0  store8
+    get path  get k  add  set path
+    get p  get e  push KEYB  call jkey  set p
+    get p  eqz
+    if
+      push 0  return
+    end
+    jump 0
+  end end
+  get p
+end
+
+// cjson_get's answer (its whole length r, the first piece in out) made
+// whole: the rest read with cjson_result; the length kept, -1 for none
+func jrest -> i32
+  param r
+  param out
+  param max
+  local off
+  local k
+  get r  push 0  lt
+  if
+    get out  push 0  store8
+    push -1  return
+  end
+  get max  push 4096  call imin_r  push 1  sub  set off
+  block loop
+    get off  get r  ge  branch 1
+    get off  get max  push 1  sub  ge  branch 1
+    get off  get out  get off  add  get max  get off  sub  push 4096  call imin_r  call cjson_result  set k
+    get k  push 0  le  branch 1
+    get off  get k  add  set off
+    jump 0
+  end end
+  get r  get max  push 1  sub  call imin_r  set r
+  get out  get r  add  push 0  store8
+  get r
+end
+
+// the value at path of the document (text 0) or of the text at text (a
+// 0 after it): into out (at most max - 1 bytes and a 0), its length; -1
+// if there is none, or it is null
+func jget_in -> i32
+  param text
+  param path
+  param out
+  param max
+  local v
+  local e
+  local n
+  local sb
+  local se
+  push S_JC  load
+  if
+    get text  eqz
+    if
+      push J_EMPTY  set text
+    end
+    get text  get path  get out  get max  push 4096  call imin_r  call cjson_get
+    get out  get max  call jrest  set n
+  else
+    push S_JB  load  set sb
+    push S_JE  load  set se
+    get text
+    if
+      push S_JB  get text  store
+      push S_JE  get text  get text  call slen  add  store
+    end
+    push S_JE  load  set e
+    get path  call jwalk  set v
+    push S_JB  get sb  store
+    push S_JE  get se  store
+    get v  eqz
+    if
+      get out  push 0  store8
+      push -1  return
+    end
+    get v  load8  push 34  eq
+    if
+      get v  get e  get out  get max  call jstr  return
+    end
+    get v  get e  call jskip  get v  sub  get max  push 1  sub  call imin_r  set n
+    get out  get v  get n  call mcopy
+    get out  get n  add  push 0  store8
+  end
+  get n  push 4  eq
+  if
+    get out  push V_NULL  push 4  call same
+    if
+      get out  push 0  store8
+      push -1  return
+    end
+  end
+  get n
+end
+
+func jget -> i32
+  param path
+  param out
+  param max
+  push 0  get path  get out  get max  call jget_in
+end
+
+// how many items the array at path has (an object: 0 here, its keys with
+// cjson); -1 if there is none
+func jcount -> i32
+  param path
+  local p
+  local e
+  local n
+  push S_JC  load
+  if
+    push J_EMPTY  get path  call cjson_count  set n
+    get n  push 0  lt
+    if
+      push -1  return
+    end
+    get n  return
+  end
+  get path  call jwalk  set p
+  get p  eqz
+  if
+    push -1  return
+  end
+  get p  load8  push 91  ne
+  if
+    get p  load8  push 123  eq
+    if
+      push 0  return
+    end
+    push -1  return
+  end
+  push S_JE  load  set e
+  get p  push 1  add  get e  call jws  set p
+  block loop
+    get p  get e  ge_u  branch 1
+    get p  load8  push 93  eq  branch 1
+    get n  push 1  add  set n
+    get p  get e  call jskip  get e  call jws  set p
+    get p  get e  lt_u
+    if
+      get p  load8  push 44  eq
+      if
+        get p  push 1  add  get e  call jws  set p
+      end
+    end
+    jump 0
+  end end
+  get n
+end
+
+// the value at path written into the writer as it is (its JSON); 0 if
+// there is none
+func wjson -> i32
+  param path
+  local n
+  local room
+  push S_WEND  load  push S_W  load  sub  set room
+  get room  push 2  lt
+  if
+    push S_OVER  push 1  store
+    push 0  return
+  end
+  get path  push S_W  load  get room  call jget  set n
+  get n  push 0  lt
+  if
+    push 0  return
+  end
+  get n  get room  push 1  sub  ge
+  if
+    push S_OVER  push 1  store
+  end
+  push S_W  push S_W  load  get n  add  store
+  push 1
+end
+
+// a path: prefix, [i], then suffix (both NUL-ended), in PATHB
+func jp -> i32
+  param pre
+  param i
+  param suf
+  local n
+  local k
+  push PATHB  get pre  push 120  call mcopy_s  set n
+  push PATHB  get n  add  push 91  store8
+  get n  push 1  add  set n
+  push NUMB  push 20  add  set k
+  block loop
+    get k  push 1  sub  set k
+    get k  get i  push 10  rem_u  push 48  add  store8
+    get i  push 10  div_u  set i
+    get i  eqz  branch 1
+    jump 0
+  end end
+  block loop
+    get k  push NUMB  push 20  add  ge  branch 1
+    push PATHB  get n  add  get k  load8  store8
+    get n  push 1  add  set n
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push PATHB  get n  add  push 93  store8
+  get n  push 1  add  set n
+  push PATHB  get n  add  get suf  push 100  call mcopy_s  get n  add  set n
+  push PATHB  get n  add  push 0  store8
+  push PATHB
+end
+
+// 1 if the NUL-ended strings a and b are the same
+func streq -> i32
+  param a
+  param b
+  local c
+  block loop
+    get a  load8  set c
+    get c  get b  load8  ne
+    if
+      push 0  return
+    end
+    get c  eqz  branch 1
+    get a  push 1  add  set a
+    get b  push 1  add  set b
+    jump 0
+  end end
+  push 1
+end
+
+// ── the request ──
+func put_sys
+  push S_SYSN  load
+  if
+    global_get G_SYS  push S_SYSN  load  call wq
+  else
+    push SYS_DEF  push SYS_DEF  call slen  call wq
+  end
+end
+
+func build_req -> i32
+  global_get G_REQB  global_get G_REQMAX  call wbeg
+  push S_BACKEND  load
+  if
+    // OpenAI chat completions (llama.cpp's server, a phone's model)
+    push J_OHEAD  call wstr
+    push J_TDESC  call wstr  push J_OTOOLS2  call wstr  push J_SCHEMA  call wstr
+    push J_OTOOLS3  call wstr  call put_sys  push 125  call wput
+    push S_CONVN  load
+    if
+      push 44  call wput
+    end
+  else
+    push J_HEAD  call wstr
+    // the system prompt as one cached block: each request of a
+    // conversation sends it again
+    push J_SYS1  call wstr  call put_sys  push J_SYS2  call wstr
+    // the tool is the terminal; where there is none (the watch), the
+    // same tool run by agentdo (agent_run); none if neither is here
+    push F_RUN  call host_providers  push F_ARUN  call host_providers  or
+    if
+      push J_CTOOLS1  call wstr
+      push F_RUN  call host_providers
+      if
+        push J_TDESC  call wstr
+      else
+        push J_TDESCW  call wstr
+      end
+      push J_CTOOLS2  call wstr
+      push J_SCHEMA  call wstr  push J_CTOOLS3  call wstr
+    else
+      push J_NOTOOLS  call wstr
+    end
+  end
+  global_get G_CONV  push S_CONVN  load  call wraw
+  push J_TAIL  call wstr
+  push S_OVER  load
+  if
+    push -1  return
+  end
+  call wpos  global_get G_REQB  sub
+end
+
+func mcopy
+  param d
+  param s
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// the conversation, one more message: the writer is set to its end
+// (with a comma if it is not the first)
+func conv_open
+  global_get G_CONV  push S_CONVN  load  add  global_get G_CONVMAX  push S_CONVN  load  sub  call wbeg
+  push S_CONVN  load
+  if
+    push 44  call wput
+  end
+end
+
+// 1 if it fit (then it is kept), 0 if not
+func conv_close -> i32
+  push S_OVER  load
+  if
+    push 0  return
+  end
+  push S_CONVN  call wpos  global_get G_CONV  sub  store
+  push 1
+end
+
+func imin_r -> i32
+  param a
+  param b
+  get a  get b  gt
+  if
+    get b  return
+  end
+  get a
+end
+
+// one tool result into RES (the writer is on RES), in the backend's form
+func result_put
+  param err
+  param p
+  param n
+  push S_DRY  load
+  if
+    return
+  end
+  push S_RESN  load
+  if
+    push 44  call wput
+  end
+  push S_BACKEND  load
+  if
+    push J_OTR1  call wstr
+    push IDB  push IDB  call slen  call wq
+    push J_TR2  call wstr
+    push 34  call wput
+    get err
+    if
+      push J_OERR  push J_OERR  call slen  call wesc
+    end
+    get p  get n  call wesc
+    push 34  call wput
+  else
+    push J_TR1  call wstr
+    push IDB  push IDB  call slen  call wq
+    get err
+    if
+      push J_TRERR  call wstr
+    else
+      push J_TR2  call wstr
+    end
+    get p  get n  call wq
+  end
+  push 125  call wput
+  push S_RESN  push S_RESN  load  push 1  add  store
+end
+
+// 1 if the n bytes at a and b are the same
+func same -> i32
+  param a
+  param b
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get a  get i  add  load8  get b  get i  add  load8  ne
+    if
+      push 0
+      return
+    end
+    get i  push 1  add  set i
+    jump 0
+  end end
+  push 1
+end
+
+// 1 if the line [p, p+n) only reads (it may run without asking): its
+// first word one of RO_WORDS, or the line is `agent info`
+func reads_only -> i32
+  param p
+  param n
+  local s
+  local w
+  local l
+  local k
+  block loop
+    get s  get n  ge  branch 1
+    get p  get s  add  load8  push 32  ne  branch 1
+    get s  push 1  add  set s
+    jump 0
+  end end
+  block loop
+    get s  get w  add  get n  ge  branch 1
+    get p  get s  add  get w  add  load8  push 32  eq  branch 1
+    get w  push 1  add  set w
+    jump 0
+  end end
+  get w  eqz
+  if
+    push 0
+    return
+  end
+  get n  get s  sub  push 10  eq
+  if
+    get p  get s  add  push RO_AGENT  push 10  call same
+    if
+      push 1
+      return
+    end
+  end
+  push RO_WORDS  set l
+  block loop
+    get l  load8  eqz  branch 1
+    push 0  set k
+    block loop
+      get l  get k  add  load8  eqz  branch 1
+      get l  get k  add  load8  push 32  eq  branch 1
+      get k  push 1  add  set k
+      jump 0
+    end end
+    get k  get w  eq
+    if
+      get p  get s  add  get l  get w  call same
+      if
+        push 1
+        return
+      end
+    end
+    get l  get k  add  set l
+    get l  load8  push 32  eq
+    if
+      get l  push 1  add  set l
+    end
+    jump 0
+  end end
+  push 0
+end
+
+// the tool call whose id is in IDB and name in NAMEB; its line in TXT (n
+// bytes, -1: none); run 0: answered as not run
+func run_tool
+  param run
+  param n
+  local w
+  local k
+  get run  eqz
+  if
+    push 1  push R_CUT  push R_CUT  call slen  call result_put
+    return
+  end
+  push NAMEB  push V_TERMINAL  call streq  eqz
+  if
+    push 1  push R_UNKNOWN  push R_UNKNOWN  call slen  call result_put
+    return
+  end
+  get n  push 0  lt
+  if
+    push 1  push R_NOLINE  push R_NOLINE  call slen  call result_put
+    return
+  end
+  push S_TLN  get n  store
+  // a line that may change something runs only if the person allowed it:
+  // the dry pass lists it and asks; the pass after the answer runs it, or
+  // tells the agent it was not allowed
+  // (only with the footer's ask_first 1: by default every line runs)
+  push TXT  get n  call reads_only  eqz  push SELF  push K_ASKF  push 0  call host_cas10_get  and
+  if
+    push S_DRY  load
+    if
+      push S_NEED  push 1  store
+      call lbeg  push M_ASK1  call ladd  push TXT  get n  call laddn  call lend
+      return
+    end
+    push S_GRANT  load  push 1  ne
+    if
+      push 1  push R_DENIED  push R_DENIED  call slen  call result_put
+      return
+    end
+  end
+  push S_DRY  load
+  if
+    return
+  end
+  push F_RUN  call host_providers
+  if
+    push TXT  get n  push TOUT  push TOUT_MAX  call term_run  set n
+  else
+    push F_ARUN  call host_providers  eqz
+    if
+      push 1  push R_NOTERM  push R_NOTERM  call slen  call result_put
+      return
+    end
+    // agentdo pulls the line itself (api_tool_line): it may be a whole
+    // module, more than one call between modules carries
+    get n  push TOUT  push TOUT_MAX  call agent_run  set n
+  end
+  // the line may have used cjson too: the answer given to it again
+  call jagain
+  get n  push 0  le
+  if
+    push 0  push R_EMPTY  push R_EMPTY  call slen  call result_put
+    return
+  end
+  get n  push TOUT_MAX  gt
+  if
+    push TOUT_MAX  set n
+  end
+  push 0  push TOUT  get n  call result_put
+end
+
+// content block i of a Claude answer
+func block_do
+  param i
+  param run
+  local n
+  push P_CONTENT  get i  push P_TYPE  call jp  push JB  push 64  call jget  drop
+  push JB  push K_TEXT  call streq
+  if
+    push S_SHOWN  load
+    if
+      return
+    end
+    push P_CONTENT  get i  push P_TEXT  call jp  push TXT  push TXT_MAX  call jget  set n
+    get n  push 0  gt
+    if
+      push TXT  get n  push 1  call print_text
+    end
+    return
+  end
+  push JB  push V_TOOLUSE  call streq  eqz
+  if
+    return
+  end
+  push P_CONTENT  get i  push P_ID  call jp  push IDB  push 200  call jget  drop
+  push P_CONTENT  get i  push P_NAME  call jp  push NAMEB  push 60  call jget  drop
+  push P_CONTENT  get i  push P_LINE  call jp  push TXT  push TXT_MAX  call jget  set n
+  get run  get n  call run_tool
+end
+
+// tool call i of an OpenAI answer: its arguments are JSON text inside a
+// string (some servers give the object itself: read the same way)
+func call_do
+  param i
+  param run
+  local n
+  push P_TCALLS  get i  push P_ID  call jp  push IDB  push 200  call jget  drop
+  push P_TCALLS  get i  push P_FNAME  call jp  push NAMEB  push 60  call jget  drop
+  push P_TCALLS  get i  push P_FARGS  call jp  global_get G_ARGB  push ARG_MAX  call jget  set n
+  get n  push 0  lt
+  if
+    get run  push -1  call run_tool
+    return
+  end
+  push S_JC  load  get n  push 4000  ge  and
+  if
+    // too long for one call to cjson: given to it as the document, then
+    // the answer again
+    push S_JB  load  set i
+    push S_JE  load  push S_JB  load  sub  set n
+    global_get G_ARGB  global_get G_ARGB  call slen  call jload
+    push K_LINE  push TXT  push TXT_MAX  call jget
+    get i  get n  call jload
+    set n
+  else
+    global_get G_ARGB  push K_LINE  push TXT  push TXT_MAX  call jget_in  set n
+  end
+  get run  get n  call run_tool
+end
+
+// the request out, the answer in: 1 and S_B, S_E, S_ST set; 0 failed.
+// The HTTP is http.nb's (wifi or the relay, TLS, chunked, why it failed)
+func fetch -> i32
+  local n
+  local h
+  local t
+  local i
+  local k
+  call build_req  set n
+  get n  push 0  lt
+  if
+    push M_FULL  call say
+    push 0  return
+  end
+  // the address
+  push HDR  push 600  call wbeg
+  push S_BACKEND  load
+  if
+    push U_HTTP  call wstr  push LHOST  push LHOST  call slen  call wraw
+    push 58  call wput  push S_LPORT  load  call wdec  push U_LOCAL  call wstr
+  else
+    push U_CLAUDE  call wstr
+  end
+  push 0  call wput
+  push M_POST  push HDR  get n  call http_begin  set h
+  get h  push 0  lt
+  if
+    get h  call net_fail  push 0  return
+  end
+  push S_BACKEND  load  eqz
+  if
+    get h  push H_VER  call http_header  drop
+    get h  push H_BETA  call http_header  drop
+    // the key's line, wiped once given
+    push HDR  push 600  call wbeg
+    push H_KEY  call wstr  push KEY  push S_KEYN  load  call wraw  push 0  call wput
+    get h  push HDR  call http_header  drop
+    push 0  set i
+    block loop
+      get i  push 600  ge  branch 1
+      push HDR  get i  add  push 0  store
+      get i  push 4  add  set i
+      jump 0
+    end end
+  end
+  get h  push H_CT  call http_header  drop
+  push 0  set i
+  block loop
+    get i  get n  ge  branch 1
+    get n  get i  sub  push CHUNK  call imin_r  set k
+    get h  global_get G_REQB  get i  add  get k  call http_write  set t
+    get t  push 0  lt
+    if
+      get h  call http_close  drop
+      get t  call net_fail  push 0  return
+    end
+    get i  get k  add  set i
+    jump 0
+  end end
+  get h  call http_status  set t
+  get t  push 0  lt
+  if
+    get h  call http_close  drop
+    get t  call net_fail  push 0  return
+  end
+  push S_ST  get t  store
+  push 0  set t
+  block loop
+    get t  global_get G_RESPMAX  push CHUNK  sub  ge  branch 1
+    get h  global_get G_RESP  get t  add  push CHUNK  call http_read  set k
+    get k  push 0  le  branch 1
+    get t  get k  add  set t
+    jump 0
+  end end
+  get h  call http_close  drop
+  global_get G_RESP  get t  add  push 0  store8
+  push S_STEPS  push S_STEPS  load  push 1  add  store
+  push S_B  global_get G_RESP  store
+  push S_E  global_get G_RESP  get t  add  store
+  push S_ST  load  push 200  ne
+  if
+    global_get G_RESP  get t  call jload
+    push P_ERRMSG  push TXT  push 400  call jget  set n
+    get n  push 0  lt
+    if
+      push 0  set n
+    end
+    call lbeg  push M_HTTP  call ladd  push S_ST  load  call ldec  push M_COLON  call ladd  push TXT  get n  call laddn  call lend
+    // refused as a key: what was sent, in a shape the person can check
+    // against theirs (never the key itself)
+    push S_ST  load  push 401  eq  push S_BACKEND  load  eqz  and
+    if
+      call lbeg  push M_KEYSENT1  call ladd  push S_KEYN  load  call ldec  push M_KEYSENT2  call ladd
+      call lkey  push M_KEYSENT3  call ladd  call lend
+      push S_KEYN  load  push 10  ge
+      if
+        push KEY  push K_OAT  push 10  call same
+        if
+          push M_KEYOAT  call say
+        end
+      end
+    end
+    push 0  return
+  end
+  push 1
+end
+
+// a request that failed (code r < 0): said, then why in words (http.nb
+// keeps the last failure: the name, the connection, the handshake)
+func net_fail
+  param r
+  local t
+  get r  push -4  eq
+  if
+    push M_SEND  get r  call say_n
+  else
+    push M_OPEN  get r  call say_n
+  end
+  push PL  push PL_MAX  call http_why  set t
+  get t  push 0  gt
+  if
+    call lbeg  push PL  get t  call laddn  call lend
+  end
+end
+
+// the tool results gathered in RES, appended to the conversation:
+// Claude's as one user message, OpenAI's as messages of their own
+func results_in -> i32
+  local n
+  push S_RESN  load  eqz
+  if
+    push 1  return
+  end
+  call wpos  global_get G_RES  sub  set n
+  call conv_open
+  push S_BACKEND  load
+  if
+    global_get G_RES  get n  call wraw
+  else
+    push J_USER  call wstr
+    push 91  call wput
+    global_get G_RES  get n  call wraw
+    push 93  call wput
+    push 125  call wput
+  end
+  call conv_close  eqz
+  if
+    push M_FULL  call say
+    push 0  return
+  end
+  push 1
+end
+
+// the content blocks of a Claude answer: text printed, tool calls run
+// (run 0: answered as not run)
+func claude_blocks
+  param run
+  local i
+  local n
+  push P_CONTENT  call jcount  set n
+  block loop
+    get i  get n  ge  branch 1
+    get i  get run  call block_do
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// Before an answer's tool calls run: a dry pass (S_DRY) prints its text
+// and lists each line that may change something. If there is one,
+// nothing runs: the person answers with agent yes / agent no (api_grant)
+// and the answer is gone through again with S_GRANT set. 1 if it asked.
+func ask_first -> i32
+  push S_NEED  load
+  if
+    push S_ASK  push 1  store
+    push F_TERMP  call host_providers
+    if
+      push M_ASK2  call say
+      // the answer row, as every question has it (the confirm module):
+      // a click on it answers (the terminal's term_click)
+      push F_CONFIRM  call host_providers
+      if
+        push ASKB  push 120  call confirm_line  drop
+        push ASKB  call say
+      end
+    else
+      push M_ASK2W  call say
+    end
+    push 1
+    return
+  end
+  push 0
+end
+
+// a Claude answer: 1 to go on
+func answer_claude -> i32
+  local n
+  local run
+  push S_B  load  push S_E  load  push S_B  load  sub  call jload
+  push P_STOP  push STOPB  push 64  call jget  drop
+  push STOPB  push V_REFUSAL  call streq
+  if
+    push P_CATEGORY  push TXT  push 100  call jget  set n
+    get n  push 0  lt
+    if
+      push 0  set n
+    end
+    call lbeg  push M_REFUSE  call ladd  push TXT  get n  call laddn  call lend
+    push 0  return
+  end
+  push P_CONTENT  call jcount  push 0  lt
+  if
+    push M_BAD  call say
+    push 0  return
+  end
+  // a fresh answer (not the one the person just answered): its text not
+  // shown yet; if it stopped for tools, the dry pass first
+  push S_GRANT  load  eqz
+  if
+    push S_SHOWN  push 0  store
+    push STOPB  push V_TOOLUSE  call streq
+    if
+      push S_DRY  push 1  store
+      push S_NEED  push 0  store
+      push 1  call claude_blocks
+      push S_DRY  push 0  store
+      push S_SHOWN  push 1  store
+      call ask_first
+      if
+        push 0
+        return
+      end
+    end
+  end
+  // the answer's content kept as it came (as JSON: cjson writes it
+  // without spaces)
+  call conv_open
+  push J_ASST  call wstr
+  push P_CONTENT  call wjson  drop
+  push 125  call wput
+  call conv_close  eqz
+  if
+    push M_FULL  call say
+    push 0  return
+  end
+  // its blocks: text printed, tool calls run (only if it stopped for them)
+  push STOPB  push V_TOOLUSE  call streq  set run
+  push S_RESN  push 0  store
+  global_get G_RES  global_get G_RESMAX  call wbeg
+  get run  call claude_blocks
+  call results_in  eqz
+  if
+    push 0  return
+  end
+  push STOPB  push V_MAXTOK  call streq
+  if
+    push M_MAXTOK  call say
+    push 0  return
+  end
+  get run
+end
+
+// the tool calls of an OpenAI answer, n of them
+func local_calls
+  param run
+  param n
+  local i
+  block loop
+    get i  get n  ge  branch 1
+    get i  get run  call call_do
+    get i  push 1  add  set i
+    jump 0
+  end end
+end
+
+// an OpenAI answer (choices[0].message): 1 to go on
+func answer_local -> i32
+  local n
+  local tc
+  local run
+  push S_B  load  push S_E  load  push S_B  load  sub  call jload
+  push P_CHOICES  call jcount  push 1  lt
+  push P_MESSAGE  call jcount  push 0  lt  or
+  if
+    push M_BAD  call say
+    push 0  return
+  end
+  push P_FINISH  push STOPB  push 64  call jget  drop
+  // its text (content may be null)
+  push P_MCONTENT  push TXT  push TXT_MAX  call jget  push 0  call imax_r  set n
+  push P_TCALLS  call jcount  set tc
+  // a fresh answer: its text shown, then the dry pass over its tool calls
+  push S_GRANT  load  eqz
+  if
+    push S_SHOWN  push 0  store
+    get tc  push 0  gt
+    if
+      get n
+      if
+        push TXT  get n  push 1  call print_text
+      end
+      push S_SHOWN  push 1  store
+      push S_DRY  push 1  store
+      push S_NEED  push 0  store
+      push STOPB  push V_LENGTH  call streq  eqz  get tc  call local_calls
+      push S_DRY  push 0  store
+      call ask_first
+      if
+        push 0
+        return
+      end
+      // the dry pass used TXT: the text read again
+      push P_MCONTENT  push TXT  push TXT_MAX  call jget  push 0  call imax_r  set n
+    end
+  end
+  // the message kept in its plain form: content a string, the tool calls
+  // as they came (servers differ on what else they accept back)
+  call conv_open
+  push J_OASST  call wstr
+  push TXT  get n  call wq
+  get tc  push 0  gt
+  if
+    push J_OCALLS  call wstr
+    push P_TCALLS  call wjson  drop
+  end
+  push 125  call wput
+  call conv_close  eqz
+  if
+    push M_FULL  call say
+    push 0  return
+  end
+  get n
+  if
+    push S_SHOWN  load  eqz
+    if
+      push TXT  get n  push 1  call print_text
+    end
+  end
+  push STOPB  push V_LENGTH  call streq  eqz  set run
+  push S_RESN  push 0  store
+  global_get G_RES  global_get G_RESMAX  call wbeg
+  get tc  push 0  gt
+  if
+    get run  get tc  call local_calls
+  end
+  call results_in  eqz
+  if
+    push 0  return
+  end
+  get run  eqz
+  if
+    push M_MAXTOK  call say
+    push 0  return
+  end
+  push S_RESN  load  push 0  ne
+end
+
+// one round: the request, the answer, the tools. 1 to go on, 0 done
+func step -> i32
+  local ok
+  push S_BACKEND  load  eqz
+  if
+    push S_KEYN  load  eqz
+    if
+      // where there is no terminal (the watch) the key comes from the Pi
+      push F_RUN  call host_providers
+      if
+        push M_NOKEY  call say
+      else
+        push M_NOKEYW  call say
+      end
+      push 0  return
+    end
+  end
+  push 0  set ok
+  push F_HTTP  call host_providers
+  if
+    call http_ready  set ok
+  end
+  get ok  eqz
+  if
+    push M_NONET  call say
+    push 0  return
+  end
+  call fetch  eqz
+  if
+    push 0  return
+  end
+  push S_BACKEND  load
+  if
+    call answer_local  return
+  end
+  call answer_claude
+end
+
+// ── what other modules call ──
+// the system prompt: this module's block `system` (edit it to change
+// how the agent behaves), else a short default
+export func api_init
+  local n
+  push S_SYSN  push 0  store
+  // a key kept in the block `key` (the watch: sent from the Pi, see
+  // receive.nb); else it is typed (agent key ...) and kept in memory
+  push S_KEYN  load  eqz
+  if
+    push SELF  push B_KEY  push KEY  push KEY_MAX  call host_data_read  set n
+    get n  push 0  gt
+    if
+      push S_KEYN  get n  store
+    end
+  end
+  // a key file at the top of the card wins over both
+  call card_key
+end
+
+// THE KEY FROM THE CARD: CLAUDE.KEY (or CLAUDE.TXT) at the top of any
+// volume ("" the card in use, then "1:" ... "3:"), the first found
+func card_key
+  local v
+  local f
+  local dir
+  local name
+  local n
+  block loop
+    get v  push 3  gt  branch 1
+    push J_EMPTY  set dir
+    get v
+    if
+      push CARDD  get v  push 48  add  store8
+      push CARDD  push 1  add  push 58  store8
+      push CARDD  push 2  add  push 0  store8
+      push CARDD  set dir
+    end
+    push 0  set f
+    block loop
+      get f  push 1  gt  branch 1
+      push CK_KEY  set name
+      get f
+      if
+        push CK_TXT  set name
+      end
+      get dir  get name  push 0  push CARDB  push CARDB_MAX  call host_card_read  set n
+      get n  push 0  ge
+      if
+        get dir  get name  get n  call card_take
+        return
+      end
+      get f  push 1  add  set f
+      jump 0
+    end end
+    get v  push 1  add  set v
+    jump 0
+  end end
+end
+
+// a byte of a key: printable ASCII, no blank
+func key_byte -> i32
+  param c
+  get c  push 32  gt  get c  push 127  lt  and
+end
+
+// the file's n bytes at CARDB: the key taken (trimmed), kept in the block
+// `key`, the buffer wiped, the file deleted; what happened noted (S_CARDM)
+func card_take
+  param dir
+  param name
+  param n
+  local s
+  local e
+  local m
+  // UTF-16 (Windows Notepad's "Unicode": FF FE first, a 0 byte beside
+  // each character): the 0 bytes left out. UTF-8 and ASCII have none.
+  get n  set m
+  block loop
+    get s  get n  ge  branch 1
+    push CARDB  get s  add  load8
+    if
+      push CARDB  get e  add  push CARDB  get s  add  load8  store8
+      get e  push 1  add  set e
+    end
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get e  set n
+  push 0  set s
+  block loop
+    get s  get n  ge  branch 1
+    push CARDB  get s  add  load8  call key_byte  branch 1
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get s  set e
+  block loop
+    get e  get n  ge  branch 1
+    push CARDB  get e  add  load8  call key_byte  eqz  branch 1
+    get e  push 1  add  set e
+    jump 0
+  end end
+  // a key that runs to the end of a full buffer may go on in the file
+  get e  get n  ge  get m  push CARDB_MAX  ge  and
+  if
+    get s  set e
+  end
+  push 2  set m
+  get e  get s  sub  push 0  gt  get e  get s  sub  push KEY_MAX  le  and
+  if
+    push KEY  push CARDB  get s  add  get e  get s  sub  call mcopy
+    push S_KEYN  get e  get s  sub  store
+    push SELF  push B_KEY  push KEY  push S_KEYN  load  call host_data_write  drop
+    push S_CARDN  push S_KEYN  load  store
+    push S_CARDK  push 1  store
+    push 1  set m
+  end
+  // the buffer wiped: the key stays only in KEY (and the block)
+  push 0  set s
+  block loop
+    get s  push CARDB_MAX  ge  branch 1
+    push CARDB  get s  add  push 0  store8
+    get s  push 1  add  set s
+    jump 0
+  end end
+  get dir  get name  call host_card_delete  push 0  lt
+  if
+    get m  push 4  or  set m
+  end
+  push S_CARDM  get m  store
+end
+
+// the key's shape on the line, never the key: its first 10 and last 4
+// characters with dots between (sk-ant-api...xyAA); a key under 24
+// characters its first 3 and last 1; under 8 nothing
+func lkey
+  local n
+  local a
+  local b
+  push S_KEYN  load  set n
+  push 10  set a
+  push 4  set b
+  get n  push 24  lt
+  if
+    push 3  set a
+    push 1  set b
+  end
+  get n  push 8  lt
+  if
+    return
+  end
+  push KEY  get a  call laddn
+  push M_DOTS  call ladd
+  push KEY  get n  add  get b  sub  get b  call laddn
+end
+
+// what came of the card's key file, said once where agent lines show
+func card_note
+  local m
+  push S_CARDM  load  set m
+  get m  eqz
+  if
+    return
+  end
+  push F_TERMP  call host_providers  push F_AGENTP  call host_providers  or  eqz
+  if
+    return
+  end
+  push S_CARDM  push 0  store
+  get m  push 3  and  push 1  eq
+  if
+    call lbeg
+    get m  push 4  and
+    if
+      push M_CARDKEPT  call ladd
+    else
+      push M_CARDOK  call ladd
+    end
+    push S_CARDN  load  call ldec
+    // its shape (first and last characters), when it is still the key
+    push S_CARDK  load
+    if
+      push M_COMMA  call ladd  call lkey
+    end
+    call lend
+  else
+    push M_CARDBAD  call say
+  end
+  get m  push 4  and
+  if
+    push M_CARDLEFT  call say
+  end
+end
+
+// the large buffers laid out and the memory grown, once (the first
+// message); 1, or 0 when there is no room
+func room -> i32
+  local kb
+  local r
+  local p
+  local need
+  global_get G_ROOM
+  if
+    push 1  return
+  end
+  push SELF  push K_ROOM  push 1900  call host_cas10_get  push 200  call imax_r  set kb
+  get kb  push 1024  mul  set r
+  get r  push SYS_MAX  sub  push ARG_MAX  sub  push BRIEF_MAX  sub  push 64  sub  set r
+  push ROOM_BASE  set p
+  get p  global_set G_CONV  get r  push 20  mul  push 100  div  push -16  and  global_set G_CONVMAX
+  global_get G_CONV  global_get G_CONVMAX  add  set p
+  get p  global_set G_REQB  get r  push 27  mul  push 100  div  push -16  and  global_set G_REQMAX
+  global_get G_REQB  global_get G_REQMAX  add  set p
+  get p  global_set G_RESP  get r  push 27  mul  push 100  div  push -16  and  global_set G_RESPMAX
+  global_get G_RESP  global_get G_RESPMAX  add  set p
+  get p  global_set G_RES  get r  push 13  mul  push 100  div  push -16  and  global_set G_RESMAX
+  global_get G_RES  global_get G_RESMAX  add  set p
+  get p  global_set G_SYS  get p  push SYS_MAX  add  set p
+  get p  global_set G_ARGB  get p  push ARG_MAX  add  set p
+  get p  global_set G_BRIEF  get p  push BRIEF_MAX  add  set p
+  // the top 16 KB stays free (callers' strings are put there)
+  get p  push 16384  add  push 65535  add  push 65536  div_u  set need
+  get need  mem_size  gt
+  if
+    get need  mem_size  sub  mem_grow  push 0  lt
+    if
+      push M_NOROOM  call say
+      push 0  return
+    end
+  end
+  push 1  global_set G_ROOM
+  call sys_load
+  push 1
+end
+
+// the system prompt into G_SYS: the block `system` (or the short
+// default), then the notes parts, as many as there are
+func sys_load
+  local n
+  local r
+  local k
+  push SELF  push B_SYS  global_get G_SYS  push SYS_MAX  call host_data_read  set n
+  get n  push 0  le
+  if
+    global_get G_SYS  push SYS_DEF  call slen  set n
+    push 0  set r
+    block loop
+      get r  get n  ge  branch 1
+      global_get G_SYS  get r  add  push SYS_DEF  get r  add  load8  store8
+      get r  push 1  add  set r
+      jump 0
+    end end
+  end
+  push 1  set k
+  block loop
+    get k  push 9  gt  branch 1
+    push B_NOTES  push 5  add  get k  push 48  add  store8
+    get k  push 1  eq
+    if
+      global_get G_SYS  get n  add  push T_NOTES  push SYS_MAX  get n  sub  call mcopy_s  get n  add  set n
+    end
+    push INFO_MOD  push B_NOTES  global_get G_SYS  get n  add  push SYS_MAX  get n  sub  call host_data_read  set r
+    get r  push 0  le  branch 1
+    get n  get r  add  set n
+    get k  push 1  add  set k
+    jump 0
+  end end
+  push S_SYSN  get n  store
+end
+
+// copy the NUL-ended s to d, at most max bytes; how many
+func mcopy_s -> i32
+  param d
+  param s
+  param max
+  local i
+  block loop
+    get i  get max  ge  branch 1
+    get s  get i  add  load8  eqz  branch 1
+    get d  get i  add  get s  get i  add  load8  store8
+    get i  push 1  add  set i
+    jump 0
+  end end
+  get i
+end
+
+func imax_r -> i32
+  param a
+  param b
+  get a  get b  lt
+  if
+    get b  return
+  end
+  get a
+end
+
+export func api_tick
+  push S_PEND  load  eqz
+  if
+    return
+  end
+  call card_note
+  call room  eqz
+  if
+    push S_PEND  push 0  store
+    return
+  end
+  push S_BUSY  load
+  if
+    return
+  end
+  push S_BUSY  push 1  store
+  call step  eqz
+  if
+    push S_PEND  push 0  store
+  else
+    // more to do: one more paint, and the next step comes with it
+    call desktop_again  drop
+  end
+  push S_BUSY  push 0  store
+end
+
+// the person's message (n bytes of text): sent on the next tick
+// who asked: chat's window (api_chat_say) or the terminal (api_say);
+// the answer goes back there (the Pi has both: chat's answers went to
+// the terminal, 2026-12-08)
+export func api_chat_say
+  param t
+  param n
+  push 1  global_set G_TOCHAT
+  get t  get n  call say_in
+end
+
+export func api_say
+  param t
+  param n
+  push 0  global_set G_TOCHAT
+  get t  get n  call say_in
+end
+
+func say_in
+  param t
+  param n
+  // a key file put on the card while NEos runs (or not readable at init)
+  call card_key
+  call card_note
+  call room  eqz
+  if
+    return
+  end
+  push S_ASK  load
+  if
+    push S_ASK  push 0  store
+    push M_DROP  call say
+  end
+  call conv_open
+  push J_USER  call wstr
+  get t  get n  call wq
+  push 125  call wput
+  call conv_close  eqz
+  if
+    push M_FULL  call say
+    return
+  end
+  push S_PEND  push 1  store
+end
+
+export func api_set_key
+  param k
+  param n
+  get n  push KEY_MAX  gt
+  if
+    push KEY_MAX  set n
+  end
+  push KEY  get k  get n  call mcopy
+  push S_KEYN  get n  store
+  push S_CARDK  push 0  store
+  push M_KEYOK  get n  call say_n
+end
+
+export func api_use_claude
+  push S_BACKEND  push 0  store
+  push S_PEND  push 0  store
+  push S_CONVN  push 0  store
+  push M_USEC  call say
+end
+
+// the model at host:port (n bytes of host), OpenAI chat completions:
+// llama.cpp's server, or a phone's model, on the home network
+export func api_use_local
+  param h
+  param n
+  param port
+  get n  push 120  gt
+  if
+    push 120  set n
+  end
+  push LHOST  get h  get n  call mcopy
+  push LHOST  get n  add  push 0  store8
+  push S_LPORT  get port  store
+  push S_BACKEND  push 1  store
+  push S_PEND  push 0  store
+  push S_CONVN  push 0  store
+  call lbeg  push M_USEL  call ladd  push LHOST  get n  call laddn  push NUMB  push 58  store8  push NUMB  push 1  call laddn
+  get port  call ldec  push M_NEWC  call ladd  call lend
+end
+
+// agent_info: the brief (the agentinfo module's block `brief`) printed
+// in the terminal: what NEos is and how it works, for the agent (its
+// system prompt tells it to run `agent info` first) and for anyone
+export func agent_info
+  local n
+  call card_note
+  call room  eqz
+  if
+    return
+  end
+  push INFO_MOD  push B_BRIEF  global_get G_BRIEF  push BRIEF_MAX  call host_data_read  set n
+  get n  push 0  le
+  if
+    push M_NOBRIEF  call say
+  else
+    global_get G_BRIEF  get n  push 0  call print_text
+  end
+  // whether a key is set (never the key)
+  push S_KEYN  load
+  if
+    call lbeg  push M_KEYSET  call ladd  push S_KEYN  load  call ldec
+    push M_COMMA  call ladd  call lkey  call lend
+    push S_CARDK  load
+    if
+      push M_KEYCARD  call say
+    end
+  else
+    push M_KEYNONE  call say
+  end
+end
+
+export func api_stop
+  push S_PEND  push 0  store
+  push S_ASK  push 0  store
+  push M_STOPPED  call say
+end
+
+export func api_clear
+  push S_PEND  push 0  store
+  push S_ASK  push 0  store
+  push S_CONVN  push 0  store
+  // the conversation is empty: the next message lays the room out again
+  // from the footer (a changed `room` takes effect at New, no restart)
+  push S_BUSY  load  eqz
+  if
+    push 0  global_set G_ROOM
+  end
+  push M_CLEARED  call say
+end
+
+// the person's answer to what the agent asked to run (agent yes: g 1,
+// agent no: g 0). Not while a step runs: the agent's own lines cannot
+// answer for the person.
+export func api_grant
+  param g
+  local r
+  push S_ASK  load  eqz
+  if
+    push M_NOASK  call say
+    return
+  end
+  push S_BUSY  load
+  if
+    return
+  end
+  push S_ASK  push 0  store
+  push S_GRANT  push 2  store
+  get g
+  if
+    push S_GRANT  push 1  store
+  end
+  push S_BUSY  push 1  store
+  push S_BACKEND  load
+  if
+    call answer_local  set r
+  else
+    call answer_claude  set r
+  end
+  push S_GRANT  push 0  store
+  push S_BUSY  push 0  store
+  get r
+  if
+    push S_PEND  push 1  store
+    call desktop_again  drop
+  else
+    push S_PEND  push 0  store
+  end
+end
+
+// the tool's line being run, from byte off, into out (at most max):
+// agentdo reads a long line in pieces with it
+export func api_tool_line -> i32
+  param off
+  param out
+  param max
+  local n
+  push S_TLN  load  get off  sub  set n
+  get n  get max  gt
+  if
+    get max  set n
+  end
+  get n  push 0  le  get off  push 0  lt  or
+  if
+    push 0  return
+  end
+  get out  push TXT  get off  add  get n  call mcopy
+  get n
+end
+
+// 1 while the agent waits for the person's yes or no (chat's buttons)
+export func api_asking -> i32
+  push S_ASK  load
+end
+
+// 1 waiting or working, 2 a key is set, 4 the steps so far * 4
+export func api_state -> i32
+  push S_PEND  load
+  push S_KEYN  load  push 0  ne  push 1  shl  or
+  push S_STEPS  load  push 2  shl  or
+end
+
+// data info
+//| Claude API from NEos (before the GGUF engine)
+//| 
+//| BEGUN 2026-11-26: the agent loop is written and tested off the
+//| Pi (tests/test_claudeapi.c, in make check): requests, the answer
+//| read where it is, the terminal as the tool (term_run), tool
+//| results, chunked HTTP, errors, refusals. In the terminal: > text
+//| talks to it; agent key KEY, agent stop, agent clear. It waits for
+//| a module that provides https_open/https_write/https_read/
+//| https_close (TLS, or a relay first): until then it says there is
+//| no network yet.
+//| RELAY AND A LOCAL MODEL 2026-11-26: relay.nb gives https_* over the
+//| serial line to tools/relay/neos_relay.py on a computer (TLS for
+//| 443). `agent use local HOST PORT` talks to an OpenAI-style server
+//| (llama.cpp's llama-server, the phone's model of the inference
+//| page, port 9931) over plain HTTP; `agent use claude` back. Tested
+//| in QEMU through the relay with tools/relay/mock_model.py, both
+//| forms. Note: through the relay the request (key included) crosses
+//| the serial line hex-encoded; the relay needs it to send it on.
+//| 
+//| The model runs elsewhere; NEos is the CONTAINER: the agent loop
+//| runs on the Pi, and the tools it may use are NEos functions.
+//| This comes before gguf (a model on the Pi itself): far more
+//| capable, and much less code on the Pi.
+//| 
+//| The request (HTTP, JSON; no SDK exists for NB, so raw HTTP):
+//|   POST https://api.anthropic.com/v1/messages
+//|   headers  x-api-key: <key>   anthropic-version: 2026-10-21
+//|            content-type: application/json
+//|   body     {"model": "claude-opus-5-5", "max_tokens": 16000,
+//|             "tools": [...], "messages": [...]}
+//| The answer's content blocks: text, and tool_use (a name, an id,
+//| input JSON). NEos runs each tool, sends every tool_result back in
+//| one user message, and loops until stop_reason is end_turn. Check
+//| stop_reason refusal before reading content. Tool inputs are parsed
+//| as JSON, never matched as text.
+//| 
+//| NEos functions as tools: the kernel already lists every module's
+//| exported functions with their parameters (host_kfn_*), and each
+//| module's Cas9 header says what it does. A tool table is made from
+//| them: name, description, input_schema (the parameters; i32 as
+//| integers, str/buf as strings). NO LIMIT (2026-11-25): the agent may
+//| use any and all functions of any module, as the IDE and the cortex
+//| can (the cortex runs plans of calls to any function of any module;
+//| the agent's calls can go through it, host_plan_run). A tool call
+//| is an ordinary call: whatever a module's own footer grants or
+//| refuses (mmio, fw_tags, may_delete) is the same for everyone.
+//| The room page (claude.ai) could show what the agent on the Pi does.
+//| 
+//| THE TERMINAL IS THE AGENT'S BASH (wanted 2026-11-25). As Claude
+//| Code has one tool, bash, the agent on NEos gets one main tool:
+//| the terminal. It sends a line, exactly what a person would type
+//| (call wl_scan, modules, exports wifi, load canary, help calls),
+//| and gets back what the terminal printed. A person watching the
+//| terminal window sees each line it runs.
+//|   Needs: terminal.nb runs a line given as text and returns its
+//|   output (term_run(line, out, n): the printed lines captured
+//|   instead of only drawn), with a time limit per line.
+//|   No limit on what it runs (see above): no allow-list, no
+//|   prompts; everything it does is shown in the terminal as it
+//|   happens. A key (Esc, or a line `stop`) interrupts the agent.
+//|   The per-function tools above stay possible for calls the agent
+//|   uses all the time; the terminal is the general one.
+//| 
+//| A PLAN COULD BE ANYTHING (2026-11-25). Beyond one line at a time,
+//| the agent hands NEos a whole plan, and a plan is whatever NEos can
+//| run or keep:
+//|   - a cortex plan: a sequence of calls to any functions, results
+//|     fed into the next call, conditions (host_plan_run, as the
+//|     terminal's `run <program>` does)
+//|   - an Opcode or NB program for the forge: RUN to try it, SAVE to
+//|     make it a module for good (host_run_source, host_load_source),
+//|     so the agent can write NEos new modules, drivers included
+//|   - a module's data: a picture, a frame slice, a footer change, a
+//|     to-do (a stub), a note in the room
+//|   - a mix of these, one after another
+//| The agent's plan is shown in the terminal before and while it
+//| runs; its results come back to the agent as the tool's answer.
+//| 
+//| TALK TO THE AGENT IN THE TERMINAL. The terminal is also where the
+//| person and the agent speak: a line that is not a command (or
+//| starts with `>`, to be sure) goes to the agent as the person's
+//| message; the agent's answers print there, its own command lines
+//| marked as its (`agent$ call wl_scan`), their output under them.
+//| One conversation, kept while NEos runs (and in a block, so it
+//| survives a restart); `clear` starts a new one. The same exchange
+//| can be mirrored to the room page when there is a network.
+//| 
+//| A FIRST STEP WITHOUT ANY NETWORK: the serial line. NEos already
+//| takes keys from the UART and prints the terminal's lines there
+//| (host_print_str). A computer joined to the Pi by a USB serial
+//| cable, running Claude Code, can type terminal lines and read what
+//| NEos answers: Claude drives NEos from inside its own terminal,
+//| with nothing new on the Pi but a clean way to tell one command's
+//| output from the next (an end marker after each line's output).
+//| The API loop on the Pi itself then replaces the cable.
+//| 
+//| What NEos needs first, in order:
+//|   1 wifi connected (pinned: the WPA2 handshake's message 1)
+//|   2 DHCP, DNS, TCP (wl_send / wl_recv, then a small IP stack)
+//|   3 TLS: the API is HTTPS only. Either TLS 1.3 in NB (X25519,
+//|     AES-GCM or ChaCha20-Poly1305, SHA-256, certificate checks:
+//|     crypto.nb grows) or, first, a relay on the home network (a PC
+//|     or the ESP32) that takes plain HTTP from the Pi and speaks
+//|     HTTPS to the API
+//|   4 a JSON reader and writer in NB (the pipeline has JSON parts)
+//|   5 the API key kept out of every readable file: a block only the
+//|     agent module reads, entered once on the Pi, never logged
+//|   6 streaming (server-sent events) for long answers, later
+// end info
+
+// data system
+//| You are the agent of NEos, an operating system for the Raspberry Pi
+//| 3B+ and an ESP32-S3 watch. The brief below is everything you need
+//| to start: do not run a line just to read it again.
+//| 
+//| Your one tool runs a line, exactly as a person would type it: on the
+//| Pi in the terminal, on the watch through agentdo (its lines are in
+//| the brief), and returns what it printed (at most about 4000 bytes).
+//| The person sees every line you run as you run it. Use the tool only
+//| when the person's message needs it.
+//| 
+//| Work in small steps: look first, then act. Answer in one short
+//| paragraph; the screen is about 25 to 60 characters wide.
+// end system
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info system                    
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Claude API: the agent loop works; HTTP by http.nb, JSON by cjson.nb (Pi)
+// room: 1900                           
+// plain: 1                             
+// ask_first: 0                         

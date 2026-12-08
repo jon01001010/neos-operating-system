@@ -1,0 +1,224 @@
+// cas9: 1
+// name: canary
+// version: 1
+// category: library
+// description: stack heap corruption detector with known patterns
+// format: nb
+// decoder: kernel
+// public: cn_place cn_check cn_check_all cn_count cn_violations cn_clear
+// memory: 1
+// init: cn_init
+// host:
+
+// Memory: 0=canary_count 4=violation_count
+// 64: canaries (64 max, 8 bytes: [addr:i32][pattern:i32])
+// pattern = 0xDEADBEEF or similar
+
+const CN_TBL 64
+const CN_ENT 8
+const CN_MAX 64
+const CN_PAT 3735928559
+
+export func cn_init
+  push 0
+  push 0
+  store
+  push 4
+  push 0
+  store
+end
+
+// cn_place(addr) -> canary id, writes pattern to addr
+export func cn_place -> i32
+  param addr
+  local id
+  push 0
+  load
+  set id
+  get id
+  push CN_MAX
+  ge
+  if
+    push -1
+    return
+  end
+  push CN_TBL
+  get id
+  push CN_ENT
+  mul
+  add
+  get addr
+  store
+  push CN_TBL
+  get id
+  push CN_ENT
+  mul
+  add
+  push 4
+  add
+  push CN_PAT
+  store
+  // write pattern to memory at addr
+  get addr
+  push CN_PAT
+  store
+  push 0
+  get id
+  push 1
+  add
+  store
+  get id
+end
+
+// cn_check(id) -> 1 if intact, 0 if corrupted
+export func cn_check -> i32
+  param id
+  local addr
+  local expected
+  push CN_TBL
+  get id
+  push CN_ENT
+  mul
+  add
+  load
+  set addr
+  push CN_TBL
+  get id
+  push CN_ENT
+  mul
+  add
+  push 4
+  add
+  load
+  set expected
+  get addr
+  load
+  get expected
+  eq
+end
+
+// cn_check_all -> number of corrupted canaries
+export func cn_check_all -> i32
+  param target_mem_addr
+  local i
+  local cnt
+  local bad
+  push 0
+  load
+  set cnt
+  push 0
+  set bad
+  push 0
+  set i
+  block
+  loop
+    get i
+    get cnt
+    ge
+    branch 1
+    get i
+    call cn_check
+    eqz
+    if
+      get bad
+      push 1
+      add
+      set bad
+    end
+    get i
+    push 1
+    add
+    set i
+    jump 0
+  end
+  end
+  push 4
+  get bad
+  store
+  get bad
+end
+
+export func cn_count -> i32
+  push 0
+  load
+end
+
+export func cn_violations -> i32
+  push 4
+  load
+end
+
+export func cn_clear
+  push 0
+  push 0
+  store
+  push 4
+  push 0
+  store
+end
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view:                                
+// data:                                
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               

@@ -1,0 +1,238 @@
+// cas9: 1
+// name: rollback
+// version: 0
+// category: stub
+// description: keeps the small changes every module saves, so the whole system can be undone, redone or reset to a point
+// format: nb
+// decoder: kernel
+// memory: 1
+// init:
+// public:
+// host:
+//
+// STUB: this part of the system is not built yet. The file has no code.
+// Its window is the text below, and the `stub` line in its footer is
+// what the To Do list shows. To finish it, give the module its real
+// content and remove the `stub` line; it then leaves the list.
+
+// data info
+//| Rollback and restore (2026-11-25)
+//|
+//| Every module keeps its own Cas10 footer and its own blocks, as now:
+//| they stay the truth. This module only keeps what CHANGED: a journal
+//| of the dirty keys and blocks each save writes (shell_cas10_flush
+//| tells it, by name, before writing: module, key or block, old value,
+//| new value). Nothing central, no copy of the system.
+//|
+//| Why it is tiny: a save is a few keys (x, y, open, scroll_y, a
+//| colour) of a few bytes each. A data block that changed is text in
+//| lines, so only the lines that changed are kept (a small diff), even
+//| for saved data (a note, a log, a picture's changed rows).
+//|
+//| What it does:
+//|   undo / redo     write old (or new) values back into the modules'
+//|                   own footers and blocks, newest first, n steps or
+//|                   to a time; a new change after an undo starts a
+//|                   new branch
+//|   restore points  named marks, and one at each boot and update
+//|   reset system    every module back to a restore point in one go
+//|                   (the journal walked back); from boot too
+//|                   (rollback=NAME in cmdline.txt, or safe mode) when
+//|                   a change broke the desktop
+//|   code            the file an update, a forge SAVE or the trash
+//|                   replaced or removed is kept whole, so undoing a
+//|                   module's update or delete is one more step
+//|   keep            so many days or so much space; oldest first out
+//|   granularity     the user picks the step (wanted 2026-11-25):
+//|                   every change, or one step a minute, an hour, a
+//|                   day; changes inside one step are folded together
+//|                   (the oldest old value, the newest new value), so
+//|                   coarse steps keep the journal even smaller.
+//|                   Chosen in this module's footer (`step: minute`,
+//|                   `hour`, `day`, `change`) and changeable any time:
+//|                   minute while working on something fiddly, day
+//|                   for everyday use. A module's own footer can ask
+//|                   for finer steps for itself (`rollback_step:
+//|                   change`, e.g. the forge or a document) while the
+//|                   rest of the system stays at the coarse setting.
+//|                   Older history thins out on its own: per change
+//|                   for today, per hour for the week, per day after.
+//|   a module that is gone (2026-11-25): footer changes need their
+//|                   module; they are never turned into a module by
+//|                   themselves (a footer without code is nothing).
+//|                   - deleted inside NEos (the trash, host_mod_delete,
+//|                     an update that removed it): the journal holds
+//|                     the whole file at that step, so going back past
+//|                     the delete brings the file back first, then the
+//|                     older footer and block changes land on it
+//|                   - gone without NEos knowing (deleted on a PC, the
+//|                     card swapped): its entries are skipped, listed
+//|                     as "not restored: <module> is gone", and kept
+//|                     as orphans in case it comes back; they apply
+//|                     only to the SAME module (the journal keeps an
+//|                     identity per module: its first-save checksum),
+//|                     never to a different one that took its name
+//|                   - orphans age out with the rest of the journal
+//|                   - a restored file goes back to where it came from
+//|                     (MODULES, or the foreign folder and its own
+//|                     domain): a rollback never promotes a module
+//| A window lists the steps (when, module, what), Undo, Redo, the
+//| restore points. Details in the roadmap, Reliability.
+//|
+//| WHAT GOES FORWARD: NEVER ROLLED BACK (asked for 2026-11-29: "the
+//| time should update after the rollback to current time")
+//| A rollback puts back what the person made or set: footers, blocks,
+//| code. It must not put back anything that only moves forward in the
+//| real world. Where other systems got this wrong, and what NEos has
+//| of the same kind:
+//|
+//|   TIME. The Pi has no battery clock. Linux on the Pi keeps the last
+//|   time in a file (fake-hwclock) and loads it at boot; if that file
+//|   goes back, the clock goes back: certificates read as not yet
+//|   valid, logs out of order, timers wrong. In NEos: the wall clock
+//|   (clocksync: host_time_unix), the time zone rules (tz, dst), the
+//|   uptime and the last-known-time kept for the next boot are never
+//|   in the journal. After a rollback the clock shows the time NOW,
+//|   and the clock and taskbar windows are told (host_on_change) so
+//|   they redraw at once. Times written INTO restored data (a "last
+//|   changed", a log line's time) stay as they were: they say when
+//|   that thing happened, which a rollback does not change.
+//|   The journal itself is ordered by a counter that only goes up
+//|   (one per step, kept forward), not by the clock: before the first
+//|   time server answer the clock is "since boot", and two boots can
+//|   both start at 00:00. "Back to 14:00" uses the clock only once it
+//|   is known; else a step number or a restore point.
+//|
+//|   ANYTHING COUNTED BY TIME. Timers and schedules (a reminder, an
+//|   hourly SNTP ask, cron-like modules) are worked out again from
+//|   the time now: a missed one is not fired once per lost hour, and
+//|   none waits for a time that already passed. The guard's "proving
+//|   for 30 s / trusted after 300 s" counts real seconds since the
+//|   module came: a rollback does not give a module back the time it
+//|   had, nor take it away; refusals since are kept (below).
+//|
+//|   SECURITY STATE (the same as phones' and secure boot's
+//|   "anti-rollback": a version counter that only goes up, so an old
+//|   version with a known hole cannot come back):
+//|   - domain numbers: fresh, never reused (domainroll); a rollback
+//|     never brings back an old number or an old share list
+//|   - trust: never promotes (above), and never undoes a distrust: a
+//|     module the person fenced, distrusted or deleted for safety
+//|     stays so, unless the person does it again by hand
+//|   - the guard's clamps, refusals and history, the watchdog's and
+//|     the canary's logs: forward only (they are the record of what
+//|     happened; rolling them back would hide it)
+//|   - keys and secrets: a wifi password or API key that was changed
+//|     (perhaps because it leaked) never comes back (wifisave)
+//|   - the CA roots (ca_roots: which certificates are trusted) and the
+//|     random seed: forward only; an old seed repeats old numbers
+//|   - code that fixed a hole: an update can say `min_version: N` and
+//|     a rollback of that module's code stops at N (it warns; the
+//|     person can still go further by hand, knowingly)
+//|   - the update record: which update zips were applied is kept, so
+//|     the next boot does not apply the same update again on top of
+//|     the rollback, nor think the older module is newer
+//|
+//|   THE JOURNAL ITSELF. A rollback is one more step in it (a new
+//|   branch), never an erase: undoing the rollback is always possible.
+//|
+//|   WHAT THE PERSON MADE SINCE. Documents and notes written after the
+//|   restore point (todo, the IDE's source, a picture) are kept apart
+//|   from settings: "reset system" puts back settings and code, and
+//|   asks before it touches the person's own work (Windows System
+//|   Restore does the same: documents are left alone).
+//|
+//|   WHAT IS RUNNING. A module's state in memory would write its old
+//|   values over the restored ones at its next save. So: the modules
+//|   a rollback touches are paused, their files written, then they
+//|   are loaded again (or told: host_on_change) before anything runs.
+//|   Open network connections (conntemp slots) are closed, not rolled
+//|   back; wifi stays joined; USB devices, the screen and the card are
+//|   the real world: settings for them (screenfit, config.txt) are put
+//|   back and applied again, the hardware is not.
+//|
+//|   HOW A MODULE SAYS IT: a footer key `forward: KEY KEY BLOCK ...`
+//|   lists its keys and blocks the journal never rolls back (the
+//|   guard's log, the clock's tz rules once set, a counter). Working
+//|   blocks (named ~...) are never saved, so never journaled. The
+//|   kernel's own (time, domains, seed, journal counter) are forward
+//|   by nature, outside every module.
+//|
+//|   TEST, when it is built: change things, roll back, check the clock
+//|   shows now, the guard log still holds the newest entries, a
+//|   distrusted module stays fenced, an applied update is not applied
+//|   again, a rolled-back module running in memory shows the old value
+//|   after its next save.
+//|
+//| The full system copy (the recovery image) is its own module:
+//| recovery (the person, 2026-12-06: "rollback and system recovery are
+//| going to be separate"). Rollback is undo inside a running system;
+//| recovery brings the whole system back when it is lost or broken.
+// end info
+
+// cas10: 1
+// open: 0                              
+// x: 0                                 
+// y: 0                                 
+// w: 0                                 
+// h: 0                                 
+// focus: 0                             
+// sides: 4                             
+// frame_style: 0                       
+// frame_color: 52 58 78                
+// frame_slice:                         
+// title: 0 0 0                         
+// glow: 0                              
+// shadow_size: 5                       
+// shadow_color: 0 0 0                  
+// bg: 16 18 26                         
+// bg_top: 0 0 0                        
+// bg_bot: 0 0 0                        
+// label_color: 236 240 252             
+// hint_color: 146 152 174              
+// font: 0                              
+// font_size: 8                         
+// icon_show: auto                      
+// icon_place:                          
+// icon_color: 0 0 0                    
+// icon_sides: 4                        
+// icon_border:                         
+// icon_map:                            
+// icon_map_color: 255 255 255          
+// group:                               
+// view: show info                      
+// data: info                           
+// interval: 0                          
+// align: left                          
+// cursor: 0                            
+// wrap: 1                              
+// follow_end: auto                     
+// show_source: 0                       
+// scale: 0                             
+// grid: 0                              
+// pen: 0                               
+// color: -1                            
+// scroll_y: 0                          
+// scroll_x: 0                          
+// scrollbar: 8                         
+// scrollbar_color: 30 34 46            
+// scrollbar_thumb: 110 118 146         
+// grip: 14                             
+// grip_color: 146 152 174              
+// brand:                               
+// toolbar:                             
+// toolbar_main: -1                     
+// panel:                               
+// panel_tab: 0                         
+// panel_w: 45                          
+// status:                              
+// keywords:                            
+// accent: 255 107 43                   
+// bar: 14 14 26                        
+// button_color: 26 26 42               
+// panel_bg: 10 10 20                   
+// border: 30 30 50                     
+// kw_color: 92 184 255                 
+// num_color: 217 160 255               
+// str_color: 255 224 102               
+// stub: Rollback: undo, redo, restore points; time, security state, logs go forward
